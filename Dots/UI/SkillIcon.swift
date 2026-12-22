@@ -96,7 +96,7 @@ struct SkillIcon: View {
 }
 
 /// A rounded top with three waves along the bottom.
-private struct GhostShape: Shape {
+private nonisolated struct GhostShape: Shape {
     func path(in rect: CGRect) -> Path {
         let radius = rect.width / 2
         let wave = rect.width / 6
