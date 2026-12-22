@@ -79,12 +79,15 @@ final class GameScene: SKScene {
 
     private func playablePoint(_ touches: Set<UITouch>) -> Point? {
         guard acceptsMoves, let touch = touches.first else { return nil }
-        let location = touch.location(in: self)
-        let point = Point(
+        let point = point(nearest: touch.location(in: self))
+        return board.isLegal(point) ? point : nil
+    }
+
+    func point(nearest location: CGPoint) -> Point {
+        Point(
             column: Int((location.x / spacing + CGFloat(board.columns - 1) / 2).rounded()),
             row: Int((CGFloat(board.rows - 1) / 2 - location.y / spacing).rounded())
         )
-        return board.isLegal(point) ? point : nil
     }
 
     // MARK: - Drawing
@@ -93,7 +96,7 @@ final class GameScene: SKScene {
         max(1, min(size.width / CGFloat(board.columns), size.height / CGFloat(board.rows)))
     }
 
-    private func position(of point: Point) -> CGPoint {
+    func position(of point: Point) -> CGPoint {
         CGPoint(
             x: (CGFloat(point.column) - CGFloat(board.columns - 1) / 2) * spacing,
             y: (CGFloat(board.rows - 1) / 2 - CGFloat(point.row)) * spacing

@@ -34,7 +34,7 @@ player against the computer. An 8x11 grid; black starts.
 - `Dots/Game/GameModel.swift`: one match; turns and the computer's moves
 - `Dots/Game/GameView.swift`: score, status, and the view hosting the scene
 - `Dots/Game/GameScene.swift`: draws the board and handles touch
-- `DotsTests/`: tests for `Dots/Rules/`
+- `DotsTests/`: tests for the rules and the match screen
 - `Dots/Assets.xcassets`: colors, images, app icon
 
 `Dots/` and `DotsTests/` are synchronized folders: new files in them join their
@@ -64,8 +64,12 @@ xcodebuild -project Dots.xcodeproj -scheme Dots \
   -destination 'platform=iOS Simulator,name=<simulator>' test
 ```
 
-Without a Mac (for example, in a Linux cloud session) the app can't be built.
-Say so plainly; never report a change as built or tested when it wasn't.
+GitHub Actions (`.github/workflows/build.yml`) builds and tests on Xcode 27 when
+app code changes on `main` or a `claude/` branch. Pushing a `v*` tag also
+publishes a GitHub release. macOS minutes are costly, so avoid needless pushes.
+
+Without a Mac (for example, in a Linux cloud session) the app can't be built
+locally; use the Actions run. Never report a change as built or tested when it wasn't.
 
 ## Rules
 

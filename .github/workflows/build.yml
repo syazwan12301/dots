@@ -1,0 +1,68 @@
+name: Build
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    tags: ["v*"]
+    paths: ["Dots/**", "DotsTests/**", "Dots.xcodeproj/**", ".github/workflows/build.yml"]
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show versions
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun simctl list devices available
+
+      - name: Test
+        run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/shots"
+          id=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
+          TEST_RUNNER_SNAPSHOT_DIR="$RUNNER_TEMP/shots" xcodebuild test \
+            -project Dots.xcodeproj -scheme Dots -destination "id=$id" \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO
+          xcrun simctl bootstatus "$id" -b
+          xcrun simctl install "$id" build/Build/Products/Debug-iphonesimulator/Dots.app
+          xcrun simctl launch "$id" com.syazwan12301.dots
+          sleep 5
+          xcrun simctl io "$id" screenshot "$RUNNER_TEMP/shots/menu.png"
+
+      - name: Build for iPhone (unsigned)
+        run: |
+          xcodebuild build -project Dots.xcodeproj -scheme Dots -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO
+          mkdir -p dist/Payload
+          cp -R build/Build/Products/Release-iphoneos/Dots.app dist/Payload/
+          plutil -p dist/Payload/Dots.app/Info.plist | grep -E 'MinimumOSVersion|DTSDKName|ShortVersion'
+          (cd dist && zip -qry Dots-unsigned.ipa Payload)
+          ditto -c -k --keepParent build/Build/Products/Debug-iphonesimulator/Dots.app dist/Dots-simulator.zip
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dots
+          path: |
+            ${{ runner.temp }}/shots/*.png
+            dist/*.ipa
+            dist/*.zip
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/Dots-unsigned.ipa dist/Dots-simulator.zip \
+            --title "dots $GITHUB_REF_NAME" --generate-notes
