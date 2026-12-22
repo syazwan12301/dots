@@ -19,10 +19,60 @@ struct GameViewTests {
         }
     }
 
-    @Test(arguments: Feedback.Sound.allCases.map(\.rawValue) + ["music"])
+    @Test(arguments: Feedback.Sound.allCases.map(\.rawValue))
     func soundIsInTheApp(name: String) throws {
         let player = try #require(Feedback.player(named: name))
         #expect(player.duration > 0)
+    }
+
+    /// 40 bars at 90 beats per minute, with no silence or click where it repeats.
+    @Test func musicFileLoopsCleanly() throws {
+        let url = try #require(Bundle.main.url(forResource: "music", withExtension: "m4a"))
+        let file = try AVAudioFile(forReading: url)
+        #expect(file.length == 5_120_000)
+        #expect(file.processingFormat.sampleRate == 48_000)
+
+        let edge: AVAudioFrameCount = 2_400
+        let start = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: edge))
+        let end = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: edge))
+        try file.read(into: start, frameCount: edge)
+        file.framePosition = file.length - AVAudioFramePosition(edge)
+        try file.read(into: end, frameCount: edge)
+        #expect(end.frameLength == edge)
+        for channel in 0..<Int(file.processingFormat.channelCount) {
+            let first = try #require(start.floatChannelData)[channel]
+            let last = try #require(end.floatChannelData)[channel]
+            #expect(abs(first[0] - last[Int(edge) - 1]) < 0.02)
+            for samples in [first, last] {
+                #expect((0..<Int(edge)).contains { abs(samples[$0]) > 0.01 }, "the edges aren't silent")
+            }
+        }
+    }
+
+    /// The music's clock must keep pace with the device's across the repeat.
+    @Test func musicRepeatsWithoutAPause() async throws {
+        let player = try #require(Feedback.player(named: "music", type: "m4a"))
+        player.numberOfLoops = -1
+        player.volume = 0
+        player.currentTime = player.duration - 1.5
+        #expect(player.play())
+        defer { player.stop() }
+
+        func lag() async throws -> TimeInterval {
+            var readings: [TimeInterval] = []
+            for _ in 0..<20 {
+                readings.append(player.deviceCurrentTime - player.currentTime)
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            return readings.sorted()[10]
+        }
+        try await Task.sleep(for: .milliseconds(400))
+        let before = try await lag()
+        try await Task.sleep(for: .seconds(1.5))
+        #expect(player.currentTime < 5, "it has started over")
+        let pause = try await lag() - before - player.duration
+        print("Pause where the music repeats: \(pause * 1_000) ms")
+        #expect(abs(pause) < 0.03)
     }
 
     @Test func musicFollowsItsSetting() {

@@ -45,9 +45,11 @@ final class Feedback {
             players[sound] = Self.player(named: sound.rawValue)
             players[sound]?.prepareToPlay()
         }
-        music = Self.player(named: "music")
+        // The file is cut to whole bars, with its last note ringing over the
+        // start, so it repeats without a gap.
+        music = Self.player(named: "music", type: "m4a")
         music?.numberOfLoops = -1
-        music?.volume = 0.5
+        music?.volume = 0.8
     }
 
     var isMusicPlaying: Bool { music?.isPlaying ?? false }
@@ -68,8 +70,8 @@ final class Feedback {
         }
     }
 
-    static func player(named name: String) -> AVAudioPlayer? {
-        guard let url = Bundle.main.url(forResource: name, withExtension: "wav") else { return nil }
+    static func player(named name: String, type: String = "wav") -> AVAudioPlayer? {
+        guard let url = Bundle.main.url(forResource: name, withExtension: type) else { return nil }
         return try? AVAudioPlayer(contentsOf: url)
     }
 

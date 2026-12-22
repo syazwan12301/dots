@@ -40,7 +40,9 @@ players choose the score to win and who starts.
 - `Dots/DotsApp.swift`: app entry point
 - `Dots/ContentView.swift`: moves between home, setup, settings and the match
 - `Dots/UI/`: theme, home, skills, setup, settings, rules and result screens
-- `Dots/Audio/`: `Feedback.swift` (sounds, music, haptics, setting keys) and WAV files
+- `Dots/Audio/`: `Feedback.swift` (sounds, music, haptics, setting keys),
+  WAV sounds, and `music.m4a`: a lossless loop, exactly 40 bars. Don't re-encode it
+  as AAC or MP3, which add silence at the ends
 - `Dots/Rules/`: rules, skills, computer player and capture outlines. Plain Swift only
 - `Dots/Game/GameModel.swift`: one match; turns and the computer's moves
 - `Dots/Game/GameView.swift`: score, status, skill bar, and the view hosting the scene
