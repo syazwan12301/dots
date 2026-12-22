@@ -63,5 +63,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/Dots-unsigned.ipa dist/Dots-simulator.zip \
-            --title "dots $GITHUB_REF_NAME" --generate-notes
+          files=(dist/Dots-unsigned.ipa dist/Dots-simulator.zip)
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${files[@]}" \
+              --title "dots $GITHUB_REF_NAME" --generate-notes
+          fi
