@@ -6,6 +6,8 @@ import SpriteKit
 /// Tap to place a dot, drag to move around, pinch to zoom.
 final class GameScene: SKScene, UIGestureRecognizerDelegate {
     var onPlace: ((Point) -> Void)?
+    /// Called instead of `onPlace` while there are targets to pick from.
+    var onTarget: ((Point) -> Void)?
 
     static let spacing: CGFloat = 48
     /// World points per screen point. Dots stay big enough to tap when zoomed out.
@@ -13,13 +15,16 @@ final class GameScene: SKScene, UIGestureRecognizerDelegate {
 
     private var board = Board()
     private var acceptsMoves = true
+    private var targets: Set<Point> = []
 
     private let cameraNode = SKCameraNode()
     private let grid = SKShapeNode()
     private let captureLayer = SKNode()
     private let dotLayer = SKNode()
+    private let targetLayer = SKNode()
     private let halo = SKShapeNode(circleOfRadius: GameScene.spacing * 0.36)
     private var dotNodes: [Point: SKSpriteNode] = [:]
+    private var ghostRings: [Point: SKShapeNode] = [:]
     private var gridExtent: CGSize = .zero
     private var gestures: [UIGestureRecognizer] = []
     private var zoomAtPinchStart: CGFloat = 1
@@ -42,7 +47,8 @@ final class GameScene: SKScene, UIGestureRecognizerDelegate {
         halo.lineWidth = 3
         halo.isHidden = true
         dotLayer.zPosition = 3
-        for node in [cameraNode, grid, captureLayer, halo, dotLayer] { addChild(node) }
+        targetLayer.zPosition = 4
+        for node in [cameraNode, grid, captureLayer, halo, dotLayer, targetLayer] { addChild(node) }
         camera = cameraNode
     }
 
@@ -74,11 +80,22 @@ final class GameScene: SKScene, UIGestureRecognizerDelegate {
             // A new match has started.
             dotLayer.removeAllChildren()
             dotNodes = [:]
+            ghostRings = [:]
             moveCamera(to: .zero, zoom: 1)
         }
         for (point, player) in board.dots {
-            let node = dotNodes[point] ?? addDot(at: point, for: player, animated: point == board.lastMove)
-            node.alpha = board.isCaptured(point) ? 0.4 : 1
+            let node = dotNodes[point] ?? addDot(at: point, for: player, animated: !old.dots.isEmpty || board.dots.count == 1)
+            if let before = old.dot(at: point), before != player {
+                node.texture = dotTextures[player]
+                pop(node)
+            }
+            let isGhost = board.ghosts.contains(point)
+            node.alpha = isGhost ? 0.75 : board.isCaptured(point) ? 0.4 : 1
+            if isGhost, ghostRings[point] == nil {
+                addGhostRing(at: point, for: player)
+            } else if !isGhost, let ring = ghostRings.removeValue(forKey: point) {
+                ring.removeFromParent()
+            }
         }
         if board.captures != old.captures {
             captureLayer.removeAllChildren()
@@ -94,10 +111,32 @@ final class GameScene: SKScene, UIGestureRecognizerDelegate {
                 let zoom = cameraNode.xScale
                 let spot = position(of: lastMove)
                 moveCamera(to: CGPoint(x: spot.x, y: spot.y - 85 * zoom), zoom: zoom)
-            } else if board != old {
+            } else if board.lastMove != old.lastMove {
                 reveal(lastMove)
             }
         }
+    }
+
+    /// Marks the dots a skill can act on. Tapping one calls `onTarget`.
+    func showTargets(_ targets: Set<Point>) {
+        guard targets != self.targets else { return }
+        self.targets = targets
+        targetLayer.removeAllChildren()
+        for point in targets {
+            let ring = SKShapeNode(circleOfRadius: Self.spacing * 0.42)
+            ring.position = position(of: point)
+            ring.fillColor = UIColor(Theme.highlighter).withAlphaComponent(0.35)
+            ring.strokeColor = UIColor(Theme.ink)
+            ring.lineWidth = 3
+            targetLayer.addChild(ring)
+        }
+        if !UIAccessibility.isReduceMotionEnabled {
+            targetLayer.run(
+                .repeatForever(.sequence([
+                    .fadeAlpha(to: 0.5, duration: 0.5), .fadeAlpha(to: 1, duration: 0.5),
+                ])), withKey: "pulse")
+        }
+        if !targets.isEmpty, !targets.contains(where: isVisible) { showAllDots() }
     }
 
     /// Centers the match and zooms so every dot fits, as far as zooming allows.
@@ -108,19 +147,21 @@ final class GameScene: SKScene, UIGestureRecognizerDelegate {
         let width = last.x - first.x + Self.spacing * 2
         let height = first.y - last.y + Self.spacing * 2
         // Leave room for the score above and the controls below.
-        let zoom = max(1, width / max(1, size.width), height / max(1, size.height - 300))
+        let zoom = max(1, width / max(1, size.width), height / max(1, size.height - 380))
         moveCamera(to: CGPoint(x: (first.x + last.x) / 2, y: (first.y + last.y) / 2), zoom: zoom)
     }
 
     /// Scrolls to a move made out of view.
     private func reveal(_ point: Point) {
-        let target = position(of: point)
+        if !isVisible(point) { moveCamera(to: position(of: point), zoom: cameraNode.xScale) }
+    }
+
+    /// Whether a point is on screen and clear of the score and the controls.
+    private func isVisible(_ point: Point) -> Bool {
+        let offset = position(of: point) - cameraNode.position
         let zoom = cameraNode.xScale
-        let halfWidth = (size.width / 2 - 24) * zoom
-        let halfHeight = max(Self.spacing, (size.height / 2 - 160) * zoom)
-        let isVisible = abs(target.x - cameraNode.position.x) <= halfWidth
-            && abs(target.y - cameraNode.position.y) <= halfHeight
-        if !isVisible { moveCamera(to: target, zoom: zoom) }
+        return abs(offset.x) <= (size.width / 2 - 24) * zoom
+            && abs(offset.y) <= max(Self.spacing, (size.height / 2 - 190) * zoom)
     }
 
     private func moveCamera(to position: CGPoint, zoom: CGFloat) {
@@ -182,11 +223,32 @@ final class GameScene: SKScene, UIGestureRecognizerDelegate {
         node.position = position(of: point)
         dotLayer.addChild(node)
         dotNodes[point] = node
-        if animated, !UIAccessibility.isReduceMotionEnabled {
-            node.setScale(0.2)
-            node.run(.sequence([.scale(to: 1.15, duration: 0.1), .scale(to: 1, duration: 0.08)]))
-        }
+        if animated { pop(node) }
         return node
+    }
+
+    private func pop(_ node: SKNode) {
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
+        node.setScale(0.2)
+        node.run(.sequence([.scale(to: 1.15, duration: 0.1), .scale(to: 1, duration: 0.08)]))
+    }
+
+    /// A dashed ring marks a captured dot that can still form loops.
+    private func addGhostRing(at point: Point, for player: Player) {
+        let circle = CGPath(
+            ellipseIn: CGRect(
+                x: -Self.spacing * 0.36, y: -Self.spacing * 0.36,
+                width: Self.spacing * 0.72, height: Self.spacing * 0.72),
+            transform: nil)
+        let ring = SKShapeNode(path: circle.copy(dashingWithPhase: 0, lengths: [6, 5]))
+        ring.strokeColor = UIColor(Theme.color(for: player))
+        ring.lineWidth = 3
+        ring.position = position(of: point)
+        dotLayer.addChild(ring)
+        ghostRings[point] = ring
+        if !UIAccessibility.isReduceMotionEnabled {
+            ring.run(.repeatForever(.rotate(byAngle: -.pi * 2, duration: 8)))
+        }
     }
 
     /// Black dots are solid and red dots are rings, so color isn't the only cue.
@@ -263,7 +325,11 @@ final class GameScene: SKScene, UIGestureRecognizerDelegate {
     @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
         guard acceptsMoves else { return }
         let point = point(nearest: convertPoint(fromView: gesture.location(in: gesture.view)))
-        if board.isLegal(point) { onPlace?(point) }
+        if !targets.isEmpty {
+            if targets.contains(point) { onTarget?(point) }
+        } else if board.isLegal(point) {
+            onPlace?(point)
+        }
     }
 
     @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
@@ -305,6 +371,10 @@ final class GameScene: SKScene, UIGestureRecognizerDelegate {
             break
         }
     }
+}
+
+private func - (a: CGPoint, b: CGPoint) -> CGPoint {
+    CGPoint(x: a.x - b.x, y: a.y - b.y)
 }
 
 private extension CGFloat {

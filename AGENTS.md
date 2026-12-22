@@ -26,16 +26,24 @@ players choose the score to win and who starts.
 - Capturing an area frees your own dots held inside it.
 - The first player to reach the chosen score wins.
 - Tap to place, drag to move around, pinch to zoom.
+- Players bring up to 3 skills, chosen from the home screen. Both sides get the
+  same ones. A turn allows one skill, used before placing the dot; it doesn't use
+  up the turn. Cooldowns count the owner's own placed dots.
+  - Clone (5): summons dots on the four corners around the player's last dot.
+  - Devour (8): turns one free enemy dot into the player's.
+  - Ghost Dot (15): a captured dot can form loops again but still counts as
+    captured.
+- A loop that loses a dot opens, and its prisoners go free.
 
 ## Layout
 
 - `Dots/DotsApp.swift`: app entry point
 - `Dots/ContentView.swift`: moves between home, setup, settings and the match
-- `Dots/UI/`: theme, home, setup, settings, rules and result screens
+- `Dots/UI/`: theme, home, skills, setup, settings, rules and result screens
 - `Dots/Audio/`: `Feedback.swift` (sounds, music, haptics, setting keys) and WAV files
-- `Dots/Rules/`: rules, computer player and capture outlines. Plain Swift only
+- `Dots/Rules/`: rules, skills, computer player and capture outlines. Plain Swift only
 - `Dots/Game/GameModel.swift`: one match; turns and the computer's moves
-- `Dots/Game/GameView.swift`: score, status, and the view hosting the scene
+- `Dots/Game/GameView.swift`: score, status, skill bar, and the view hosting the scene
 - `Dots/Game/GameScene.swift`: draws the board, moves the camera, handles gestures
 - `DotsTests/`: tests for the rules and the match screen
 - `Dots/Assets.xcassets`: colors, images, app icon

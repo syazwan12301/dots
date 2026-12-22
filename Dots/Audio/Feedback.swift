@@ -10,6 +10,7 @@ enum StorageKey {
     static let haptics = "haptics"
     static let target = "target"
     static let level = "level"
+    static let skills = "skills"
     static let matches = "matches"
     static let wins = "wins"
 }
@@ -28,6 +29,7 @@ final class Feedback {
         case placeBlack = "place-black"
         case placeRed = "place-red"
         case capture, captured, win, lose
+        case clone, devour, ghost
     }
 
     static let shared = Feedback()
@@ -78,7 +80,7 @@ final class Feedback {
         }
         guard UserDefaults.standard.isOn(StorageKey.haptics) else { return }
         switch sound {
-        case .tap, .placeBlack, .placeRed: impact.impactOccurred()
+        case .tap, .placeBlack, .placeRed, .clone, .devour, .ghost: impact.impactOccurred()
         case .capture, .win: notification.notificationOccurred(.success)
         case .captured, .lose: notification.notificationOccurred(.warning)
         }

@@ -48,6 +48,9 @@ struct RulesPages: View {
              board: Board(
                 black: [(1, 0), (0, 1), (2, 1), (0, 2), (3, 2), (1, 3), (2, 3)],
                 red: [(1, 1), (1, 2), (2, 2), (4, 3)])),
+        Page(id: 4, title: "Use your skills",
+             text: "Bring up to 3 skills. Use 1 per turn, then place your dot. Clone, shown here, adds 4 dots in an X. Cooldowns count your own moves.",
+             board: Board(black: [(2, 2), (1, 1), (3, 1), (1, 3), (3, 3)], red: [(0, 2), (4, 0)])),
     ]
 
     var body: some View {

@@ -34,6 +34,34 @@ nonisolated enum ComputerPlayer {
         return best.moves.randomElement()
     }
 
+    /// A skill worth using before the next move, if any.
+    static func bestSkill(on board: Board, level: Level = .hard) -> (skill: Skill, target: Point?)? {
+        let me = board.current
+        let lead = lead(on: board, for: me)
+        let threat = level == .hard ? bestReply(on: board, for: me.opponent).gain : 0
+        var best: (skill: Skill, target: Point?, value: Int)?
+
+        for skill in board.skills where board.status(of: skill) == .ready {
+            let targets = board.targets(for: skill)
+            for target in skill.needsTarget ? targets.map(Optional.some) : [nil] {
+                var after = board
+                after.use(skill, at: target)
+                if after.winner == me { return (skill, target) }
+                if after.winner != nil { continue }
+
+                var value = (self.lead(on: after, for: me) - lead) * 100
+                if level == .hard {
+                    if threat > 0 {
+                        value += (threat - bestReply(on: after, for: me.opponent).gain) * 60
+                    }
+                    if skill == .clone, targets.count >= 3 { value += 50 }
+                }
+                if value >= 50, value > best?.value ?? 0 { best = (skill, target, value) }
+            }
+        }
+        return best.map { ($0.skill, $0.target) }
+    }
+
     private static func evaluate(_ move: Point, on board: Board, level: Level) -> Int {
         let me = board.current
         var after = board

@@ -45,6 +45,21 @@ struct GameModelTests {
         #expect(model.board.dots.count == 3)
     }
 
+    @Test func skillKeepsTheTurnAndIsReported() {
+        let model = GameModel(options: MatchOptions(opponent: .friend, skills: [.clone]))
+        var events: [GameModel.Event] = []
+        model.onEvent = { events.append($0) }
+        model.place(at: Point(column: 0, row: 0))
+        model.place(at: Point(column: 9, row: 9))
+        model.use(.clone)
+        #expect(events.last == .usedSkill(.clone))
+        #expect(model.recentSkill == .clone)
+        #expect(model.board.current == .black)
+        #expect(model.board.dots.count == 6)
+        model.place(at: Point(column: 0, row: 5))
+        #expect(model.recentSkill == nil)
+    }
+
     private func waitForPlayer(_ model: GameModel) async throws {
         for _ in 0..<100 where model.isComputerTurn { try await Task.sleep(for: .milliseconds(50)) }
         try #require(!model.isComputerTurn)

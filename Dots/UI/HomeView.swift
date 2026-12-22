@@ -6,7 +6,9 @@ struct HomeView: View {
 
     @AppStorage(StorageKey.matches) private var matches = 0
     @AppStorage(StorageKey.wins) private var wins = 0
+    @AppStorage(StorageKey.skills) private var loadout = Loadout.standard
     @State private var showsRules = false
+    @State private var showsSkills = false
 
     private let picture = Board(
         black: [(2, 0), (1, 1), (3, 1), (1, 2), (4, 2), (2, 3), (3, 3)],
@@ -57,6 +59,7 @@ struct HomeView: View {
                     "2 Players", detail: "Face a friend on this device",
                     icon: "person.2.fill", fill: .white
                 ) { onPlay(.friend) }
+                skillsButton
             }
         }
         .padding(.horizontal, 20)
@@ -65,6 +68,34 @@ struct HomeView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { PaperBackground() }
         .sheet(isPresented: $showsRules) { RulesView() }
+        .sheet(isPresented: $showsSkills) { SkillsView() }
+    }
+
+    private var skillsButton: some View {
+        Button { showsSkills = true } label: {
+            HStack(spacing: 10) {
+                Text("Skills").font(.game(.title3, weight: .heavy))
+                Spacer(minLength: 0)
+                ForEach(0..<Loadout.slotCount, id: \.self) { index in
+                    ZStack {
+                        if index < loadout.skills.count {
+                            SkillIcon(skill: loadout.skills[index], size: 24)
+                        } else {
+                            Image(systemName: "plus").opacity(0.4)
+                        }
+                    }
+                    .frame(width: 40, height: 40)
+                    .background(Theme.paper, in: .rect(cornerRadius: 12))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.gridLine, lineWidth: 2)
+                    }
+                }
+                Image(systemName: "chevron.right")
+            }
+        }
+        .buttonStyle(ChunkyButtonStyle())
+        .accessibilityLabel("Skills")
+        .accessibilityValue("\(loadout.skills.count) of \(Loadout.slotCount) slots filled")
     }
 
     private func stat(_ title: LocalizedStringKey, value: Int, suffix: String = "") -> some View {

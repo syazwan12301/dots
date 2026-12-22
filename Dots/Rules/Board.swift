@@ -22,18 +22,27 @@ nonisolated struct Capture: Equatable, Sendable {
 /// Dots connect to their eight neighbors. When a closed loop of one player's dots
 /// surrounds enemy dots, those dots are captured and the area is out of play.
 /// The first player to hold `target` enemy dots wins.
+///
+/// Before placing a dot, a player may use one of the match's skills.
 nonisolated struct Board: Equatable, Sendable {
     let target: Int
+    let skills: [Skill]
     private(set) var current: Player
     private(set) var lastMove: Point?
     private(set) var winner: Player?
     private(set) var captures: [Capture] = []
     private(set) var dots: [Point: Player] = [:]
+    /// Captured dots that can still form loops.
+    private(set) var ghosts: Set<Point> = []
     private var territory: [Point: Player] = [:]
     private var extent: Extent?
+    private var lastDots: [Player: Point] = [:]
+    private var cooldowns: [Player: [Skill: Int]] = [:]
+    private var usedSkillThisTurn = false
 
-    init(target: Int = 5, first: Player = .black) {
+    init(target: Int = 5, first: Player = .black, skills: [Skill] = []) {
         self.target = target
+        self.skills = skills
         current = first
     }
 
@@ -67,7 +76,7 @@ nonisolated struct Board: Equatable, Sendable {
 
     /// Whether the player has a dot here that can form part of a loop.
     func isActive(_ point: Point, for player: Player) -> Bool {
-        dots[point] == player && territory[point] != player.opponent
+        dots[point] == player && (territory[point] != player.opponent || ghosts.contains(point))
     }
 
     func isLegal(_ point: Point) -> Bool {
@@ -88,20 +97,71 @@ nonisolated struct Board: Equatable, Sendable {
     @discardableResult
     mutating func place(at point: Point, by player: Player) -> Bool {
         guard isLegal(point) else { return false }
-        dots[point] = player
+        add(point, for: player)
         lastMove = point
-        extent = extent?.including(point)
-            ?? Extent(columns: point.column...point.column, rows: point.row...point.row)
+        lastDots[player] = point
+        usedSkillThisTurn = false
+        cooldowns[player] = cooldowns[player]?.mapValues { max(0, $0 - 1) }
 
         // The mover captures first, so a dot played inside an enemy loop
         // survives if it breaks that loop.
+        var captured = false
         if links(at: point, for: player).count >= 2 {
-            for neighbor in point.sideNeighbors { capture(from: neighbor, by: player) }
+            for neighbor in point.sideNeighbors where capture(from: neighbor, by: player) {
+                captured = true
+            }
         }
-        capture(from: point, by: player.opponent)
+        if capture(from: point, by: player.opponent) { captured = true }
+        if captured, releaseBrokenCaptures() { settle(favoring: player) }
 
-        winner = [player, player.opponent].first { score(for: $0) >= target }
+        updateWinner(favoring: player)
         current = player.opponent
+        return true
+    }
+
+    // MARK: - Skills
+
+    func status(of skill: Skill) -> Skill.Status {
+        let movesLeft = cooldown(of: skill, for: current)
+        if movesLeft > 0 { return .cooling(movesLeft: movesLeft) }
+        if usedSkillThisTurn { return .usedThisTurn }
+        return targets(for: skill).isEmpty ? .noTarget : .ready
+    }
+
+    func cooldown(of skill: Skill, for player: Player) -> Int {
+        cooldowns[player]?[skill] ?? 0
+    }
+
+    /// The points the current player's skill can affect.
+    func targets(for skill: Skill) -> Set<Point> {
+        switch skill {
+        case .clone:
+            guard let last = lastDots[current], isActive(last, for: current) else { return [] }
+            return Set(last.diagonalNeighbors.filter(isLegal))
+        case .devour:
+            return Set(dots.filter { $1 == current.opponent && territory[$0] == nil }.keys)
+        case .ghost:
+            return Set(dots.keys.filter { dots[$0] == current && isCaptured($0) && !ghosts.contains($0) })
+        }
+    }
+
+    /// Uses a skill for the current player, who still places a dot afterwards.
+    /// `target` is one of `targets(for:)`, or nil for a skill that needs none.
+    @discardableResult
+    mutating func use(_ skill: Skill, at target: Point? = nil) -> Bool {
+        guard winner == nil, skills.contains(skill), status(of: skill) == .ready else { return false }
+        let player = current
+        let targets = targets(for: skill)
+        if skill.needsTarget {
+            guard let target, targets.contains(target) else { return false }
+            if skill == .devour { dots[target] = player } else { ghosts.insert(target) }
+        } else {
+            for point in targets { add(point, for: player) }
+        }
+        cooldowns[player, default: [:]][skill] = skill.cooldown
+        usedSkillThisTurn = true
+        settle(favoring: player)
+        updateWinner(favoring: player)
         return true
     }
 
@@ -125,16 +185,76 @@ nonisolated struct Board: Equatable, Sendable {
 
     // MARK: - Capturing
 
-    private mutating func capture(from start: Point, by player: Player) {
-        guard let region = enclosedRegion(from: start, by: player) else { return }
+    private mutating func add(_ point: Point, for player: Player) {
+        dots[point] = player
+        extent = extent?.including(point)
+            ?? Extent(columns: point.column...point.column, rows: point.row...point.row)
+    }
+
+    private mutating func updateWinner(favoring player: Player) {
+        winner = [player, player.opponent].first { score(for: $0) >= target }
+    }
+
+    /// Captures the area around `start` if the player's dots enclose it and it
+    /// holds an enemy dot they don't have yet.
+    private mutating func capture(from start: Point, by player: Player) -> Bool {
+        guard var region = enclosedRegion(from: start, by: player) else { return false }
         let hasNewPrisoner = region.contains {
             dots[$0] == player.opponent && territory[$0] != player
         }
-        guard hasNewPrisoner else { return }
+        guard hasNewPrisoner else { return false }
 
-        for point in region { territory[point] = player }
-        captures.removeAll { !$0.region.isDisjoint(with: region) }
+        let overlapping = captures.filter { !$0.region.isDisjoint(with: region) }
+        captures.removeAll { overlapping.contains($0) }
+        for old in overlapping {
+            if old.player == player {
+                region.formUnion(old.region)
+            } else {
+                release(old, except: region)
+            }
+        }
+        for point in region {
+            territory[point] = player
+            if dots[point] == player { ghosts.remove(point) }
+        }
         captures.append(Capture(player: player, region: region))
+        return true
+    }
+
+    private mutating func release(_ capture: Capture, except kept: Set<Point> = []) {
+        for point in capture.region where !kept.contains(point) && territory[point] == capture.player {
+            territory[point] = nil
+            ghosts.remove(point)
+        }
+    }
+
+    /// Opens areas whose loop has lost a dot. Returns whether there were any.
+    private mutating func releaseBrokenCaptures() -> Bool {
+        let broken = captures.filter { capture in
+            capture.region.contains { point in
+                point.sideNeighbors.contains {
+                    !capture.region.contains($0) && !isActive($0, for: capture.player)
+                }
+            }
+        }
+        captures.removeAll { broken.contains($0) }
+        for capture in broken { release(capture) }
+        return !broken.isEmpty
+    }
+
+    /// Rechecks the whole board after a change that can break or complete loops
+    /// anywhere. One change can lead to another, so it repeats a few times.
+    private mutating func settle(favoring player: Player) {
+        for _ in 0..<8 {
+            _ = releaseBrokenCaptures()
+            var changed = false
+            for captor in [player, player.opponent] {
+                for (point, owner) in dots where owner == captor.opponent && territory[point] != captor {
+                    if capture(from: point, by: captor) { changed = true }
+                }
+            }
+            if !changed { return }
+        }
     }
 
     /// Spreads out from `start` until the player's dots stop it.

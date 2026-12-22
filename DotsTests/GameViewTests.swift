@@ -93,7 +93,37 @@ struct GameViewTests {
         try await show(RulesView(), named: "7 rules")
     }
 
-    @Test(arguments: 1...3)
+    @Test func skillsAppear() async throws {
+        let defaults = UserDefaults.standard
+        defaults.set(Loadout(skills: [.devour, .ghost]).rawValue, forKey: StorageKey.skills)
+        defer { defaults.removeObject(forKey: StorageKey.skills) }
+        try await show(SkillsView(), named: "9 skills")
+    }
+
+    /// Red has a ghost, and black has just used Clone.
+    @Test func matchShowsSkills() async throws {
+        let model = GameModel(options: MatchOptions(opponent: .friend, skills: Skill.allCases))
+        play(Array(capture.prefix(7)), on: model)
+        model.use(.ghost, at: Point(column: 0, row: 0))
+        #expect(model.board.ghosts.count == 1)
+        play([(3, 3), (-3, 3), (0, -4)], on: model)
+        model.use(.clone)
+        #expect(model.recentSkill == .clone)
+        try await show(GameView(model: model, onSettings: {}, onExit: {}), named: "9 skills match")
+    }
+
+    @Test func targetsAreMarked() async throws {
+        let model = GameModel(options: MatchOptions(opponent: .friend, skills: Skill.allCases))
+        play(capture, on: model)
+        let scene = GameScene(size: CGSize(width: 390, height: 800))
+        scene.show(model.board, acceptsMoves: true)
+        try await show(
+            SpriteView(scene: scene).ignoresSafeArea()
+                .onAppear { scene.showTargets(model.board.targets(for: .devour)) },
+            named: "9 skills targets")
+    }
+
+    @Test(arguments: 1...4)
     func laterRulesAppear(page: Int) async throws {
         try await show(RulesPages(page: page), named: "7 rules \(page + 1)")
     }
