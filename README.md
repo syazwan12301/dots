@@ -1,6 +1,8 @@
 # dots
 
-An iOS game built with SwiftUI and SpriteKit.
+A two-player strategy game on math paper: connect your dots around enemy dots
+to capture them. Play a friend on one device, or the computer. Built with
+SwiftUI and SpriteKit.
 
 - **SDK:** iOS 27 (needs Xcode 27 or later)
 - **Minimum iOS:** 18.0

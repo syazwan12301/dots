@@ -10,15 +10,35 @@ Instructions for coding agents working on **dots**, an iOS game.
 - iPhone (portrait) and iPad (all orientations)
 - No third-party dependencies. Ask before adding one.
 
+## Game
+
+A two-player strategy game on math paper, for two people on one device or one
+player against the computer. An 8x11 grid; black starts.
+
+- Players take turns placing one dot on an empty intersection.
+- Dots connect to all eight neighbors. A closed loop of a player's dots around
+  at least one enemy dot captures everything inside. Loops close automatically.
+- Score = enemy dots currently captured.
+- Captured areas are out of play, and captured dots can't be part of a loop.
+- The board edge is not part of a loop.
+- An empty loop stays playable, but an enemy dot placed inside is captured
+  unless it captures part of that loop first.
+- Capturing an area frees your own dots held inside it.
+- The game ends when no intersection is playable. The higher score wins.
+
 ## Layout
 
 - `Dots/DotsApp.swift`: app entry point
-- `Dots/Game/GameView.swift`: SwiftUI view that hosts the scene
-- `Dots/Game/GameScene.swift`: SpriteKit scene, currently a placeholder
+- `Dots/ContentView.swift`: menu
+- `Dots/Rules/`: rules, computer player and capture outlines. Plain Swift only
+- `Dots/Game/GameModel.swift`: one match; turns and the computer's moves
+- `Dots/Game/GameView.swift`: score, status, and the view hosting the scene
+- `Dots/Game/GameScene.swift`: draws the board and handles touch
+- `DotsTests/`: tests for `Dots/Rules/`
 - `Dots/Assets.xcassets`: colors, images, app icon
 
-`Dots/` is a synchronized folder: new files in it join the app target
-automatically. Don't edit `project.pbxproj` just to add, move or delete files.
+`Dots/` and `DotsTests/` are synchronized folders: new files in them join their
+target automatically. Don't edit `project.pbxproj` just to add, move or delete files.
 
 ## Build
 
@@ -37,7 +57,12 @@ xcrun simctl install booted build/Build/Products/Debug-iphonesimulator/Dots.app
 xcrun simctl launch booted com.syazwan12301.dots
 ```
 
-There is no test target yet.
+Test (use a simulator listed by `xcrun simctl list devices available`):
+
+```sh
+xcodebuild -project Dots.xcodeproj -scheme Dots \
+  -destination 'platform=iOS Simulator,name=<simulator>' test
+```
 
 Without a Mac (for example, in a Linux cloud session) the app can't be built.
 Say so plainly; never report a change as built or tested when it wasn't.
@@ -77,7 +102,7 @@ Never commit certificates, provisioning profiles or API keys.
 
 ## Before finishing
 
-1. Build, and fix any new warnings.
+1. Build, fix any new warnings, and run the tests. Add tests for rule changes.
 2. Run the change on an iPhone and an iPad simulator, including iOS 18 if that
    runtime is installed.
 3. Report what you checked and what you couldn't.

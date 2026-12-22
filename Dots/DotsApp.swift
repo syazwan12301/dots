@@ -4,7 +4,7 @@ import SwiftUI
 struct DotsApp: App {
     var body: some Scene {
         WindowGroup {
-            GameView()
+            ContentView()
         }
     }
 }
