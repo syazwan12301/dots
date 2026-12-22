@@ -4,6 +4,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(StorageKey.sounds) private var sounds = true
     @AppStorage(StorageKey.music) private var music = true
+    @AppStorage(StorageKey.silentMode) private var silentMode = false
     @AppStorage(StorageKey.haptics) private var haptics = true
     @AppStorage(StorageKey.matches) private var matches = 0
     @AppStorage(StorageKey.wins) private var wins = 0
@@ -17,6 +18,8 @@ struct SettingsView: View {
                            icon: "speaker.wave.2.fill", isOn: $sounds)
                     toggle("Music", detail: "A calm tune while you play",
                            icon: "music.note", isOn: $music)
+                    toggle("Play in silent mode", detail: "Hear the game even when your device is silenced",
+                           icon: "bell.slash.fill", isOn: $silentMode)
                     toggle("Haptics", detail: "Taps you can feel",
                            icon: "iphone.radiowaves.left.and.right", isOn: $haptics)
                 }
@@ -61,6 +64,11 @@ struct SettingsView: View {
         }
         .tint(Theme.ink)
         .onChange(of: music) { Feedback.shared.updateMusic() }
+        .onChange(of: silentMode) {
+            Feedback.shared.updateSession()
+            Feedback.shared.updateMusic()
+            Feedback.shared.play(.tap)
+        }
         .onChange(of: sounds) { Feedback.shared.play(.tap) }
     }
 

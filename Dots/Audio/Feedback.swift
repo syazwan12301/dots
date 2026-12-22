@@ -1,10 +1,12 @@
 import AVFoundation
+import OSLog
 import UIKit
 
 /// Names of values kept between launches.
 enum StorageKey {
     static let sounds = "sounds"
     static let music = "music"
+    static let silentMode = "silentMode"
     static let haptics = "haptics"
     static let target = "target"
     static let level = "level"
@@ -36,15 +38,32 @@ final class Feedback {
     private let notification = UINotificationFeedbackGenerator()
 
     private init() {
-        // Ambient audio follows the silent switch and mixes with other apps.
-        try? AVAudioSession.sharedInstance().setCategory(.ambient)
+        updateSession()
         for sound in Sound.allCases {
             players[sound] = Self.player(named: sound.rawValue)
             players[sound]?.prepareToPlay()
         }
         music = Self.player(named: "music")
         music?.numberOfLoops = -1
-        music?.volume = 0.35
+        music?.volume = 0.5
+    }
+
+    var isMusicPlaying: Bool { music?.isPlaying ?? false }
+
+    /// Follows the silent switch unless the player chose otherwise.
+    /// Either way, audio from other apps keeps playing.
+    func updateSession() {
+        let session = AVAudioSession.sharedInstance()
+        do {
+            if UserDefaults.standard.bool(forKey: StorageKey.silentMode) {
+                try session.setCategory(.playback, options: .mixWithOthers)
+            } else {
+                try session.setCategory(.ambient)
+            }
+        } catch {
+            Logger(subsystem: "com.syazwan12301.dots", category: "audio")
+                .error("Couldn't set up audio: \(error)")
+        }
     }
 
     static func player(named name: String) -> AVAudioPlayer? {

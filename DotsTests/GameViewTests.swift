@@ -1,4 +1,5 @@
 #if canImport(UIKit)
+import AVFoundation
 import SpriteKit
 import SwiftUI
 import Testing
@@ -22,6 +23,32 @@ struct GameViewTests {
     func soundIsInTheApp(name: String) throws {
         let player = try #require(Feedback.player(named: name))
         #expect(player.duration > 0)
+    }
+
+    @Test func musicFollowsItsSetting() {
+        let defaults = UserDefaults.standard
+        defer {
+            defaults.removeObject(forKey: StorageKey.music)
+            Feedback.shared.updateMusic()
+        }
+        defaults.set(true, forKey: StorageKey.music)
+        Feedback.shared.updateMusic()
+        #expect(Feedback.shared.isMusicPlaying)
+        defaults.set(false, forKey: StorageKey.music)
+        Feedback.shared.updateMusic()
+        #expect(!Feedback.shared.isMusicPlaying)
+    }
+
+    @Test(arguments: [(true, AVAudioSession.Category.playback), (false, .ambient)])
+    func silentModeSettingPicksTheAudioCategory(isOn: Bool, category: AVAudioSession.Category) {
+        let defaults = UserDefaults.standard
+        defer {
+            defaults.removeObject(forKey: StorageKey.silentMode)
+            Feedback.shared.updateSession()
+        }
+        defaults.set(isOn, forKey: StorageKey.silentMode)
+        Feedback.shared.updateSession()
+        #expect(AVAudioSession.sharedInstance().category == category)
     }
 
     @Test func homeAppears() async throws {
