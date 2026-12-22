@@ -29,6 +29,8 @@ final class GameModel {
     private(set) var board: Board
     /// The skill used this turn.
     private(set) var recentSkill: Skill?
+    /// The skill waiting for the player to pick a target.
+    private(set) var selectedSkill: Skill?
     @ObservationIgnored var onEvent: (Event) -> Void = { _ in }
     @ObservationIgnored private var computerTurn: Task<Void, Never>?
 
@@ -63,6 +65,20 @@ final class GameModel {
         playComputerTurnIfNeeded()
     }
 
+    /// Starts choosing a target for a skill, or cancels when given nil.
+    func select(_ skill: Skill?) {
+        guard let skill else {
+            selectedSkill = nil
+            return
+        }
+        guard !isComputerTurn, skill.needsTarget, board.status(of: skill) == .ready else { return }
+        selectedSkill = skill
+    }
+
+    func useSelectedSkill(at target: Point) {
+        if let selectedSkill { use(selectedSkill, at: target) }
+    }
+
     /// Uses a skill for the player whose turn it is. They still place a dot after.
     func use(_ skill: Skill, at target: Point? = nil) {
         guard !isComputerTurn else { return }
@@ -72,6 +88,7 @@ final class GameModel {
     func restart() {
         stop()
         recentSkill = nil
+        selectedSkill = nil
         board = Board(target: options.target, first: options.first, skills: options.skills)
         start()
     }
@@ -85,6 +102,7 @@ final class GameModel {
         let before = board
         guard board.place(at: point) else { return }
         recentSkill = nil
+        selectedSkill = nil
         report(changesSince: before, otherwise: .placed(before.current))
     }
 
@@ -92,6 +110,7 @@ final class GameModel {
         let before = board
         guard board.use(skill, at: target) else { return }
         recentSkill = skill
+        selectedSkill = nil
         onEvent(.usedSkill(skill))
         report(changesSince: before, otherwise: nil)
     }

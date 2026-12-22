@@ -12,7 +12,6 @@ struct GameView: View {
     @AppStorage(StorageKey.wins) private var wins = 0
     @State private var scene = GameScene(size: CGSize(width: 400, height: 800))
     @State private var confirmsExit = false
-    @State private var selectedSkill: Skill?
     /// Explains why a tapped skill can't be used.
     @State private var notice: LocalizedStringKey?
 
@@ -42,20 +41,17 @@ struct GameView: View {
         .animation(.snappy, value: model.board.isFinished)
         .onAppear {
             scene.onPlace = { model.place(at: $0) }
-            scene.onTarget = { point in
-                if let selectedSkill { model.use(selectedSkill, at: point) }
-            }
+            scene.onTarget = { model.useSelectedSkill(at: $0) }
             model.onEvent = handle
             model.start()
         }
         .onDisappear { model.stop() }
         .onChange(of: model.board, initial: true) {
-            selectedSkill = nil
             notice = nil
             scene.show(model.board, acceptsMoves: !model.isComputerTurn && !model.board.isFinished)
         }
-        .onChange(of: selectedSkill) {
-            scene.showTargets(selectedSkill.map(model.board.targets) ?? [])
+        .onChange(of: model.selectedSkill) {
+            scene.showTargets(model.selectedSkill.map(model.board.targets) ?? [])
         }
         .confirmationDialog("Leave this match?", isPresented: $confirmsExit, titleVisibility: .visible) {
             Button("Leave Match", role: .destructive, action: onExit)
@@ -91,7 +87,7 @@ struct GameView: View {
                     board: model.board,
                     player: model.options.opponent == .computer ? .black : model.board.current,
                     isEnabled: !model.isComputerTurn,
-                    selected: selectedSkill,
+                    selected: model.selectedSkill,
                     onTap: tap)
             }
         }
@@ -99,14 +95,12 @@ struct GameView: View {
 
     private func tap(_ skill: Skill) {
         notice = nil
-        if selectedSkill == skill {
-            selectedSkill = nil
-            return
-        }
-        selectedSkill = nil
+        let wasSelected = model.selectedSkill == skill
+        model.select(nil)
+        if wasSelected { return }
         switch model.board.status(of: skill) {
         case .ready where skill.needsTarget:
-            selectedSkill = skill
+            model.select(skill)
             Feedback.shared.play(.tap)
         case .ready: model.use(skill)
         case .cooling(let movesLeft): notice = "Ready in ^[\(movesLeft) move](inflect: true)"
@@ -131,7 +125,7 @@ struct GameView: View {
     }
 
     private var status: LocalizedStringKey {
-        if let selectedSkill { return selectedSkill.prompt }
+        if let selectedSkill = model.selectedSkill { return selectedSkill.prompt }
         if let notice { return notice }
         if model.isComputerTurn {
             switch model.recentSkill {

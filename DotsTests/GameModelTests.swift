@@ -60,6 +60,24 @@ struct GameModelTests {
         #expect(model.recentSkill == nil)
     }
 
+    @Test func pickingATargetUsesTheSelectedSkill() {
+        let model = GameModel(options: MatchOptions(opponent: .friend, skills: Skill.allCases))
+        let red = Point(column: 9, row: 9)
+        model.place(at: Point(column: 0, row: 0))
+        model.place(at: red)
+
+        model.select(.ghost)
+        #expect(model.selectedSkill == nil, "no dot is captured yet")
+        model.select(.devour)
+        #expect(model.selectedSkill == .devour)
+        model.useSelectedSkill(at: Point(column: 0, row: 0))
+        #expect(model.selectedSkill == .devour, "a wrong target keeps the skill selected")
+        model.useSelectedSkill(at: red)
+        #expect(model.selectedSkill == nil)
+        #expect(model.board.dot(at: red) == .black)
+        #expect(model.board.current == .black)
+    }
+
     private func waitForPlayer(_ model: GameModel) async throws {
         for _ in 0..<100 where model.isComputerTurn { try await Task.sleep(for: .milliseconds(50)) }
         try #require(!model.isComputerTurn)

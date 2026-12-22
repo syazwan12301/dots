@@ -112,7 +112,13 @@ final class GameScene: SKScene, UIGestureRecognizerDelegate {
                 let spot = position(of: lastMove)
                 moveCamera(to: CGPoint(x: spot.x, y: spot.y - 85 * zoom), zoom: zoom)
             } else if board.lastMove != old.lastMove {
-                reveal(lastMove)
+                reveal([lastMove])
+            } else {
+                // A skill can change dots that are out of view.
+                reveal(board.dots.keys.filter {
+                    old.dot(at: $0) != board.dot(at: $0)
+                        || board.ghosts.contains($0) && !old.ghosts.contains($0)
+                })
             }
         }
     }
@@ -151,9 +157,14 @@ final class GameScene: SKScene, UIGestureRecognizerDelegate {
         moveCamera(to: CGPoint(x: (first.x + last.x) / 2, y: (first.y + last.y) / 2), zoom: zoom)
     }
 
-    /// Scrolls to a move made out of view.
-    private func reveal(_ point: Point) {
-        if !isVisible(point) { moveCamera(to: position(of: point), zoom: cameraNode.xScale) }
+    /// Scrolls to the middle of the points if any is out of view.
+    private func reveal(_ points: [Point]) {
+        guard !points.allSatisfy(isVisible) else { return }
+        let spots = points.map(position(of:))
+        let center = CGPoint(
+            x: spots.map(\.x).reduce(0, +) / CGFloat(spots.count),
+            y: spots.map(\.y).reduce(0, +) / CGFloat(spots.count))
+        moveCamera(to: center, zoom: cameraNode.xScale)
     }
 
     /// Whether a point is on screen and clear of the score and the controls.

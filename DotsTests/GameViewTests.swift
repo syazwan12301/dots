@@ -112,6 +112,20 @@ struct GameViewTests {
         try await show(GameView(model: model, onSettings: {}, onExit: {}), named: "9 skills match")
     }
 
+    @Test func cameraFollowsSkillsUsedOutOfView() {
+        let scene = GameScene(size: CGSize(width: 390, height: 800))
+        var board = Board(skills: Skill.allCases)
+        let far = Point(column: 30, row: 0)
+        board.place(at: far)
+        board.place(at: Point(column: 0, row: 0))
+        board.place(at: Point(column: 1, row: 5))
+        scene.show(board, acceptsMoves: true)
+        #expect(scene.camera?.position != scene.position(of: far))
+        board.use(.devour, at: far)
+        scene.show(board, acceptsMoves: true)
+        #expect(scene.camera?.position == scene.position(of: far))
+    }
+
     @Test func targetsAreMarked() async throws {
         let model = GameModel(options: MatchOptions(opponent: .friend, skills: Skill.allCases))
         play(capture, on: model)
