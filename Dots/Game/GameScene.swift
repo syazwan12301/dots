@@ -89,7 +89,14 @@ final class GameScene: SKScene, UIGestureRecognizerDelegate {
         if let lastMove = board.lastMove, let player = board.dot(at: lastMove) {
             halo.position = position(of: lastMove)
             halo.strokeColor = UIColor(Theme.color(for: player)).withAlphaComponent(0.4)
-            if board != old { reveal(lastMove) }
+            if board.isFinished {
+                // Lift the winning move clear of the result card.
+                let zoom = cameraNode.xScale
+                let spot = position(of: lastMove)
+                moveCamera(to: CGPoint(x: spot.x, y: spot.y - 100 * zoom), zoom: zoom)
+            } else if board != old {
+                reveal(lastMove)
+            }
         }
     }
 
@@ -113,7 +120,7 @@ final class GameScene: SKScene, UIGestureRecognizerDelegate {
         let halfHeight = max(Self.spacing, (size.height / 2 - 160) * zoom)
         let isVisible = abs(target.x - cameraNode.position.x) <= halfWidth
             && abs(target.y - cameraNode.position.y) <= halfHeight
-        if !isVisible, !board.isFinished { moveCamera(to: target, zoom: zoom) }
+        if !isVisible { moveCamera(to: target, zoom: zoom) }
     }
 
     private func moveCamera(to position: CGPoint, zoom: CGFloat) {

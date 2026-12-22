@@ -46,13 +46,13 @@ struct PaperBackground: View {
 struct PlayerDot: View {
     let player: Player
     var size: CGFloat = 20
+    /// Replaces the player's color, for use on a colored background.
+    var tint: Color?
 
     var body: some View {
+        let color = tint ?? Theme.color(for: player)
         Circle()
-            .fill(player == .black ? Theme.ink : .white)
-            .overlay {
-                Circle().strokeBorder(Theme.color(for: player), lineWidth: size * 0.25)
-            }
+            .strokeBorder(color, lineWidth: player == .black ? size / 2 : size * 0.25)
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }

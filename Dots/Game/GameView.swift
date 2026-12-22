@@ -137,9 +137,7 @@ private struct Scoreboard: View {
 
         return VStack(spacing: 8) {
             HStack(spacing: 8) {
-                PlayerDot(player: player)
-                    .padding(3)
-                    .background(isActive ? .white : .clear, in: .circle)
+                PlayerDot(player: player, tint: foreground)
                 Text(model.name(of: player))
                     .font(.game(.headline))
                     .lineLimit(1)

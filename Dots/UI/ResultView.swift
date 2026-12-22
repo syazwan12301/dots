@@ -57,16 +57,18 @@ struct ResultView: View {
 struct Confetti: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var start = Date.now
+    /// Where each dot falls (x) and how long it waits (y), from 0 to 1.
+    @State private var pieces = (0..<60).map { _ in
+        CGPoint(x: .random(in: 0...1), y: .random(in: 0...1))
+    }
 
     var body: some View {
         if !reduceMotion {
             TimelineView(.animation) { timeline in
                 Canvas { context, size in
                     let time = timeline.date.timeIntervalSince(start)
-                    for i in 0..<60 {
-                        // Spread evenly but irregularly without storing any state.
-                        let across = (Double(i) * 0.618).truncatingRemainder(dividingBy: 1)
-                        let delay = (Double(i) * 0.379).truncatingRemainder(dividingBy: 1)
+                    for (i, piece) in pieces.enumerated() {
+                        let (across, delay) = (piece.x, piece.y)
                         let fall = (time - delay) / 2.4
                         guard fall > 0, fall < 1 else { continue }
                         let radius = 5.0 + Double(i % 4) * 2

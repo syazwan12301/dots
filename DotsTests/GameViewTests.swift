@@ -1,4 +1,5 @@
 #if canImport(UIKit)
+import SpriteKit
 import SwiftUI
 import Testing
 import UIKit
@@ -63,6 +64,27 @@ struct GameViewTests {
 
     @Test func rulesAppear() async throws {
         try await show(RulesView(), named: "7 rules")
+    }
+
+    @Test(arguments: 1...3)
+    func laterRulesAppear(page: Int) async throws {
+        try await show(RulesPages(page: page), named: "7 rules \(page + 1)")
+    }
+
+    /// A match that has outgrown the screen.
+    @Test func longMatchFitsWhenZoomedOut() async throws {
+        var board = Board(target: 50)
+        for _ in 0..<90 {
+            let move = await Task.detached { [board] in
+                ComputerPlayer.bestMove(on: board, level: .easy)
+            }.value
+            board.place(at: try #require(move))
+        }
+        let scene = GameScene(size: CGSize(width: 390, height: 800))
+        scene.show(board, acceptsMoves: true)
+        try await show(
+            SpriteView(scene: scene).ignoresSafeArea().onAppear { scene.showAllDots() },
+            named: "8 long match")
     }
 
     /// Black closes a loop on its fourth dot.

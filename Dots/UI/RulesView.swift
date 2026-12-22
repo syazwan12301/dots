@@ -21,6 +21,8 @@ struct RulesView: View {
 
 /// One rule per page, each with a real position from the game.
 struct RulesPages: View {
+    @State var page = 0
+
     private struct Page: Identifiable {
         let id: Int
         let title: LocalizedStringKey
@@ -49,7 +51,7 @@ struct RulesPages: View {
     ]
 
     var body: some View {
-        TabView {
+        TabView(selection: $page) {
             ForEach(pages) { page in
                 VStack(spacing: 16) {
                     MiniBoard(board: page.board, columns: 5, rows: 5)
@@ -70,12 +72,22 @@ struct RulesPages: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .foregroundStyle(Theme.ink)
+                .frame(maxWidth: 440)
                 .padding(24)
-                .padding(.bottom, 32)
             }
         }
-        .tabViewStyle(.page)
-        .indexViewStyle(.page(backgroundDisplayMode: .always))
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        .safeAreaInset(edge: .bottom) {
+            HStack(spacing: 10) {
+                ForEach(pages) { item in
+                    Circle()
+                        .fill(item.id == page ? Theme.ink : Theme.gridLine)
+                        .frame(width: 10, height: 10)
+                }
+            }
+            .padding(.bottom, 16)
+            .accessibilityHidden(true)
+        }
         .background(Theme.paper.ignoresSafeArea())
     }
 }
