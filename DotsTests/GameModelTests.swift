@@ -78,6 +78,108 @@ struct GameModelTests {
         #expect(model.board.current == .black)
     }
 
+    // MARK: - Frenzy
+
+    @Test func runningOutOfTimePassesTheTurn() async throws {
+        let model = frenzy(.friend, skills: [.devour])
+        defer { model.stop() }
+        var events: [GameModel.Event] = []
+        model.onEvent = { event in
+            events.append(event)
+            // A tap just after time runs out must not play for the other player.
+            if case .missedTurn = event { model.place(at: Point(column: 5, row: 5)) }
+        }
+        model.place(at: Point(column: 0, row: 0))
+        #expect(model.clock != nil)
+        model.select(.devour)
+        #expect(model.selectedSkill == .devour)
+
+        try await wait { model.board.current == .black }
+        #expect(events == [.placed(.black), .missedTurn(.red)])
+        #expect(model.board.dots.count == 1)
+        #expect(model.selectedSkill == nil)
+        #expect(model.lastTurnWasMissed)
+
+        // Then black is on the clock.
+        try await wait { model.clock != nil }
+        try await wait { model.board.current == .red }
+        #expect(events.last == .missedTurn(.black))
+    }
+
+    @Test func computerPlaysWhenThePlayerIsTooSlow() async throws {
+        let model = frenzy(.computer)
+        defer { model.stop() }
+        var missed = 0
+        model.onEvent = { if $0 == .missedTurn(.black) { missed += 1 } }
+        model.place(at: Point(column: 0, row: 0))
+        #expect(model.clock == nil, "the computer isn't on the clock")
+        try await wait { model.board.dots.count >= 4 }
+        #expect(missed >= 2)
+    }
+
+    @Test func clockWaitsForTheFirstDotAndStopsWhilePaused() async throws {
+        let model = frenzy(.friend)
+        defer { model.stop() }
+        #expect(model.clock == nil)
+        model.place(at: Point(column: 0, row: 0))
+        model.isPaused = true
+        let left = try #require(model.clock).timeLeft
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(model.clock?.timeLeft == left)
+        #expect(model.board.current == .red)
+        model.isPaused = false
+        try await wait { model.board.current == .black }
+    }
+
+    @Test func pausingRightAfterAMissedTurnKeepsTheClock() async throws {
+        let model = frenzy(.friend)
+        defer { model.stop() }
+        model.onEvent = { if case .missedTurn = $0 { model.isPaused = true } }
+        model.place(at: Point(column: 0, row: 0))
+        try await wait { model.isPaused }
+        #expect(model.clock?.timeLeft == .milliseconds(300))
+        model.isPaused = false
+        model.place(at: Point(column: 3, row: 3))
+        #expect(model.board.dot(at: Point(column: 3, row: 3)) == .black)
+    }
+
+    @Test func skillRestartsTheClock() async throws {
+        let model = GameModel(options: MatchOptions(
+            opponent: .friend, skills: [.clone], turnLimit: .seconds(60)))
+        defer { model.stop() }
+        model.place(at: Point(column: 0, row: 0))
+        model.place(at: Point(column: 9, row: 9))
+        let end = try #require(model.clock?.end)
+        try await Task.sleep(for: .milliseconds(20))
+        model.use(.clone)
+        #expect(try #require(model.clock?.end) > end)
+    }
+
+    @Test func winningStopsTheClock() {
+        let model = GameModel(options: MatchOptions(opponent: .friend, target: 1, turnLimit: .seconds(60)))
+        for (column, row) in [(0, -1), (0, 0), (-1, 0), (9, 9), (1, 0), (8, 8), (0, 1)] {
+            model.place(at: Point(column: column, row: row))
+        }
+        #expect(model.board.winner == .black)
+        #expect(model.clock == nil)
+    }
+
+    @Test func normalModeHasNoClock() {
+        let model = GameModel(options: MatchOptions(opponent: .friend))
+        model.place(at: Point(column: 0, row: 0))
+        #expect(model.clock == nil)
+    }
+
+    private func frenzy(_ opponent: MatchOptions.Opponent, skills: [Skill] = []) -> GameModel {
+        GameModel(options: MatchOptions(
+            opponent: opponent, level: .easy, skills: skills, turnLimit: .milliseconds(300)))
+    }
+
+    private func wait(until isDone: () -> Bool) async throws {
+        for _ in 0..<1_000 where !isDone() { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(isDone())
+    }
+
     private func waitForPlayer(_ model: GameModel) async throws {
         for _ in 0..<100 where model.isComputerTurn { try await Task.sleep(for: .milliseconds(50)) }
         try #require(!model.isComputerTurn)

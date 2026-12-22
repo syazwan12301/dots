@@ -4,6 +4,8 @@ import SwiftUI
 /// One match: the endless board with the score and controls floating on top.
 struct GameView: View {
     let model: GameModel
+    /// Whether something outside the match, such as settings, is in front.
+    var isPaused = false
     let onSettings: () -> Void
     let onExit: () -> Void
 
@@ -24,6 +26,9 @@ struct GameView: View {
             VStack(spacing: 12) {
                 topBar
                 Scoreboard(model: model)
+                if let limit = model.options.turnLimit, !model.board.isFinished {
+                    TurnTimer(clock: model.clock, limit: limit, color: Theme.color(for: model.board.current))
+                }
                 Spacer()
                 if let winner = model.board.winner {
                     ResultView(model: model, winner: winner, onRematch: model.restart, onExit: onExit)
@@ -43,9 +48,11 @@ struct GameView: View {
             scene.onPlace = { model.place(at: $0) }
             scene.onTarget = { model.useSelectedSkill(at: $0) }
             model.onEvent = handle
+            if isFrenzy { scene.controlsHeight += 40 }
             model.start()
         }
         .onDisappear { model.stop() }
+        .onChange(of: isPaused || confirmsExit, initial: true) { model.isPaused = isPaused || confirmsExit }
         .onChange(of: model.board, initial: true) {
             notice = nil
             scene.show(model.board, acceptsMoves: !model.isComputerTurn && !model.board.isFinished)
@@ -61,13 +68,15 @@ struct GameView: View {
         }
     }
 
+    private var isFrenzy: Bool { model.options.turnLimit != nil }
+
     private var topBar: some View {
         HStack {
             IconButton(title: "Home", systemImage: "chevron.left") {
                 if model.isUnderway { confirmsExit = true } else { onExit() }
             }
             Spacer()
-            Label("First to \(model.options.target)", systemImage: "flag.fill")
+            Label("First to \(model.options.target)", systemImage: isFrenzy ? "bolt.fill" : "flag.fill")
                 .font(.game(.headline, weight: .heavy))
                 .foregroundStyle(Theme.ink)
                 .padding(.horizontal, 16)
@@ -127,6 +136,9 @@ struct GameView: View {
     private var status: LocalizedStringKey {
         if let selectedSkill = model.selectedSkill { return selectedSkill.prompt }
         if let notice { return notice }
+        if model.lastTurnWasMissed {
+            return "Time's up! \(model.name(of: model.board.current))'s turn"
+        }
         if model.isComputerTurn {
             switch model.recentSkill {
             case .clone: return "Computer used Clone!"
@@ -157,6 +169,7 @@ struct GameView: View {
             case .devour: feedback.play(.devour)
             case .ghost: feedback.play(.ghost)
             }
+        case .missedTurn: feedback.play(.timeout)
         case .captured(let player):
             feedback.play(isLoss(for: player) ? .captured : .capture)
         case .won(let player):
@@ -166,6 +179,44 @@ struct GameView: View {
                 if player == .black { wins += 1 }
             }
         }
+    }
+}
+
+/// Shows a player's time running out in Frenzy.
+private struct TurnTimer: View {
+    /// Nil while nobody is on the clock.
+    let clock: TurnClock?
+    let limit: Duration
+    let color: Color
+
+    var body: some View {
+        TimelineView(.animation(paused: clock?.end == nil)) { _ in
+            let timeLeft = clock?.timeLeft ?? limit
+            HStack(spacing: 8) {
+                Image(systemName: "stopwatch.fill")
+                Text(timeLeft / .seconds(1), format: .number.precision(.fractionLength(1)))
+                    .monospacedDigit()
+                Capsule()
+                    .fill(color.opacity(0.15))
+                    .overlay(alignment: .leading) {
+                        GeometryReader { proxy in
+                            Capsule()
+                                .fill(color)
+                                .frame(width: proxy.size.width * (timeLeft / limit))
+                        }
+                    }
+                    .frame(height: 10)
+            }
+            .font(.game(.subheadline, weight: .heavy))
+            .foregroundStyle(color)
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 28)
+        .background(.white, in: .capsule)
+        .overlay { Capsule().strokeBorder(Theme.ink, lineWidth: 2) }
+        .opacity(clock == nil ? 0.4 : 1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Turn timer")
     }
 }
 

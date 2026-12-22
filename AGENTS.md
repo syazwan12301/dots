@@ -33,6 +33,10 @@ players choose the score to win and who starts.
   - Devour (8): turns one free enemy dot into the player's.
   - Ghost Dot (15): a captured dot can form loops again but still counts as
     captured.
+- Frenzy mode, for either opponent, gives each player 2 seconds per move. When time
+  runs out the turn passes to the other player and cooldowns don't move on. The
+  clock starts after the first dot, restarts after a skill, and stops while a menu
+  is open or the app is in the background.
 - A loop that loses a dot opens, and its prisoners go free.
 
 ## Layout
@@ -44,7 +48,8 @@ players choose the score to win and who starts.
   WAV sounds, and `music.m4a`: a lossless loop, exactly 40 bars. Don't re-encode it
   as AAC or MP3, which add silence at the ends
 - `Dots/Rules/`: rules, skills, computer player and capture outlines. Plain Swift only
-- `Dots/Game/GameModel.swift`: one match; turns and the computer's moves
+- `Dots/Game/GameModel.swift`: one match; turns, the Frenzy clock and
+  the computer's moves
 - `Dots/Game/GameView.swift`: score, status, skill bar, and the view hosting the scene
 - `Dots/Game/GameScene.swift`: draws the board, moves the camera, handles gestures
 - `DotsTests/`: tests for the rules and the match screen

@@ -8,6 +8,7 @@ struct SetupView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(StorageKey.target) private var target = 5
     @AppStorage(StorageKey.level) private var level = ComputerPlayer.Level.easy
+    @AppStorage(StorageKey.frenzy) private var isFrenzy = false
     @State private var first = Player.black
 
     private let presets = [3, 5, 10, 20]
@@ -27,6 +28,10 @@ struct SetupView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     targetCard
+                    choiceCard("Mode", detail: modeDetail) {
+                        choice("Normal", isSelected: !isFrenzy) { isFrenzy = false }
+                        choice("Frenzy", icon: "bolt.fill", isSelected: isFrenzy) { isFrenzy = true }
+                    }
                     if opponent == .computer {
                         choiceCard("Level", detail: levelDetail) {
                             choice("Easy", isSelected: level == .easy) { level = .easy }
@@ -43,7 +48,9 @@ struct SetupView: View {
             }
 
             Button {
-                onStart(MatchOptions(opponent: opponent, level: level, target: target, first: first))
+                onStart(MatchOptions(
+                    opponent: opponent, level: level, target: target, first: first,
+                    turnLimit: isFrenzy ? MatchOptions.frenzyLimit : nil))
             } label: {
                 Label("Start Match", systemImage: "play.fill")
                     .font(.game(.title3, weight: .heavy))
@@ -62,6 +69,9 @@ struct SetupView: View {
 
     private var blackName: LocalizedStringKey { opponent == .computer ? "You" : "Black" }
     private var redName: LocalizedStringKey { opponent == .computer ? "Computer" : "Red" }
+    private var modeDetail: LocalizedStringKey {
+        isFrenzy ? "2 seconds to move, or you lose your turn." : "Take all the time you need."
+    }
     private var levelDetail: LocalizedStringKey {
         level == .easy ? "Goes for captures, but misses yours." : "Blocks you and sets traps."
     }
@@ -122,12 +132,13 @@ struct SetupView: View {
     }
 
     private func choice(
-        _ title: LocalizedStringKey, dot: Player? = nil, isSelected: Bool,
+        _ title: LocalizedStringKey, dot: Player? = nil, icon: String? = nil, isSelected: Bool,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             HStack(spacing: 8) {
                 if let dot { PlayerDot(player: dot, size: 18) }
+                if let icon { Image(systemName: icon).accessibilityHidden(true) }
                 Text(title)
                     .font(.game(.headline))
                     .lineLimit(1)

@@ -406,6 +406,18 @@ struct SkillTests {
         #expect(board.cooldown(of: skill, for: .black) == 0)
     }
 
+    @Test func passingGivesTheTurnAwayWithoutCoolingDown() {
+        var board = board("B.R", skills: [.devour])
+        let used = board.use(.devour, at: at(0, 0))
+        #expect(used)
+        let dots = board.dots
+        board.pass()
+        #expect(board.current == .black)
+        #expect(board.dots == dots)
+        #expect(board.status(of: .devour) == .ready, "black hasn't used a skill")
+        #expect(board.cooldown(of: .devour, for: .red) == 8)
+    }
+
     @Test func oneSkillPerTurnAndOnlyEquippedOnes() {
         var both = board("B.R", skills: [.clone, .devour])
         let used10 = both.use(.devour, at: at(0, 0))

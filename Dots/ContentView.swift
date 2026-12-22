@@ -11,7 +11,7 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             if let match {
-                GameView(model: match) {
+                GameView(model: match, isPaused: showsSettings || scenePhase != .active) {
                     showsSettings = true
                 } onExit: {
                     self.match = nil

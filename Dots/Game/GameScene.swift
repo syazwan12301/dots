@@ -6,6 +6,8 @@ import SpriteKit
 /// Tap to place a dot, drag to move around, pinch to zoom.
 final class GameScene: SKScene, UIGestureRecognizerDelegate {
     var onPlace: ((Point) -> Void)?
+    /// Space the score and the controls take up at the top and bottom.
+    var controlsHeight: CGFloat = 190
     /// Called instead of `onPlace` while there are targets to pick from.
     var onTarget: ((Point) -> Void)?
 
@@ -153,7 +155,7 @@ final class GameScene: SKScene, UIGestureRecognizerDelegate {
         let width = last.x - first.x + Self.spacing * 2
         let height = first.y - last.y + Self.spacing * 2
         // Leave room for the score above and the controls below.
-        let zoom = max(1, width / max(1, size.width), height / max(1, size.height - 380))
+        let zoom = max(1, width / max(1, size.width), height / max(1, size.height - controlsHeight * 2))
         moveCamera(to: CGPoint(x: (first.x + last.x) / 2, y: (first.y + last.y) / 2), zoom: zoom)
     }
 
@@ -172,7 +174,7 @@ final class GameScene: SKScene, UIGestureRecognizerDelegate {
         let offset = position(of: point) - cameraNode.position
         let zoom = cameraNode.xScale
         return abs(offset.x) <= (size.width / 2 - 24) * zoom
-            && abs(offset.y) <= max(Self.spacing, (size.height / 2 - 190) * zoom)
+            && abs(offset.y) <= max(Self.spacing, (size.height / 2 - controlsHeight) * zoom)
     }
 
     private func moveCamera(to position: CGPoint, zoom: CGFloat) {

@@ -116,6 +116,30 @@ struct GameViewTests {
         try await show(SetupView(opponent: .computer) { _ in }, named: "2 setup")
     }
 
+    @Test func frenzySetupAppears() async throws {
+        let defaults = UserDefaults.standard
+        defaults.set(true, forKey: StorageKey.frenzy)
+        defer { defaults.removeObject(forKey: StorageKey.frenzy) }
+        try await show(SetupView(opponent: .friend) { _ in }, named: "2 setup frenzy")
+    }
+
+    @Test func frenzyMatchShowsTheTimer() async throws {
+        let model = GameModel(options: MatchOptions(
+            opponent: .friend, skills: Skill.allCases, turnLimit: .seconds(4)))
+        defer { model.stop() }
+        play(capture, on: model)
+        try await show(GameView(model: model, onSettings: {}, onExit: {}), named: "4 match frenzy")
+    }
+
+    @Test func missedTurnIsShown() async throws {
+        let model = GameModel(options: MatchOptions(
+            opponent: .friend, skills: Skill.allCases, turnLimit: .milliseconds(900)))
+        defer { model.stop() }
+        play(Array(capture.prefix(7)), on: model)
+        try await show(GameView(model: model, onSettings: {}, onExit: {}), named: "4 match missed")
+        #expect(model.lastTurnWasMissed)
+    }
+
     @Test func newMatchAppears() async throws {
         let model = GameModel(options: MatchOptions(opponent: .friend))
         try await show(GameView(model: model, onSettings: {}, onExit: {}), named: "3 new match")

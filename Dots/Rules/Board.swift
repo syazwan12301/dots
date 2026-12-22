@@ -119,6 +119,13 @@ nonisolated struct Board: Equatable, Sendable {
         return true
     }
 
+    /// Gives up the current player's turn. Cooldowns don't move on.
+    mutating func pass() {
+        guard winner == nil else { return }
+        usedSkillThisTurn = false
+        current = current.opponent
+    }
+
     // MARK: - Skills
 
     func status(of skill: Skill) -> Skill.Status {
