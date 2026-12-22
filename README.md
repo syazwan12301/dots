@@ -1,6 +1,6 @@
 # dots
 
-A two-player strategy game on math paper: connect your dots around enemy dots
+A two-player strategy game on endless math paper: connect your dots around enemy dots
 to capture them. Play a friend on one device, or the computer. Built with
 SwiftUI and SpriteKit.
 

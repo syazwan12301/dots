@@ -1,85 +1,180 @@
 import SpriteKit
 import SwiftUI
 
-/// One match: the score at the top and the board below.
+/// One match: the endless board with the score and controls floating on top.
 struct GameView: View {
     let model: GameModel
+    let onSettings: () -> Void
     let onExit: () -> Void
 
-    @State private var scene = GameScene(size: CGSize(width: 320, height: 440))
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(StorageKey.matches) private var matches = 0
+    @AppStorage(StorageKey.wins) private var wins = 0
+    @State private var scene = GameScene(size: CGSize(width: 400, height: 800))
+    @State private var confirmsExit = false
 
     var body: some View {
-        VStack(spacing: 12) {
-            HStack {
-                Button("Menu", systemImage: "chevron.left", action: onExit)
-                    .frame(minWidth: 44, minHeight: 44)
-                Spacer()
-                Button("New Game", systemImage: "arrow.counterclockwise") { model.restart() }
-                    .frame(minWidth: 44, minHeight: 44)
-            }
-
-            HStack(spacing: 12) {
-                ScoreCard(model: model, player: .black)
-                ScoreCard(model: model, player: .red)
-            }
-
-            Text(status)
-                .font(.headline)
-
+        ZStack {
             SpriteView(scene: scene)
+                .ignoresSafeArea()
                 .accessibilityLabel("Game board")
+
+            VStack(spacing: 12) {
+                topBar
+                Scoreboard(model: model)
+                Spacer()
+                if let winner = model.board.winner {
+                    ResultView(model: model, winner: winner, onRematch: model.restart, onExit: onExit)
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                } else {
+                    bottomBar
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(maxWidth: 560)
+
+            if let winner = model.board.winner, !isLoss(for: winner) { Confetti() }
         }
-        .padding(.horizontal)
-        .background(Color.white)
+        .animation(.snappy, value: model.board.isFinished)
         .onAppear {
             scene.onPlace = { model.place(at: $0) }
+            model.onEvent = handle
+            model.start()
         }
+        .onDisappear { model.stop() }
         .onChange(of: model.board, initial: true) {
-            scene.show(model.board, acceptsMoves: !model.isComputerTurn)
+            scene.show(model.board, acceptsMoves: !model.isComputerTurn && !model.board.isFinished)
+        }
+        .confirmationDialog("Leave this match?", isPresented: $confirmsExit, titleVisibility: .visible) {
+            Button("Leave Match", role: .destructive, action: onExit)
+            Button("Keep Playing", role: .cancel) {}
+        } message: {
+            Text("The match won't be saved.")
         }
     }
 
-    private var status: String {
-        let board = model.board
-        if board.isFinished {
-            guard let winner = board.leader else { return "Draw!" }
-            let name = model.name(of: winner)
-            return name == "You" ? "You win!" : "\(name) wins!"
+    private var topBar: some View {
+        HStack {
+            IconButton(title: "Home", systemImage: "chevron.left") {
+                if model.isUnderway { confirmsExit = true } else { onExit() }
+            }
+            Spacer()
+            Label("First to \(model.options.target)", systemImage: "flag.fill")
+                .font(.game(.headline, weight: .heavy))
+                .foregroundStyle(Theme.ink)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 44)
+                .background(Theme.highlighter, in: .capsule)
+                .overlay { Capsule().strokeBorder(Theme.ink, lineWidth: 2.5) }
+            Spacer()
+            IconButton(title: "Settings", systemImage: "gearshape.fill", action: onSettings)
         }
+    }
+
+    private var bottomBar: some View {
+        HStack {
+            Text(status)
+                .font(.game(.headline))
+                .foregroundStyle(Theme.ink)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .frame(minHeight: 48)
+                .background(.white, in: .rect(cornerRadius: 24))
+                .overlay { RoundedRectangle(cornerRadius: 24).strokeBorder(Theme.ink, lineWidth: 2.5) }
+            Spacer()
+            IconButton(title: "Show all dots", systemImage: "viewfinder") { scene.showAllDots() }
+        }
+    }
+
+    private var status: LocalizedStringKey {
         if model.isComputerTurn { return "Computer is thinking…" }
-        let name = model.name(of: board.current)
-        return name == "You" ? "Your turn" : "\(name)'s turn"
+        if model.board.dots.isEmpty { return "Tap a crossing to begin" }
+        if model.options.opponent == .computer { return "Your turn" }
+        return "\(model.name(of: model.board.current))'s turn"
+    }
+
+    private func isLoss(for winner: Player) -> Bool {
+        model.options.opponent == .computer && winner == .red
+    }
+
+    private func handle(_ event: GameModel.Event) {
+        let feedback = Feedback.shared
+        let isAgainstComputer = model.options.opponent == .computer
+        switch event {
+        case .placed(let player):
+            feedback.play(player == .black ? .placeBlack : .placeRed)
+        case .captured(let player):
+            feedback.play(isLoss(for: player) ? .captured : .capture)
+        case .won(let player):
+            feedback.play(isLoss(for: player) ? .lose : .win)
+            if isAgainstComputer {
+                matches += 1
+                if player == .black { wins += 1 }
+            }
+        }
     }
 }
 
-private struct ScoreCard: View {
+/// Both players side by side. The side whose turn it is lights up.
+private struct Scoreboard: View {
     let model: GameModel
-    let player: Player
 
     var body: some View {
-        let isActive = model.board.current == player && !model.board.isFinished
-        let color: Color = player == .black ? .black : .red
+        HStack(spacing: 0) {
+            side(.black)
+            side(.red)
+        }
+        .clipShape(.rect(cornerRadius: 20))
+        .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(Theme.ink, lineWidth: 2.5) }
+    }
 
-        HStack {
-            Image(systemName: player == .black ? "circle.fill" : "circle")
+    private func side(_ player: Player) -> some View {
+        let isActive = model.board.current == player && !model.board.isFinished
+        let score = model.board.score(for: player)
+        let color = Theme.color(for: player)
+        let foreground = isActive ? Color.white : color
+
+        return VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                PlayerDot(player: player)
+                    .padding(3)
+                    .background(isActive ? .white : .clear, in: .circle)
+                Text(model.name(of: player))
+                    .font(.game(.headline))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Spacer(minLength: 4)
+                Text("\(score)")
+                    .font(.system(.title, design: .rounded, weight: .black))
+                    .monospacedDigit()
+                    .contentTransition(.numericText(value: Double(score)))
+            }
+            Capsule()
+                .fill(foreground.opacity(0.25))
+                .frame(height: 6)
+                .overlay(alignment: .leading) {
+                    GeometryReader { proxy in
+                        Capsule()
+                            .fill(foreground)
+                            .frame(width: proxy.size.width * progress(score))
+                    }
+                }
                 .accessibilityHidden(true)
-            Text(model.name(of: player))
-            Spacer()
-            Text("\(model.board.score(for: player))")
-                .font(.title2.bold())
-                .monospacedDigit()
         }
-        .foregroundStyle(color)
+        .foregroundStyle(foreground)
         .padding(12)
-        .background(color.opacity(isActive ? 0.12 : 0.03), in: .rect(cornerRadius: 12))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(color, lineWidth: isActive ? 2 : 0)
-        }
+        .background(isActive ? color : .white)
+        .animation(.snappy, value: model.board)
         .accessibilityElement(children: .combine)
+        .accessibilityValue(isActive ? "Playing now" : "")
+    }
+
+    private func progress(_ score: Int) -> CGFloat {
+        min(1, CGFloat(score) / CGFloat(model.options.target))
     }
 }
 
 #Preview {
-    GameView(model: GameModel(opponent: .friend)) {}
+    GameView(model: GameModel(options: MatchOptions()), onSettings: {}, onExit: {})
 }

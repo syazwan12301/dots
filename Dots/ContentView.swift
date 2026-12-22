@@ -1,46 +1,49 @@
 import SwiftUI
 
-/// Shows the menu, or the match in progress.
+/// Moves between the home screen and the match in progress.
 struct ContentView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @State private var match: GameModel?
+    @State private var setup: MatchOptions.Opponent?
+    @State private var showsSettings = false
 
     var body: some View {
-        Group {
+        ZStack {
             if let match {
-                GameView(model: match) { self.match = nil }
+                GameView(model: match) {
+                    showsSettings = true
+                } onExit: {
+                    self.match = nil
+                }
+                .transition(.opacity)
             } else {
-                menu
+                HomeView { opponent in
+                    Feedback.shared.play(.tap)
+                    setup = opponent
+                } onSettings: {
+                    showsSettings = true
+                }
+                .transition(.opacity)
             }
         }
-        // The board is drawn as white paper, so keep the whole app light.
+        .animation(.easeInOut(duration: 0.25), value: match == nil)
+        .sheet(item: $setup) { opponent in
+            SetupView(opponent: opponent) { options in
+                Feedback.shared.play(.tap)
+                match = GameModel(options: options)
+                setup = nil
+            }
+        }
+        .sheet(isPresented: $showsSettings) { SettingsView() }
+        // The game is drawn on white paper, so keep the whole app light.
         .preferredColorScheme(.light)
-    }
-
-    private var menu: some View {
-        VStack(spacing: 16) {
-            Text("dots")
-                .font(.system(size: 64, weight: .black, design: .rounded))
-            Text("Connect your dots around enemy dots to capture them.")
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
-                .padding(.bottom, 24)
-
-            Button { match = GameModel(opponent: .computer) } label: {
-                Label("Play Computer", systemImage: "cpu")
-                    .frame(maxWidth: .infinity)
+        .onChange(of: scenePhase, initial: true) {
+            if scenePhase == .active {
+                Feedback.shared.updateMusic()
+            } else {
+                Feedback.shared.pauseMusic()
             }
-            .buttonStyle(.borderedProminent)
-
-            Button { match = GameModel(opponent: .friend) } label: {
-                Label("2 Players", systemImage: "person.2.fill")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
         }
-        .controlSize(.large)
-        .tint(.black)
-        .padding(32)
-        .frame(maxWidth: 420)
     }
 }
 

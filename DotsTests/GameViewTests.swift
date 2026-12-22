@@ -6,28 +6,70 @@ import UIKit
 
 @Suite(.serialized)
 struct GameViewTests {
-    @Test(arguments: [CGSize(width: 361, height: 600), CGSize(width: 1100, height: 600)])
-    func touchesMapToTheNearestIntersection(size: CGSize) {
-        let scene = GameScene(size: size)
-        for point in Board().points {
+    @Test func touchesMapToTheNearestIntersection() {
+        let scene = GameScene(size: CGSize(width: 390, height: 800))
+        for point in [Point(column: 0, row: 0), Point(column: -7, row: 4), Point(column: 900, row: -350)] {
             var location = scene.position(of: point)
             #expect(scene.point(nearest: location) == point)
-            location.x += 10
-            location.y -= 10
+            location.x += 20
+            location.y -= 20
             #expect(scene.point(nearest: location) == point)
         }
     }
 
-    @Test func menuAppears() async throws {
-        try await show(ContentView(), named: "menu")
+    @Test(arguments: Feedback.Sound.allCases.map(\.rawValue) + ["music"])
+    func soundIsInTheApp(name: String) throws {
+        let player = try #require(Feedback.player(named: name))
+        #expect(player.duration > 0)
     }
 
-    @Test func matchScreenShowsACapture() async throws {
-        let model = GameModel(opponent: .friend)
-        let moves = [(4, 3), (4, 4), (3, 4), (3, 5), (5, 4), (5, 5), (4, 5), (4, 6)]
-        for (column, row) in moves { model.place(at: Point(column: column, row: row)) }
+    @Test func homeAppears() async throws {
+        let defaults = UserDefaults.standard
+        defaults.set(12, forKey: StorageKey.matches)
+        defaults.set(8, forKey: StorageKey.wins)
+        defer {
+            defaults.removeObject(forKey: StorageKey.matches)
+            defaults.removeObject(forKey: StorageKey.wins)
+        }
+        try await show(HomeView(onPlay: { _ in }, onSettings: {}), named: "1 home")
+    }
+
+    @Test func setupAppears() async throws {
+        try await show(SetupView(opponent: .computer) { _ in }, named: "2 setup")
+    }
+
+    @Test func newMatchAppears() async throws {
+        let model = GameModel(options: MatchOptions(opponent: .friend))
+        try await show(GameView(model: model, onSettings: {}, onExit: {}), named: "3 new match")
+    }
+
+    @Test func matchShowsACapture() async throws {
+        let model = GameModel(options: MatchOptions(opponent: .friend, target: 5))
+        play(capture, on: model)
         #expect(model.board.score(for: .black) == 1)
-        try await show(GameView(model: model) {}, named: "match")
+        try await show(GameView(model: model, onSettings: {}, onExit: {}), named: "4 match")
+    }
+
+    @Test func resultAppears() async throws {
+        let model = GameModel(options: MatchOptions(opponent: .friend, target: 1))
+        play(capture, on: model)
+        #expect(model.board.winner == .black)
+        try await show(GameView(model: model, onSettings: {}, onExit: {}), named: "5 result")
+    }
+
+    @Test func settingsAppear() async throws {
+        try await show(SettingsView(), named: "6 settings")
+    }
+
+    @Test func rulesAppear() async throws {
+        try await show(RulesView(), named: "7 rules")
+    }
+
+    /// Black closes a loop on its fourth dot.
+    private let capture = [(0, -1), (0, 0), (-1, 0), (-1, 1), (1, 0), (1, 1), (0, 1), (0, 2)]
+
+    private func play(_ moves: [(Int, Int)], on model: GameModel) {
+        for (column, row) in moves { model.place(at: Point(column: column, row: row)) }
     }
 
     /// Puts a view on screen. Set SNAPSHOT_DIR to save what it looks like.
@@ -35,17 +77,18 @@ struct GameViewTests {
         let windowScene = try #require(
             UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: windowScene)
+        window.overrideUserInterfaceStyle = .light
         window.rootViewController = UIHostingController(rootView: view)
         window.makeKeyAndVisible()
-        try await Task.sleep(for: .seconds(2))
+        try await Task.sleep(for: .seconds(1.5))
 
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
+        #expect(image.size == window.bounds.size)
         let environment = ProcessInfo.processInfo.environment
-        let device = environment["SIMULATOR_DEVICE_NAME"] ?? "device"
-        print("SCREEN \(device) \(name) size=\(window.bounds.size) safeArea=\(window.safeAreaInsets)")
         if let directory = environment["SNAPSHOT_DIR"] {
+            let device = environment["SIMULATOR_DEVICE_NAME"] ?? "device"
             try image.pngData()?.write(
                 to: URL(filePath: directory).appending(path: "\(device) \(name).png"))
         }

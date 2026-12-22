@@ -13,27 +13,30 @@ Instructions for coding agents working on **dots**, an iOS game.
 ## Game
 
 A two-player strategy game on math paper, for two people on one device or one
-player against the computer. An 8x11 grid; black starts.
+player against the computer (easy or hard). The grid is endless. Before a match,
+players choose the score to win and who starts.
 
 - Players take turns placing one dot on an empty intersection.
 - Dots connect to all eight neighbors. A closed loop of a player's dots around
   at least one enemy dot captures everything inside. Loops close automatically.
 - Score = enemy dots currently captured.
 - Captured areas are out of play, and captured dots can't be part of a loop.
-- The board edge is not part of a loop.
 - An empty loop stays playable, but an enemy dot placed inside is captured
   unless it captures part of that loop first.
 - Capturing an area frees your own dots held inside it.
-- The game ends when no intersection is playable. The higher score wins.
+- The first player to reach the chosen score wins.
+- Tap to place, drag to move around, pinch to zoom.
 
 ## Layout
 
 - `Dots/DotsApp.swift`: app entry point
-- `Dots/ContentView.swift`: menu
+- `Dots/ContentView.swift`: moves between home, setup, settings and the match
+- `Dots/UI/`: theme, home, setup, settings, rules and result screens
+- `Dots/Audio/`: `Feedback.swift` (sounds, music, haptics, setting keys) and WAV files
 - `Dots/Rules/`: rules, computer player and capture outlines. Plain Swift only
 - `Dots/Game/GameModel.swift`: one match; turns and the computer's moves
 - `Dots/Game/GameView.swift`: score, status, and the view hosting the scene
-- `Dots/Game/GameScene.swift`: draws the board and handles touch
+- `Dots/Game/GameScene.swift`: draws the board, moves the camera, handles gestures
 - `DotsTests/`: tests for the rules and the match screen
 - `Dots/Assets.xcassets`: colors, images, app icon
 
@@ -89,14 +92,20 @@ locally; use the Actions run. Never report a change as built or tested when it w
   displays run at 60 or 120 Hz. Clamp the elapsed time after a pause.
 - Avoid creating nodes, textures or other objects every frame. Reuse them.
 - Lay out from the scene's size and the safe area, never fixed screen sizes.
-  The scene uses `.resizeFill` with (0, 0) at the center; handle size changes
-  in `didChangeSize(_:)`.
+  The world is fixed at `GameScene.spacing` points per step and the camera moves
+  over it. The board can hold hundreds of dots, so add nodes, don't rebuild them.
 - Pause gameplay when the app leaves the foreground.
 
 **Swift**
 - Fix concurrency errors properly; don't silence them with
   `@unchecked Sendable` or `nonisolated(unsafe)`.
 - Avoid force unwraps and `try!`.
+
+**Design**
+- Ink and red pen on math paper: use `Theme` colors, `Font.game`, `IconButton`
+  and `ChunkyButtonStyle`. The app is always light.
+- The logo is a black loop around a red dot. It is the app icon, and the "o" in
+  the `Logo` image.
 
 **Player experience**
 - Make touch targets at least 44x44 pt.

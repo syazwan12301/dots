@@ -3,7 +3,7 @@ import Testing
 
 /// Builds a position from text: `B` and `R` are dots, `.` is empty.
 private func makeBoard(_ rows: String...) -> Board {
-    var board = Board(columns: rows[0].count, rows: rows.count)
+    var board = Board(target: 100)
     for (row, line) in rows.enumerated() {
         for (column, character) in line.enumerated() where character != "." {
             board.place(at: Point(column: column, row: row), by: character == "B" ? .black : .red)
@@ -22,8 +22,7 @@ struct BoardTests {
         #expect(first)
         #expect(board.current == .red)
         let reused = board.place(at: at(3, 3))
-        let outside = board.place(at: at(-1, 0))
-        #expect(!reused && !outside)
+        #expect(!reused)
         #expect(board.current == .red)
     }
 
@@ -54,12 +53,62 @@ struct BoardTests {
         #expect(!board.isLegal(at(2, 1)))
     }
 
-    @Test func boardEdgeIsNotAWall() {
+    @Test func openLoopCapturesNothing() {
         let board = makeBoard(
             "BRB",
             ".B.",
             "...")
         #expect(board.score(for: .black) == 0)
+    }
+
+    @Test func gridHasNoEdges() {
+        var board = Board(target: 100)
+        let center = at(-5_000, 9_000)
+        board.place(at: center, by: .red)
+        for point in center.sideNeighbors { board.place(at: point, by: .black) }
+        #expect(board.score(for: .black) == 1)
+    }
+
+    @Test func reachingTheTargetWinsAndEndsTheMatch() {
+        var board = Board(target: 2)
+        for center in [at(0, 0), at(10, 10)] {
+            #expect(board.winner == nil)
+            board.place(at: center, by: .red)
+            for point in center.sideNeighbors { board.place(at: point, by: .black) }
+        }
+        #expect(board.winner == .black)
+        #expect(!board.isLegal(at(50, 50)))
+    }
+
+    /// The fast "can this close a loop?" check must never skip a real capture.
+    @Test(arguments: 0..<20)
+    func capturesMatchASlowSearch(seed: Int) {
+        var random = SeededRandom(state: UInt64(seed) + 1)
+        var board = Board(target: 1_000)
+        for _ in 0..<90 {
+            let point = at(Int.random(in: 0..<10, using: &random), Int.random(in: 0..<10, using: &random))
+            board.place(at: point)
+            for player in [Player.black, .red] {
+                for row in 0..<10 {
+                    for column in 0..<10 where board.isActive(at(column, row), for: player) {
+                        #expect(canEscape(from: at(column, row), past: player.opponent, on: board))
+                    }
+                }
+            }
+        }
+    }
+
+    private func canEscape(from start: Point, past enemy: Player, on board: Board) -> Bool {
+        var seen: Set<Point> = [start]
+        var pending = [start]
+        while let point = pending.popLast() {
+            if !(0..<10).contains(point.column) || !(0..<10).contains(point.row) { return true }
+            for next in point.sideNeighbors
+            where !board.isActive(next, for: enemy) && seen.insert(next).inserted {
+                pending.append(next)
+            }
+        }
+        return false
     }
 
     /// The position in the original sketch: red needs the captured center dot to
@@ -121,6 +170,39 @@ struct BoardTests {
     }
 }
 
+private struct SeededRandom: RandomNumberGenerator {
+    var state: UInt64
+
+    mutating func next() -> UInt64 {
+        state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+        return state ^ (state >> 29)
+    }
+}
+
+struct LoopFinderTests {
+    @Test func findsWhatIsMissing() throws {
+        let board = makeBoard(
+            ".....",
+            "..B..",
+            ".BR..",
+            ".....",
+            ".....")
+        let missing = try #require(LoopFinder.missingPoints(around: at(2, 2), by: .black, on: board))
+        #expect(Set(missing) == [at(3, 2), at(2, 3)])
+    }
+
+    @Test func goesAroundConnectedDots() throws {
+        let board = makeBoard(
+            ".....",
+            "..B..",
+            ".BRB.",
+            ".BR..",
+            ".....")
+        let missing = try #require(LoopFinder.missingPoints(around: at(2, 2), by: .black, on: board))
+        #expect(Set(missing) == [at(3, 3), at(2, 4)])
+    }
+}
+
 struct ComputerPlayerTests {
     @Test func takesACapture() {
         var board = makeBoard(
@@ -134,7 +216,20 @@ struct ComputerPlayerTests {
         #expect(ComputerPlayer.bestMove(on: board) == at(2, 3))
     }
 
-    @Test func blocksACapture() {
+    /// It once kept threatening to win instead of winning.
+    @Test(arguments: ComputerPlayer.Level.allCases)
+    func finishesTheMatchWhenItCan(level: ComputerPlayer.Level) throws {
+        var board = Board(target: 1)
+        for point in [at(2, 2), at(12, 2), at(20, 20)] { board.place(at: point, by: .black) }
+        for point in [at(12, 1), at(11, 2), at(2, 1), at(1, 2), at(3, 2)] {
+            board.place(at: point, by: .red)
+        }
+        board.place(at: at(30, 30), by: .black)
+        board.place(at: try #require(ComputerPlayer.bestMove(on: board, level: level)))
+        #expect(board.winner == .red)
+    }
+
+    @Test func blocksACapture() throws {
         var board = makeBoard(
             "......",
             "..B...",
@@ -144,21 +239,26 @@ struct ComputerPlayerTests {
             "......")
         board.place(at: at(3, 2), by: .black)
         var after = board
-        after.place(at: ComputerPlayer.bestMove(on: board)!)
+        after.place(at: try #require(ComputerPlayer.bestMove(on: board)))
         after.place(at: at(2, 3), by: .black)
         #expect(after.score(for: .black) == 0)
     }
 
-    /// Separate, concurrent cases so the games run in parallel.
+    @Test func opensAnEmptyBoard() {
+        #expect(ComputerPlayer.bestMove(on: Board()) != nil)
+    }
+
+    /// Separate, concurrent cases so the matches run in parallel.
     @Test(arguments: 0..<10)
-    @concurrent func beatsRandomPlay(game: Int) async throws {
-        var board = Board()
-        while !board.isFinished {
-            let move = board.current == .red
-                ? ComputerPlayer.bestMove(on: board) : board.legalMoves.randomElement()
-            let placed = board.place(at: try #require(move))
+    @concurrent func hardBeatsEasy(match: Int) async throws {
+        var board = Board(target: 5, first: match.isMultiple(of: 2) ? .black : .red)
+        var moves = 0
+        while !board.isFinished, moves < 120 {
+            let level: ComputerPlayer.Level = board.current == .red ? .hard : .easy
+            let placed = board.place(at: try #require(ComputerPlayer.bestMove(on: board, level: level)))
             try #require(placed)
+            moves += 1
         }
-        #expect(board.leader == .red)
+        #expect(board.winner == .red, "after \(moves) moves")
     }
 }
