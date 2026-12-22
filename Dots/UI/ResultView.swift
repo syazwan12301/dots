@@ -59,7 +59,7 @@ struct Confetti: View {
     @State private var start = Date.now
     /// Where each dot falls (x) and how long it waits (y), from 0 to 1.
     @State private var pieces = (0..<60).map { _ in
-        CGPoint(x: .random(in: 0...1), y: .random(in: 0...1))
+        CGPoint(x: Double.random(in: 0...1), y: Double.random(in: 0...1))
     }
 
     var body: some View {

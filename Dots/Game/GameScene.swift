@@ -93,7 +93,7 @@ final class GameScene: SKScene, UIGestureRecognizerDelegate {
                 // Lift the winning move clear of the result card.
                 let zoom = cameraNode.xScale
                 let spot = position(of: lastMove)
-                moveCamera(to: CGPoint(x: spot.x, y: spot.y - 100 * zoom), zoom: zoom)
+                moveCamera(to: CGPoint(x: spot.x, y: spot.y - 85 * zoom), zoom: zoom)
             } else if board != old {
                 reveal(lastMove)
             }

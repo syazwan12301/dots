@@ -64,8 +64,11 @@ struct MiniBoard: View {
                     width: radius * 2, height: radius * 2))
                 var layer = context
                 layer.opacity = board.isCaptured(point) ? 0.45 : 1
-                layer.fill(circle, with: .color(player == .black ? color : .white))
-                layer.stroke(circle, with: .color(color), lineWidth: step * 0.1)
+                // Fade the finished dot, not its fill and outline separately.
+                layer.drawLayer { dot in
+                    dot.fill(circle, with: .color(player == .black ? color : .white))
+                    dot.stroke(circle, with: .color(color), lineWidth: step * 0.1)
+                }
             }
         }
         .accessibilityHidden(true)
