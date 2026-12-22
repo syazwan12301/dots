@@ -68,6 +68,9 @@ GitHub Actions (`.github/workflows/build.yml`) builds and tests on Xcode 27 when
 app code changes on `main` or a `claude/` branch. Pushing a `v*` tag also
 publishes a GitHub release. macOS minutes are costly, so avoid needless pushes.
 
+Claude Code cloud sessions can't push tags or create releases. Ask the user to
+publish the release on GitHub; the workflow then attaches the builds.
+
 Without a Mac (for example, in a Linux cloud session) the app can't be built
 locally; use the Actions run. Never report a change as built or tested when it wasn't.
 
