@@ -30,15 +30,14 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p "$RUNNER_TEMP/shots"
-          id=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
+          # One regular iPhone and one iPhone Duo, whichever models are installed.
+          phones=$(xcrun simctl list devices available -j | jq -c '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))]')
+          regular=$(jq -r '[.[] | select(.name | test("^iPhone [0-9]+( Pro)?$"))] | last | .udid' <<< "$phones")
+          duo=$(jq -r '[.[] | select(.name | contains("Duo"))] | last | .udid' <<< "$phones")
           TEST_RUNNER_SNAPSHOT_DIR="$RUNNER_TEMP/shots" xcodebuild test \
-            -project Dots.xcodeproj -scheme Dots -destination "id=$id" \
+            -project Dots.xcodeproj -scheme Dots \
+            -destination "id=$regular" -destination "id=$duo" \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO
-          xcrun simctl bootstatus "$id" -b
-          xcrun simctl install "$id" build/Build/Products/Debug-iphonesimulator/Dots.app
-          xcrun simctl launch "$id" com.syazwan12301.dots
-          sleep 5
-          xcrun simctl io "$id" screenshot "$RUNNER_TEMP/shots/menu.png"
 
       - name: Build for iPhone (unsigned)
         run: |
