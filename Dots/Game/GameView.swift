@@ -1,3 +1,4 @@
+import Accessibility
 import SwiftUI
 
 /// One match: the scores, skills and words over the board, which lies behind this view.

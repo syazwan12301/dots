@@ -24,12 +24,16 @@ nonisolated struct Sight: Equatable, Sendable {
     /// Points away from what the camera looks at.
     let back: Vector
     let size: SIMD2<Double>
+    /// How far away the middle of the picture is.
+    let distance: Double
 
     /// Tangent of half the vertical field of view.
     static let lens = 0.32
+    /// The same for this one. The title scene sees more, to make the monster look huge.
+    var lens = Sight.lens
 
     /// Tangents of half the field of view across and down.
-    private var reach: SIMD2<Double> { SIMD2(Self.lens * size.x / size.y, Self.lens) }
+    private var reach: SIMD2<Double> { SIMD2(lens * size.x / size.y, lens) }
 
     /// The direction through a spot on the screen. One unit deep, so it isn't normalized.
     func ray(through spot: SIMD2<Double>) -> Vector {
@@ -54,6 +58,124 @@ nonisolated struct Sight: Equatable, Sendable {
         let y = (offset * up).sum() / depth / reach.y
         return SIMD2((x + 1) / 2 * size.x, (1 - y) / 2 * size.y)
     }
+
+    /// How far in front of the camera a spot is.
+    func depth(of spot: Vector) -> Double { -((spot - position) * back).sum() }
+
+    /// Whether any of a ball is in the picture.
+    func sees(_ middle: Vector, radius: Double) -> Bool {
+        let offset = middle - position
+        let depth = depth(of: middle)
+        guard depth > -radius else { return false }
+        // Along the edges of the view, a ball reaches further than its radius.
+        let (x, y) = (abs((offset * right).sum()), abs((offset * up).sum()))
+        return x <= depth * reach.x + radius * (1 + reach.x * reach.x).squareRoot()
+            && y <= depth * reach.y + radius * (1 + reach.y * reach.y).squareRoot()
+    }
+
+    private var near: Double { distance * 0.2 }
+    private var far: Double { distance * 8 + 60 }
+
+    /// Takes the world to Metal's clip space: x and y from -1 to 1, y up, and z from 0,
+    /// near, to 1, far.
+    var viewProjection: Matrix4 {
+        let slope = far / (far - near)
+        func column(_ axis: Vector, _ w: Double) -> SIMD4<Float> {
+            let across = (axis * right).sum() / reach.x
+            let upward = (axis * up).sum() / reach.y
+            let depth = -(axis * back).sum()
+            return SIMD4(Float(across), Float(upward), Float(depth * slope - w * near * slope), Float(depth))
+        }
+        return Matrix4(
+            x: column(Vector(1, 0, 0), 0), y: column(Vector(0, 1, 0), 0), z: column(Vector(0, 0, 1), 0),
+            w: column(-position, 1))
+    }
+
+    /// What the sun's shadow map has to cover: the ground in the picture, and whatever
+    /// stands on it up to a height.
+    func shadow(towards sun: Vector, height: Double, texels: Int) -> ShadowView {
+        let corners = [SIMD2.zero, SIMD2(size.x, 0), size, SIMD2(0, size.y)].map { spot in
+            let ray = ray(through: spot)
+            // Not all the way when the view is low. The rest is lost in mist.
+            let limit = max(distance * 1.9, 14)
+            let depth = ray.y < 0 ? min(position.y / -ray.y, limit) : limit
+            let end = position + ray * depth
+            return Vector(end.x, 0, end.z)
+        }
+        let middle = corners.reduce(.zero, +) / 4
+        let reach = corners.map { (($0 - middle) * ($0 - middle)).sum().squareRoot() }.max() ?? 1
+        // Room for tall things next to the picture, and for the camera's swaying.
+        return ShadowView(middle: middle, reach: reach + 2.3, height: height, sun: sun, texels: texels)
+    }
+}
+
+/// The view from the sun, for its shadow map.
+nonisolated struct ShadowView: Equatable, Sendable {
+    typealias Vector = SIMD3<Double>
+
+    let middle: Vector
+    let radius: Double
+    /// Half of how deep the view is. As little as possible, because the shader keeps
+    /// shadows off their own casters by a share of it.
+    private let depth: Double
+    private let across: Vector
+    private let upward: Vector
+    private let sun: Vector
+
+    /// Moves in whole texels and changes size in steps, so shadow edges don't crawl
+    /// while the camera moves.
+    init(middle: Vector, reach: Double, height: Double, sun: Vector, texels: Int) {
+        let sun = sun / max(0.0001, (sun * sun).sum().squareRoot())
+        // Any direction does when the sun is straight above.
+        let side = abs(sun.y) > 0.999 ? Vector(1, 0, 0) : Vector(sun.z, 0, -sun.x)
+        let across = side / (side * side).sum().squareRoot()
+        let upward = Vector(
+            sun.y * across.z - sun.z * across.y, sun.z * across.x - sun.x * across.z,
+            sun.x * across.y - sun.y * across.x)
+        let radius = reach.rounded(.up)
+        let texel = 2 * radius / Double(texels)
+        let x = ((middle * across).sum() / texel).rounded() * texel
+        let y = ((middle * upward).sum() / texel).rounded() * texel
+        self.middle = across * x + upward * y + sun * (middle * sun).sum()
+        self.radius = radius
+        depth = radius * (sun.x * sun.x + sun.z * sun.z).squareRoot() + height * abs(sun.y) + 1
+        self.across = across
+        self.upward = upward
+        self.sun = sun
+    }
+
+    func sees(_ spot: Vector, radius: Double) -> Bool {
+        let offset = spot - middle
+        return abs((offset * across).sum()) <= self.radius + radius
+            && abs((offset * upward).sum()) <= self.radius + radius
+    }
+
+    /// Takes the world to the clip space of the shadow map.
+    var matrix: Matrix4 {
+        func column(_ axis: Vector, _ w: Double) -> SIMD4<Float> {
+            let x = (axis * across).sum() / radius
+            let y = (axis * upward).sum() / radius
+            // 0 is the closest to the sun.
+            let z = 0.5 * w - (axis * sun).sum() / depth / 2
+            return SIMD4(Float(x), Float(y), Float(z), Float(w))
+        }
+        return Matrix4(
+            x: column(Vector(1, 0, 0), 0), y: column(Vector(0, 1, 0), 0), z: column(Vector(0, 0, 1), 0),
+            w: column(-middle, 1))
+    }
+}
+
+/// Four columns, laid out like Metal's `float4x4`.
+nonisolated struct Matrix4: Equatable, Sendable {
+    var x = SIMD4<Float>(1, 0, 0, 0)
+    var y = SIMD4<Float>(0, 1, 0, 0)
+    var z = SIMD4<Float>(0, 0, 1, 0)
+    var w = SIMD4<Float>(0, 0, 0, 1)
+
+    static func * (matrix: Matrix4, vector: SIMD4<Float>) -> SIMD4<Float> {
+        let left = matrix.x * vector.x + matrix.y * vector.y
+        return left + matrix.z * vector.z + matrix.w * vector.w
+    }
 }
 
 /// Looks down at the endless floor at a tilt. Moves by whole gestures, follows the
@@ -70,8 +192,8 @@ nonisolated struct BoardCamera: Sendable {
         /// Turn around the focus.
         var yaw = 0.0
 
-        static let playTilt = 30 * Double.pi / 180
-        static let orbitTilt = 52 * Double.pi / 180
+        static let playTilt = 38 * Double.pi / 180
+        static let orbitTilt = 57 * Double.pi / 180
     }
 
     private struct Move: Sendable {
@@ -81,8 +203,6 @@ nonisolated struct BoardCamera: Sendable {
         var time = 0.0
     }
 
-    /// Crossings stay big enough to tap when zoomed out.
-    static let zoomRange = 0.6...1.8
     static let moveDuration = 0.55
 
     private(set) var pose = Pose()
@@ -113,16 +233,27 @@ nonisolated struct BoardCamera: Sendable {
     var destination: Pose { move?.to ?? pose }
 
     /// Points on screen for one step of the grid in the middle, at the normal zoom.
-    private var stepSize: Double { min(size.x, size.y) >= 600 ? 64 : 46 }
+    /// A phone shows about six columns, so that fighters are big enough to enjoy.
+    private var stepSize: Double { isWide ? 64 : 63 }
+    private var isWide: Bool { min(size.x, size.y) >= 600 }
+
+    /// A phone starts closer than the middle of what it can show.
+    var zoomRange: ClosedRange<Double> { isWide ? 0.6...1.8 : 0.82...2.46 }
 
     // MARK: - What it sees
 
     /// What is on screen right now, with every small movement.
-    var sight: Sight {
+    var sight: Sight { sight(sways: true) }
+
+    /// The same without swaying and shaking, for choices that mustn't flip back and forth
+    /// while nothing happens.
+    var steadySight: Sight { sight(sways: false) }
+
+    private func sight(sways: Bool) -> Sight {
         var pose = pose
         var closeness = 1.0
         if !reducesMotion {
-            if !holdsStill {
+            if sways, !holdsStill {
                 pose.tilt += 0.0045 * sin(clock * 0.53)
                 pose.yaw += 0.0035 * sin(clock * 0.37 + 1)
                 closeness += 0.004 * sin(clock * 0.41 + 2)
@@ -133,7 +264,7 @@ nonisolated struct BoardCamera: Sendable {
                 let away = push.spot - pose.focus
                 pose.focus += away * (0.14 * amount)
             }
-            if let jolt {
+            if sways, let jolt {
                 closeness += 0.012 * exp(-jolt * 9) * sin(jolt * 46)
             }
         }
@@ -153,7 +284,27 @@ nonisolated struct BoardCamera: Sendable {
             right: SIMD3(cosYaw, 0, -sinYaw),
             up: SIMD3(-cosTilt * sinYaw, sinTilt, -cosTilt * cosYaw),
             back: back,
-            size: size)
+            size: size,
+            distance: distance)
+    }
+
+    private static let titleLens = 0.42
+
+    /// The menus: low behind a lone soldier at the origin, who stands where `hero` says.
+    func sight(of hero: HeroFrame, sways: Bool = true) -> Sight {
+        let tilt = 82 * Double.pi / 180 + (reducesMotion || !sways ? 0 : 0.003 * sin(clock * 0.31))
+        let back = SIMD3(0, cos(tilt), sin(tilt))
+        let up = SIMD3(0, sin(tilt), -cos(tilt))
+        // He is one unit tall and takes up twice the radius.
+        let distance = 1 / (4 * Self.titleLens * max(0.02, Double(hero.radius)))
+        let shift = SIMD2(0.5 - Double(hero.center.x), Double(hero.center.y) - 0.5) * (2 * Self.titleLens * distance)
+        var position = SIMD3(0, 0.5, 0) + back * distance
+        position.x += shift.x * size.x / size.y
+        position += up * shift.y
+        // Never under the ground.
+        position.y = max(position.y, 0.25)
+        return Sight(position: position, right: SIMD3(1, 0, 0), up: up, back: back, size: size, distance: distance,
+            lens: Self.titleLens)
     }
 
     /// In quickly, a held beat, and slowly out again.
@@ -229,7 +380,7 @@ nonisolated struct BoardCamera: Sendable {
     mutating func pinch(by scale: Double, about spot: SIMD2<Double>) {
         stop()
         let before = sight.floor(at: spot)
-        pose.zoom = (pose.zoom / max(0.01, scale)).clamped(to: Self.zoomRange)
+        pose.zoom = (pose.zoom / max(0.01, scale)).clamped(to: zoomRange)
         pose.focus += before - sight.floor(at: spot)
     }
 
@@ -259,7 +410,7 @@ nonisolated struct BoardCamera: Sendable {
     mutating func orbit(_ spots: [SIMD2<Double>], margin: Double) {
         var base = destination
         base.tilt = reducesMotion ? Pose.playTilt : Pose.orbitTilt
-        base.zoom = 0.8
+        base.zoom = zoomRange.lowerBound * 4 / 3
         let bottom = max(margin, size.y * 0.5)
         go(to: pose(framing: spots, margin: min(margin, size.y * 0.2), bottom: bottom, base: base), duration: 2.4)
         orbits = true
@@ -285,7 +436,7 @@ nonisolated struct BoardCamera: Sendable {
     private mutating func go(to target: Pose, duration: Double = moveDuration) {
         glide = .zero
         var target = target
-        target.zoom = target.zoom.clamped(to: Self.zoomRange)
+        target.zoom = target.zoom.clamped(to: zoomRange)
         // Turn back the short way round after an orbit.
         let turn = (pose.yaw - target.yaw) / (2 * .pi)
         pose.yaw -= turn.rounded() * 2 * .pi
@@ -310,7 +461,7 @@ nonisolated struct BoardCamera: Sendable {
             low = pointwiseMin(low, spot)
             high = pointwiseMax(high, spot)
         }
-        // A step of room all around, so stones aren't cut off.
+        // A step of room all around, so fighters aren't cut off.
         low -= 1
         high += 1
         let corners = [low, SIMD2(high.x, low.y), high, SIMD2(low.x, high.y)]
@@ -335,8 +486,8 @@ nonisolated struct BoardCamera: Sendable {
             return (pose, share)
         }
 
-        var near = max(base.zoom, Self.zoomRange.lowerBound)
-        var far = Self.zoomRange.upperBound
+        var near = max(base.zoom, zoomRange.lowerBound)
+        var far = zoomRange.upperBound
         let closest = fit(near)
         if closest.share <= 1 { return closest.pose }
         for _ in 0..<14 {

@@ -2,7 +2,7 @@
 
 Every mark in the game is built from these few shapes, so the SVG files and the
 Swift code are made from the same numbers."""
-from math import acos, atan2, ceil, cos, hypot, pi, radians, sin, tan
+from math import acos, atan2, ceil, cos, floor, hypot, pi, radians, sin, tan
 
 
 def number(value):
@@ -75,11 +75,128 @@ class Outline:
         return " ".join(
             " ".join([name] + [number(v) for v in values]) for name, values in self.commands)
 
-    @property
-    def bounds(self):
-        xs = [v for _, values in self.commands for v in values[0::2]]
-        ys = [v for _, values in self.commands for v in values[1::2]]
-        return min(xs), min(ys), max(xs), max(ys)
+    def loops(self, step=0.8):
+        """Each closed loop as evenly spaced points, with the direction out of the shape."""
+        result, points = [], []
+        for name, values in self.commands:
+            if name == "M":
+                points = [values]
+            elif name == "L" or name == "Z":
+                (x0, y0), (x1, y1) = points[-1], points[0] if name == "Z" else values
+                count = max(1, ceil(hypot(x1 - x0, y1 - y0) / step))
+                points += [(x0 + (x1 - x0) * i / count, y0 + (y1 - y0) * i / count) for i in range(1, count + 1)]
+            else:
+                x0, y0 = points[-1]
+                x1, y1, x2, y2, x3, y3 = values
+                reach = hypot(x1 - x0, y1 - y0) + hypot(x2 - x1, y2 - y1) + hypot(x3 - x2, y3 - y2)
+                count = max(2, ceil(reach / step))
+                for i in range(1, count + 1):
+                    t, u = i / count, 1 - i / count
+                    k = u ** 3, 3 * u * u * t, 3 * u * t * t, t ** 3
+                    points.append((
+                        k[0] * x0 + k[1] * x1 + k[2] * x2 + k[3] * x3,
+                        k[0] * y0 + k[1] * y1 + k[2] * y2 + k[3] * y3))
+            if name == "Z":
+                points = [p for i, p in enumerate(points[:-1]) if i == 0 or p != points[i - 1]]
+                area = sum(
+                    a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:] + points[:1]))
+                result.append((points, area))
+        outer = max(result, key=lambda loop: abs(loop[1]))[1]
+        facing = 1 if outer > 0 else -1
+        pairs = []
+        for points, _ in result:
+            pairs.append([])
+            for i, p in enumerate(points):
+                (ax, ay), (bx, by) = points[i - 1], points[(i + 1) % len(points)]
+                k = hypot(bx - ax, by - ay) or 1
+                pairs[-1].append((p, ((by - ay) / k * facing, (ax - bx) / k * facing)))
+        return pairs
+
+    def points(self):
+        return [point for point, _ in max(self.loops(2), key=len)]
+
+
+def inside(point, loop):
+    x, y = point
+    hit = False
+    for (ax, ay), (bx, by) in zip(loop, loop[1:] + loop[:1]):
+        if (ay > y) != (by > y) and x < (bx - ax) * (y - ay) / (by - ay) + ax:
+            hit = not hit
+    return hit
+
+
+def thinned(points, tolerance=0.07):
+    """The same line with only the points that matter."""
+    if len(points) < 3:
+        return points
+    (ax, ay), (bx, by) = points[0], points[-1]
+    k = hypot(bx - ax, by - ay)
+    far, at = 0, 0
+    for i, (x, y) in enumerate(points[1:-1], 1):
+        off = abs((bx - ax) * (ay - y) - (ax - x) * (by - ay)) / k if k else hypot(x - ax, y - ay)
+        if off > far:
+            far, at = off, i
+    if far <= tolerance:
+        return [points[0], points[-1]]
+    return thinned(points[:at + 1], tolerance)[:-1] + thinned(points[at:], tolerance)
+
+
+def _outline(points):
+    points = thinned(points + points[:1], 0.04)[:-1]
+    return polygon(*points)
+
+
+def beyond(outline, angle, offset, cx=50, cy=50):
+    """The part of a simple shape past a straight cut, `offset` from (cx, cy) along `angle`."""
+    ux, uy = cos(radians(angle)), sin(radians(angle))
+    points = [p for p, _ in outline.loops(0.5)[0]]
+    side = [(x - cx) * ux + (y - cy) * uy - offset for x, y in points]
+    kept = []
+    for i, (x, y) in enumerate(points):
+        (px, py), before, here = points[i - 1], side[i - 1], side[i]
+        if (before < 0) != (here < 0):
+            t = before / (before - here)
+            kept.append((px + (x - px) * t, py + (y - py) * t))
+        if here >= 0:
+            kept.append((x, y))
+    return _outline(kept)
+
+
+def behind(outline, front):
+    """What shows of a simple convex shape that stands behind another."""
+    back = [p for p, _ in outline.loops(0.25)[0]]
+    cover = [p for p, _ in front.loops(0.25)[0]]
+    hidden = [inside(p, cover) for p in back]
+    start = next(i for i in range(len(back)) if hidden[i - 1] and not hidden[i])
+    seen = []
+    for k in range(len(back)):
+        i = (start + k) % len(back)
+        if hidden[i]:
+            break
+        seen.append(back[i])
+    edge = [inside(p, back) for p in cover]
+    start = next(i for i in range(len(cover)) if edge[i - 1] and not edge[i])
+    inner = []
+    for k in range(1, len(cover)):
+        i = (start - k) % len(cover)
+        if not edge[i]:
+            break
+        inner.append(cover[i])
+    return _outline(seen + inner)
+
+
+def noise(x, y):
+    """Smooth value noise, 0...1."""
+    def grid(i, j):
+        h = (i * 374761393 + j * 668265263) & 0xFFFFFFFF
+        h = ((h ^ (h >> 13)) * 1274126177) & 0xFFFFFFFF
+        return ((h ^ (h >> 16)) & 0xFFFF) / 0xFFFF
+    i, j = floor(x), floor(y)
+    u, v = x - i, y - j
+    u, v = u * u * (3 - 2 * u), v * v * (3 - 2 * v)
+    top = grid(i, j) * (1 - u) + grid(i + 1, j) * u
+    bottom = grid(i, j + 1) * (1 - u) + grid(i + 1, j + 1) * u
+    return top * (1 - v) + bottom * v
 
 
 def disc(cx, cy, r):

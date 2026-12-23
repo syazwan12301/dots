@@ -1,9 +1,9 @@
 import MetalKit
 import SwiftUI
 
-/// The board, or the eclipse behind the menus, across the whole screen.
+/// The board, or the title scene behind the menus, across the whole screen.
 ///
-/// Tap to place a stone, drag to move around, pinch to zoom. There is one for the whole
+/// Tap to place a fighter, drag to move around, pinch to zoom. There is one for the whole
 /// app, at the back.
 struct BoardView: View {
     let stage: BoardStage
@@ -115,7 +115,7 @@ final class BoardMetalView: MTKView, UIGestureRecognizerDelegate {
         // The display link below sets the pace.
         isPaused = true
         enableSetNeedsDisplay = false
-        colorPixelFormat = BoardRenderer.screenFormat
+        colorPixelFormat = BoardPipelines.screenFormat
         framebufferOnly = true
         isMultipleTouchEnabled = true
         // Said out loud, so that wide-gamut screens don't stretch the colors.
@@ -218,7 +218,7 @@ final class BoardMetalView: MTKView, UIGestureRecognizerDelegate {
         stage.pressEnded()
     }
 
-    /// Touching shows the stone, and lifting places it.
+    /// Touching shows the fighter, and lifting places it.
     @objc private func handlePress(_ gesture: UILongPressGestureRecognizer) {
         switch gesture.state {
         case .began:

@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The terms of a duel or a practice match. The score to win sits inside the eclipse.
+/// The terms of a duel or a practice match. It starts with the score to win.
 struct SetupView: View {
-    let layout: EclipseLayout
+    let layout: MenuLayout
     let opponent: MatchOptions.Opponent
     @Binding var first: Player
     let onSkills: (Player) -> Void
@@ -19,20 +19,21 @@ struct SetupView: View {
     private let range = 1...50
 
     var body: some View {
-        EclipseScreen(
+        MenuScreen(
             title: opponent == .computer ? "Practice" : "Duel", layout: layout, onBack: onBack
         ) {
             EmptyView()
-        } dial: {
-            score
-            step("Lower", systemImage: "minus", by: -1)
-            step("Higher", systemImage: "plus", by: 1)
-            ForEach(presets.indices, id: \.self) { index in
-                preset(presets[index]).position(layout.position(ofMark: index, of: presets.count))
-            }
+        } top: {
+            EmptyView()
         } words: {
-            VStack(spacing: 0) {
-                sides.padding(.bottom, 10)
+            VStack(spacing: 14) {
+                VStack(spacing: 0) {
+                    score
+                    HStack(spacing: 8) {
+                        ForEach(presets, id: \.self) { preset($0) }
+                    }
+                }
+                sides
                 terms
             }
         } action: {
@@ -45,37 +46,37 @@ struct SetupView: View {
     // MARK: - Score
 
     private var score: some View {
-        VStack(spacing: 0) {
-            Text("First to")
-                .font(.system(size: min(max(layout.disc * 0.15, 14), 19)))
-                .foregroundStyle(Theme.bone.opacity(0.75))
-            Text(target, format: .number)
-                .font(.engraved(layout.disc * 0.98))
-                .foregroundStyle(Theme.bone)
-                .contentTransition(.numericText(value: Double(target)))
-                .animation(.easeOut(duration: 0.25), value: target)
-                // The face has room for accents above its figures, which isn't needed here.
-                .padding(.vertical, -layout.disc * 0.1)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Score to win")
-        .accessibilityValue(Text(target, format: .number))
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: change(by: 1)
-            case .decrement: change(by: -1)
-            @unknown default: break
+        HStack(spacing: 28) {
+            step("Lower", systemImage: "minus", by: -1)
+            VStack(spacing: 0) {
+                Text("First to")
+                    .font(.ui(.subheadline))
+                    .foregroundStyle(Theme.bone.opacity(0.78))
+                Text(target, format: .number)
+                    .font(.engraved(layout.isShort ? 56 : 72 * layout.scale))
+                    .foregroundStyle(Theme.bone)
+                    .contentTransition(.numericText(value: Double(target)))
+                    .animation(.easeOut(duration: 0.25), value: target)
+                    .frame(minWidth: 96)
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Score to win")
+            .accessibilityValue(Text(target, format: .number))
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: change(by: 1)
+                case .decrement: change(by: -1)
+                @unknown default: break
+                }
+            }
+            step("Higher", systemImage: "plus", by: 1)
         }
-        .position(x: layout.center.x, y: layout.center.y - layout.disc * 0.06)
     }
 
     private func step(_ title: LocalizedStringKey, systemImage: String, by amount: Int) -> some View {
-        let distance = min(layout.disc + 54, layout.center.x - 36)
-        return IconButton(title: title, systemImage: systemImage) { change(by: amount) }
+        IconButton(title: title, systemImage: systemImage) { change(by: amount) }
             .buttonRepeatBehavior(.enabled)
             .disabled(!range.contains(target + amount))
-            .position(x: layout.center.x + CGFloat(amount) * distance, y: layout.center.y)
     }
 
     private func preset(_ value: Int) -> some View {
@@ -110,8 +111,8 @@ struct SetupView: View {
 
     // MARK: - Sides
 
-    private var blackName: LocalizedStringKey { opponent == .computer ? "You" : "Onyx" }
-    private var redName: LocalizedStringKey { opponent == .computer ? "Computer" : "Ember" }
+    private var blackName: LocalizedStringKey { opponent == .computer ? "You" : "Vigil" }
+    private var redName: LocalizedStringKey { opponent == .computer ? "Computer" : "Brood" }
 
     private var sides: some View {
         HStack(alignment: .top, spacing: 0) {
@@ -213,8 +214,8 @@ struct SetupView: View {
     @Previewable @State var first = Player.black
     GeometryReader { proxy in
         SetupView(
-            layout: EclipseLayout(.setup, size: proxy.size), opponent: .computer, first: $first,
+            layout: MenuLayout(size: proxy.size), opponent: .computer, first: $first,
             onSkills: { _ in }, onBegin: { _ in }, onBack: {})
     }
-    .background(Theme.void)
+    .background(Theme.basalt)
 }

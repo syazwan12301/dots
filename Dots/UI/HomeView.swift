@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The title screen: the name inside the eclipse, and a few words below it.
+/// The title screen: the scene, the name, and a few words on the dark ground below it.
 struct HomeView: View {
     /// What the lit line offers. It is always the most useful thing to do next.
     enum Lead: Equatable {
@@ -9,47 +9,47 @@ struct HomeView: View {
         case trials
     }
 
-    let layout: EclipseLayout
-    let lead: Lead
-    /// The Keeper to meet next, or nil once all are beaten.
+    let layout: MenuLayout
+    /// Nil until it is known whether a match was left unfinished.
+    let lead: Lead?
+    /// The lord to meet next, or nil once all are beaten.
     let nextTrial: Trial?
     let onLead: () -> Void
     let onOpen: (ContentView.Screen) -> Void
 
     var body: some View {
-        ZStack(alignment: .top) {
-            Wordmark(size: layout.disc * 0.56)
-                .position(layout.center)
-            VStack(spacing: 0) {
-                menu
-                Spacer(minLength: 0)
-                footer
-            }
-            .frame(width: layout.panel.width, height: layout.panel.height)
-            .position(x: layout.panel.midX, y: layout.panel.midY)
-        }
-        .frame(width: layout.size.width, height: layout.size.height)
-        .scrim(.bottom, height: layout.panel.height + 90)
-    }
-
-    /// Side by side where they don't fit below each other.
-    private var menu: some View {
         ViewThatFits(in: .vertical) {
             VStack(spacing: 0) {
-                leadButton
-                VStack(spacing: 2) { places }.padding(.top, 8)
+                Spacer(minLength: 0)
+                content.scrim(.bottom, height: 480 * layout.scale)
             }
-            VStack(spacing: 0) {
-                leadButton
-                HStack(spacing: 12) { places }.padding(.top, 4)
-            }
-            ScrollView {
-                VStack(spacing: 0) {
-                    leadButton
-                    places
-                }
-            }
+            ScrollView { content }
+                .background { Theme.void.opacity(0.6).ignoresSafeArea() }
         }
+        .frame(width: layout.size.width, height: layout.size.height)
+    }
+
+    private var content: some View {
+        VStack(spacing: 0) {
+            Image("Logo")
+                .resizable()
+                .scaledToFit()
+                .frame(maxWidth: 290 * layout.scale, maxHeight: 74 * layout.scale)
+                .shadow(color: Theme.void.opacity(0.7), radius: 12)
+                .accessibilityLabel("Ringfall")
+                .accessibilityAddTraits(.isHeader)
+                .padding(.bottom, 20 * layout.scale)
+            leadButton
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { places }
+                VStack(spacing: 0) { places }
+            }
+            .padding(.top, 10)
+            footer
+        }
+        .padding(.horizontal, 24)
+        .frame(maxWidth: 480)
+        .frame(maxWidth: .infinity)
     }
 
     private var leadButton: some View {
@@ -59,22 +59,25 @@ struct HomeView: View {
                     .font(.display(34, relativeTo: .title))
                 Text(leadDetail)
                     .font(.ui(.subheadline))
-                    .foregroundStyle(Theme.bone.opacity(0.8))
+                    .foregroundStyle(Theme.bone.opacity(0.85))
             }
         }
         .buttonStyle(LitLineButtonStyle())
         .keyboardShortcut(.defaultAction)
+        .opacity(lead == nil ? 0 : 1)
+        .animation(.easeOut(duration: 0.3), value: lead == nil)
+        .disabled(lead == nil)
     }
 
     @ViewBuilder private var places: some View {
-        if lead != .trials { place("Trials", .trials) }
+        if let lead, lead != .trials { place("Trials", .trials) }
         place("Duel", .setup(.friend))
         place("Practice", .setup(.computer))
     }
 
     private func place(_ title: LocalizedStringKey, _ screen: ContentView.Screen) -> some View {
         Button(title) { onOpen(screen) }
-            .buttonStyle(WordButtonStyle(font: .display(26, relativeTo: .title2)))
+            .buttonStyle(WordButtonStyle(font: .display(24, relativeTo: .title2)))
     }
 
     private var footer: some View {
@@ -85,61 +88,30 @@ struct HomeView: View {
             Spacer(minLength: 8)
             Button("Settings") { onOpen(.settings) }
         }
-        .buttonStyle(WordButtonStyle(font: .ui(.subheadline), opacity: 0.75))
+        .buttonStyle(WordButtonStyle(font: .ui(.subheadline), opacity: 0.8))
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-        .padding(.bottom, 6)
+        .padding(.top, 10)
+        .padding(.bottom, 4)
     }
 
     private var leadTitle: LocalizedStringKey {
         switch lead {
         case .firstLight: "First Light"
         case .resume: "Continue"
-        case .trials: "Trials"
+        case .trials, nil: "Trials"
         }
     }
 
     private var leadDetail: LocalizedStringKey {
         switch lead {
-        case .firstLight: "Learn by playing, in a minute"
+        case .firstLight: return "Learn by playing, in a minute"
         case .resume(let options):
-            if let trial = options.trial {
-                "Against \(trial.keeper)"
-            } else if options.opponent == .friend {
-                "Your duel"
-            } else {
-                "Your practice match"
-            }
-        case .trials:
-            if let nextTrial { "\(nextTrial.keeper) waits" } else { "All nine Keepers are beaten" }
+            if let trial = options.trial { return "Against \(trial.keeper)" }
+            return options.opponent == .friend ? "Your duel" : "Your practice match"
+        case .trials, nil:
+            guard let nextTrial else { return "All nine lords are stone" }
+            return "\(nextTrial.keeper) waits"
         }
-    }
-}
-
-/// The name of the game, with an ember held in the "o" as in the logo.
-private struct Wordmark: View {
-    let size: CGFloat
-
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Text(verbatim: "d")
-            Text(verbatim: "o")
-                .overlay(alignment: .centerFirstTextBaseline) {
-                    Circle()
-                        .fill(RadialGradient(
-                            colors: [Theme.corona, Theme.ember, Theme.deepEmber],
-                            center: .center, startRadius: 0, endRadius: size * 0.055))
-                        .frame(width: size * 0.1, height: size * 0.1)
-                        .shadow(color: Theme.ember.opacity(0.9), radius: size * 0.06)
-                        // The middle of a small letter is this far above the baseline.
-                        .alignmentGuide(.firstTextBaseline) { $0.height / 2 + size * 0.23 }
-                }
-            Text(verbatim: "ts")
-        }
-        .font(.engraved(size))
-        .foregroundStyle(Theme.bone)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("dots")
-        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -147,13 +119,13 @@ private struct Wordmark: View {
 private struct LitLineButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(Theme.corona)
+            .foregroundStyle(Theme.bone)
             .multilineTextAlignment(.center)
             .padding(.vertical, 9)
             .frame(maxWidth: .infinity, minHeight: 64)
             .background {
                 EllipticalGradient(
-                    colors: [Theme.bronze.opacity(configuration.isPressed ? 0.6 : 0.34), Theme.bronze.opacity(0)],
+                    colors: [Theme.bronze.opacity(configuration.isPressed ? 0.65 : 0.42), Theme.bronze.opacity(0)],
                     center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5)
             }
             .overlay(alignment: .top) { Hairline() }
@@ -182,8 +154,8 @@ private struct WordButtonStyle: ButtonStyle {
 #Preview {
     GeometryReader { proxy in
         HomeView(
-            layout: EclipseLayout(.home, size: proxy.size), lead: .trials, nextTrial: Trial.all.first,
+            layout: MenuLayout(size: proxy.size), lead: .trials, nextTrial: Trial.all.first,
             onLead: {}, onOpen: { _ in })
     }
-    .background(Theme.void)
+    .background(Theme.basalt)
 }

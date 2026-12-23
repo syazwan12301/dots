@@ -1,11 +1,11 @@
-// Draws a game state with the shader the app uses, through WebGL 2.
+// Draws a game state with the shader, meshes and textures the app uses, through WebGL 2.
 // Game states are JSON; README.md lists the fields.
 
 const MAP = 128;
 const wrap = (column, row) => ((row & 127) * MAP + (column & 127)) * 4;
 
 export async function load() {
-  const response = await fetch('../../Dots/Render/BoardCore.h', { cache: 'no-store' });
+  const response = await fetch('/Dots/Render/WorldCore.h', { cache: 'no-store' });
   return response.text();
 }
 
@@ -139,59 +139,310 @@ function buildMaps(state) {
       else cellB[at + { bounty: 0, flash: 1, mark: 2, lift: 3 }[name]] = value;
     }
   }
-  return { cellA, cellB, ground };
+  return { cellA, cellB, ground, stones };
 }
 
-// MARK: Uniforms
+// MARK: Matrices, column by column, clip space as Metal has it (z 0…1)
+
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = (a) => a.map((v) => v / Math.hypot(...a));
+const view = (x, y, z, p) => [x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, p), -dot(y, p), -dot(z, p), 1];
+const multiply = (a, b) => {
+  const out = new Array(16).fill(0);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) out[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k];
+  return out;
+};
 
 function buildUniforms(state, width, height) {
-  const camera = { center: [0, 0], distance: 30, tilt: 30, yaw: 0, tangent: 0.32, ...state.camera };
+  const camera = { center: [0, 0], distance: 21, tilt: 38, yaw: 0, tangent: 0.32, height: 0, ...state.camera };
   const tilt = (camera.tilt * Math.PI) / 180, yaw = (camera.yaw * Math.PI) / 180;
   const back = [Math.sin(tilt) * Math.sin(yaw), Math.cos(tilt), Math.sin(tilt) * Math.cos(yaw)];
   const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
-  const up = [
-    back[1] * right[2] - back[2] * right[1],
-    back[2] * right[0] - back[0] * right[2],
-    back[0] * right[1] - back[1] * right[0],
-  ];
+  const up = cross(back, right);
   const place = [
-    camera.center[0] + back[0] * camera.distance, back[1] * camera.distance,
+    camera.center[0] + back[0] * camera.distance, camera.height + back[1] * camera.distance,
     camera.center[1] + back[2] * camera.distance,
   ];
+  const aspect = width / height, [near, far] = [0.5, 400];
+  const lens = [
+    1 / (camera.tangent * aspect), 0, 0, 0, 0, 1 / camera.tangent, 0, 0,
+    0, 0, far / (near - far), -1, 0, 0, (near * far) / (near - far), 0,
+  ];
   const sun = state.sun ?? [-0.66, 0.5, -0.56, 3];
-  const length = Math.hypot(sun[0], sun[1], sun[2]);
+  const toSun = unit(sun.slice(0, 3));
+
+  // The shadow map covers the part of the ground the camera sees.
+  const x = unit(cross([0, 1, 0], toSun)), y = cross(toSun, x);
+  let low = [1e9, 1e9, 1e9], high = [-1e9, -1e9, -1e9];
+  for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    const ray = [0, 1, 2].map((k) => right[k] * i * camera.tangent * aspect + up[k] * j * camera.tangent - back[k]);
+    const reach = Math.min(ray[1] < -0.02 ? -place[1] / ray[1] : 1e9, camera.distance * 2.2);
+    for (const h of [0, 1.7]) {
+      const at = [place[0] + ray[0] * reach, h, place[2] + ray[2] * reach];
+      [x, y, toSun].forEach((axis, k) => { low[k] = Math.min(low[k], dot(axis, at)); high[k] = Math.max(high[k], dot(axis, at)); });
+    }
+  }
+  if (state.hero) { low = [-14, -14, -20]; high = [14, 14, 20]; }
+  const [w, h, d] = [0, 1, 2].map((k) => high[k] - low[k]);
+  const shadowMatrix = [
+    2 * x[0] / w, 2 * y[0] / h, -toSun[0] / (d + 4), 0, 2 * x[1] / w, 2 * y[1] / h, -toSun[1] / (d + 4), 0,
+    2 * x[2] / w, 2 * y[2] / h, -toSun[2] / (d + 4), 0,
+    -(high[0] + low[0]) / w, -(high[1] + low[1]) / h, (high[2] + 2) / (d + 4), 1,
+  ];
   return {
     cameraToWorld: [...right, 0, ...up, 0, ...back, 0, ...place, 1],
-    lens: [camera.tangent, width / height, width, height],
+    lens: [camera.tangent, aspect, width, height],
+    viewProjection: multiply(lens, view(right, up, back, place)),
+    shadowMatrix,
     time: [state.time ?? 12, state.seed ?? 0.37, state.reduceMotion ? 1 : 0, state.quality ?? 2],
     turn: state.turn ?? [0, 0, 0, 1],
     pulse: state.pulse ?? [0, 0, -1, 0],
     twist: state.twist ?? [0, 0, 0, 0],
     mood: state.mood ?? [1.0, 0.8, 0.56, 1],
     mood2: state.mood2 ?? [0.42, 0.52, 0.68, 0.08],
-    sun: [sun[0] / length, sun[1] / length, sun[2] / length, sun[3] ?? 3],
+    sun: [...toSun, sun[3] ?? 3],
     hero: state.hero ?? [0, 0, 0, 0],
     access: state.access ?? [0, 0, 0, 0],
   };
 }
 
-// MARK: Drawing
+// MARK: Assets
 
-const VERTEX = `#version 300 es
+async function readUnit(name) {
+  const response = await fetch(`/Dots/Models/${name}.unit`);
+  if (!response.ok) return null;
+  const buffer = await response.arrayBuffer();
+  const length = new DataView(buffer).getUint32(4, true);
+  const about = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 8, length)));
+  return { name, about, blob: buffer.slice(Math.ceil((8 + length) / 16) * 16) };
+}
+
+const picture = async (name) => {
+  const response = await fetch(`/assets/textures/${name}.png`);
+  return response.ok ? createImageBitmap(await response.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }) : null;
+};
+
+function uploadTexture(gl, image, isColor, blank) {
+  const id = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, id);
+  const format = isColor ? gl.SRGB8_ALPHA8 : gl.RGBA8;
+  if (image) gl.texImage2D(gl.TEXTURE_2D, 0, format, gl.RGBA, gl.UNSIGNED_BYTE, image);
+  else gl.texImage2D(gl.TEXTURE_2D, 0, format, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(blank));
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  const sharp = gl.getExtension('EXT_texture_filter_anisotropic');
+  if (sharp) gl.texParameterf(gl.TEXTURE_2D, sharp.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+  return id;
+}
+
+// Small props share one set of textures, and so do the far arches.
+const sharedSurface = (name) => (name.startsWith('prop-') ? 'props' : name.startsWith('arch-') ? 'arch' : name);
+
+const surfaces = new Map();
+async function surface(gl, name) {
+  if (!surfaces.has(name)) {
+    const images = await Promise.all(['color', 'normal', 'orm'].map((kind) => picture(`${name}_${kind}`)));
+    surfaces.set(name, {
+      color: uploadTexture(gl, images[0], true, [120, 115, 110, 0]),
+      normal: uploadTexture(gl, images[1], false, [128, 128, 255, 255]),
+      orm: uploadTexture(gl, images[2], false, [255, 200, 0, 255]),
+    });
+  }
+  return surfaces.get(name);
+}
+
+let skyId;
+async function skyTexture(gl) {
+  skyId ??= uploadTexture(gl, await picture('sky'), false, [60, 65, 72, 255]);
+  gl.bindTexture(gl.TEXTURE_2D, skyId);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return skyId;
+}
+
+const models = new Map();
+async function model(gl, name) {
+  if (models.has(name)) return models.get(name);
+  const file = await readUnit(name);
+  if (!file) { models.set(name, null); return null; }
+  const { about, blob } = file;
+  const array = gl.createVertexArray();
+  gl.bindVertexArray(array);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(blob, about.vertexOffset, about.vertexCount * 32), gl.STATIC_DRAW);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0);
+  gl.vertexAttribPointer(1, 2, gl.SHORT, true, 32, 12);
+  gl.vertexAttribPointer(2, 2, gl.SHORT, true, 32, 16);
+  gl.vertexAttribPointer(3, 2, gl.HALF_FLOAT, false, 32, 20);
+  gl.vertexAttribIPointer(4, 4, gl.UNSIGNED_BYTE, 32, 24);
+  gl.vertexAttribPointer(5, 4, gl.UNSIGNED_BYTE, true, 32, 28);
+  for (let i = 0; i < 6; i++) gl.enableVertexAttribArray(i);
+  const instances = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, instances);
+  for (let i = 0; i < 4; i++) {
+    gl.vertexAttribPointer(6 + i, 4, gl.FLOAT, false, 64, i * 16);
+    gl.vertexAttribDivisor(6 + i, 1);
+    gl.enableVertexAttribArray(6 + i);
+  }
+  const last = about.lods.reduce((most, lod) => Math.max(most, lod.first + lod.count), 0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint8Array(blob, about.indexOffset, last * about.indexSize), gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+
+  const bones = Array.isArray(about.bones) ? about.bones.length : about.bones ?? 0;
+  let skin = null;
+  if (bones) {
+    const frames = Object.values(about.clips).reduce((most, clip) => Math.max(most, clip.first + clip.count), 0);
+    skin = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, skin);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, bones * 3, frames, 0, gl.RGBA, gl.HALF_FLOAT,
+      new Uint16Array(blob, about.skinOffset, bones * 3 * frames * 4));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  }
+  const made = { name, about, array, instances, skin, indexType: about.indexSize === 4 ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT };
+  models.set(name, made);
+  return made;
+}
+
+// MARK: Who stands where
+
+const LOOKS = { 1: ['shieldbearer', 'halberdier', 'veteran'], 2: ['ravener', 'brute', 'maw'] };
+const chance = (x, y, salt) => {
+  const v = Math.sin(x * 127.1 + y * 311.7 + salt * 74.7) * 43758.5453;
+  return v - Math.floor(v);
+};
+
+/// The instances of each model, 16 floats each, as `UnitInstance` in the app.
+async function placeUnits(gl, state, maps) {
+  const groups = new Map();
+  const add = (name, values) => { if (!groups.has(name)) groups.set(name, []); groups.get(name).push(...values); };
+  const row = (about, clip, seconds) => {
+    const c = about.clips?.[clip] ?? Object.values(about.clips ?? {})[0];
+    if (!c) return 0;
+    const at = seconds * c.fps, last = Math.max(1, c.count - 1);
+    return c.first + (c.loop ? at % last : Math.min(at, last));
+  };
+  const walls = [];
+  for (const name of ['wall', 'wall-a', 'wall-b', 'wall-c', 'wall-d']) if (await model(gl, name)) walls.push(name);
+  const fighters = [];
+  for (let r = 0; r < MAP; r++) for (let c = 0; c < MAP; c++) {
+    const at = (r * MAP + c) * 4;
+    if (!maps.cellA[at]) continue;
+    const middle = state.camera?.center ?? [0, 0];
+    const near = (v, m) => v + Math.round((m - v) / MAP) * MAP;
+    fighters.push({ x: near(c, middle[0]), y: near(r, middle[1]), a: maps.cellA.slice(at, at + 4), b: maps.cellB.slice(at, at + 4) });
+  }
+  for (const f of fighters) {
+    const seed = chance(f.x, f.y, 1);
+    if (f.a[0] === 3) {
+      const name = walls.length ? walls[Math.floor(chance(f.x, f.y, 5) * walls.length)] : 'wall';
+      add(name, [f.x, 0, f.y, Math.floor(seed * 4) * Math.PI / 2, 0, 0, 1, 1, 0, 0, 0, f.a[1], 0, seed, 0, 0]);
+      continue;
+    }
+    let look = LOOKS[f.a[0]][Math.floor(chance(f.x, f.y, 2) * 3)];
+    let made = await model(gl, look);
+    for (const other of LOOKS[f.a[0]]) if (!made) { look = other; made = await model(gl, other); }
+    if (!made) continue;
+    // Everyone faces the nearest enemy, a little off so that ranks look alive.
+    let turn = 0, best = 1e9;
+    for (const e of fighters) {
+      const away = Math.hypot(e.x - f.x, e.y - f.y);
+      if (e.a[0] === 3 - f.a[0] && away < best) { best = away; turn = Math.atan2(e.x - f.x, e.y - f.y); }
+    }
+    turn += (chance(f.x, f.y, 3) - 0.5) * 0.7;
+    const extra = state.units?.[`${f.x},${f.y}`] ?? {};
+    if (extra.turn !== undefined) turn = (extra.turn * Math.PI) / 180;
+    const pose = row(made.about, extra.clip ?? 'idle', extra.at ?? (state.time ?? 0) * (0.9 + 0.2 * seed) + seed * 9);
+    const stone = extra.stone ?? f.a[2];
+    add(look, [f.x, extra.lift ?? 0, f.y, turn, pose, pose, 1, 1.05 + 0.08 * chance(f.x, f.y, 4),
+      stone, f.a[3], f.b[0], f.a[1], f.a[0], seed, f.b[1], extra.linked ?? 0]);
+  }
+  // Dressing between the crossings, away from anyone's feet, as the app scatters it.
+  for (const [i, name] of (state.scatter ?? []).entries()) {
+    const [cx, cy] = (state.camera?.center ?? [0, 0]).map(Math.round);
+    for (let y = cy - 14; y < cy + 12; y++) for (let x = cx - 9; x < cx + 9; x++) {
+      if (chance(x, y, 11) > 0.30 || Math.floor(chance(x, y, 12) * state.scatter.length) !== i) continue;
+      const at = [x + 0.38 + 0.24 * chance(x, y, 13), y + 0.38 + 0.24 * chance(x, y, 14)];
+      add(name, [at[0], 0, at[1], chance(x, y, 15) * 6.283, 0, 0, 1, 0.8 + 0.4 * chance(x, y, 16), 0, 0, 0, 1, 0, chance(x, y, 17), 0, 0]);
+    }
+  }
+  for (const p of state.props ?? []) {
+    add(p.name, [p.at[0], p.at[2] ?? 0, p.at[1], ((p.turn ?? 0) * Math.PI) / 180, 0, 0, 1, p.scale ?? 1, 0, 0, 0, 1, p.force ?? 0, p.seed ?? 0.3, 0, 0]);
+  }
+  for (const u of state.giants ?? []) {
+    const made = await model(gl, u.name);
+    if (!made) continue;
+    const pose = row(made.about, u.clip ?? 'idle', u.time ?? 1);
+    add(u.name, [u.at[0], u.at[2] ?? 0, u.at[1], ((u.turn ?? 0) * Math.PI) / 180, pose, pose, 1, u.scale ?? 1, 0, 0, 0, 1, u.force, u.seed ?? 0.4, 0, u.linked ?? 0]);
+  }
+  const out = [];
+  for (const [name, values] of groups) {
+    const made = await model(gl, name);
+    if (made) out.push({ made, values: new Float32Array(values), surface: await surface(gl, sharedSurface(name)) });
+  }
+  return out;
+}
+
+// MARK: Programs
+
+const VARYINGS = (way) => `
+${way} vec3 vWorld; ${way} vec3 vNormal; ${way} vec4 vTangent; ${way} vec2 vUV; ${way} vec3 vLocal; ${way} vec3 vGlow;
+flat ${way} vec4 vState; flat ${way} vec4 vLook;`;
+const TO_METAL_DEPTH = 'gl_Position.z = 2.0 * gl_Position.z - gl_Position.w;';
+const UNIT_VERTEX = (isShadow) => `
+layout(location = 0) in vec3 aPosition; layout(location = 1) in vec2 aNormal; layout(location = 2) in vec2 aTangent;
+layout(location = 3) in vec2 aUV; layout(location = 4) in uvec4 aBones; layout(location = 5) in vec4 aWeights;
+layout(location = 6) in vec4 aPlace; layout(location = 7) in vec4 aPose; layout(location = 8) in vec4 aState; layout(location = 9) in vec4 aLook;
+uniform bool isSkinned;
+${VARYINGS('out')}
 void main() {
-  vec2 corner = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
-  gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
+  UnitPoint p;
+  if (isSkinned) p = skinUnit(aPosition, aNormal, aTangent, aUV, ivec4(aBones), aWeights, aPlace, aPose, aState, aLook, SKIN_PASS);
+  else p = placeProp(aPosition, aNormal, aTangent, aUV, aPlace, aPose, aState, aLook, WORLD_PASS);
+  vWorld = p.world; vNormal = p.normal; vTangent = p.tangent; vUV = p.uv; vLocal = p.local; vGlow = p.glow; vState = p.state; vLook = p.look;
+  gl_Position = ${isShadow ? 'shadowPoint(p.world, WORLD_PASS)' : 'p.clip'};
+  ${isShadow ? 'gl_Position.y = -gl_Position.y;' : ''}
+  ${TO_METAL_DEPTH}
 }`;
-
-const HEAD = '#version 300 es\n';
-const SCENE = `
-uniform vec2 size;
-uniform vec2 corner;
+const UNIT_POINT = `
+  UnitPoint p; p.world = vWorld; p.normal = vNormal; p.tangent = vTangent; p.uv = vUV; p.local = vLocal; p.glow = vGlow; p.state = vState; p.look = vLook;`;
+const UNIT_FRAGMENT = `
+uniform bool isSkinned;
+${VARYINGS('in')}
 out vec4 color;
-void main() {
-  vec2 pixel = corner + vec2(gl_FragCoord.x, size.y - gl_FragCoord.y);
-  color = vec4(shadeBoard(pixel, BOARD_PASS), 1.0);
+void main() {${UNIT_POINT}
+  color = isSkinned ? shadeUnit(p, SURFACE_PASS) : shadeProp(p, SURFACE_PASS);
+  if (color.a < 0.5) discard;
+  color = vec4(clamp(color.rgb, 0.0, 1000.0), 1.0);
 }`;
+const SHADOW_FRAGMENT = `
+${VARYINGS('in')}
+void main() {${UNIT_POINT} if (p.state.w < 0.999 && unitCoverage(p) < 0.5) discard; }`;
+const SPECTRE_FRAGMENT = `
+${VARYINGS('in')}
+out vec4 color;
+void main() {${UNIT_POINT} if (p.state.y < 0.01) discard; color = shadeSpectre(p, WORLD_PASS); }`;
+const GROUND_VERTEX = `
+out vec3 vWorld;
+void main() { GroundPoint p = placeGround(gl_VertexID, WORLD_PASS); vWorld = p.world; gl_Position = p.clip; ${TO_METAL_DEPTH} }`;
+const GROUND_FRAGMENT = `
+in vec3 vWorld;
+out vec4 color;
+void main() { GroundPoint p; p.world = vWorld; color = vec4(clamp(shadeGround(p, GROUND_PASS), 0.0, 1000.0), 1.0); }`;
+const SCREEN_VERTEX = `
+void main() { gl_Position = vec4(vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)) * 2.0 - 1.0, 1.0, 1.0); }`;
+const SKY_FRAGMENT = `
+out vec4 color;
+void main() { color = vec4(shadeSky(vec2(gl_FragCoord.x, U.lens.w - gl_FragCoord.y), WORLD_PASS), 1.0); }`;
+const SPARK_VERTEX = `
+out vec2 vCorner; flat out vec4 vColor; flat out vec4 vKind;
+void main() { SparkPoint p = placeSpark(gl_VertexID, gl_InstanceID, WORLD_PASS); vCorner = p.corner; vColor = p.color; vKind = p.kind; gl_Position = p.clip; ${TO_METAL_DEPTH} }`;
+const SPARK_FRAGMENT = `
+in vec2 vCorner; flat in vec4 vColor; flat in vec4 vKind;
+out vec4 color;
+void main() { SparkPoint p; p.corner = vCorner; p.color = vColor; p.kind = vKind; color = shadeSpark(p, WORLD_PASS); }`;
 const FILTER = (name) => `
 uniform sampler2D image;
 uniform vec2 size;
@@ -201,18 +452,15 @@ const FINISH = `
 uniform sampler2D image;
 uniform sampler2D bloom;
 uniform vec2 size;
-uniform vec2 corner;
-uniform vec2 whole;
 out vec4 color;
 void main() {
   vec2 uv = gl_FragCoord.xy / size;
-  vec2 place = (corner + vec2(uv.x, 1.0 - uv.y) * size) / whole;
-  color = vec4(finishFrame(texture(image, uv).rgb, texture(bloom, uv).rgb, place, U.lens, U.time, U.access), 1.0);
+  color = vec4(finishFrame(texture(image, uv).rgb, texture(bloom, uv).rgb, vec2(uv.x, 1.0 - uv.y), U.lens, U.time, U.access), 1.0);
 }`;
 
-function compile(gl, fragment) {
+function compile(gl, vertex, fragment) {
   const program = gl.createProgram();
-  for (const [type, text] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, fragment]]) {
+  for (const [type, text] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
     const shader = gl.createShader(type);
     gl.shaderSource(shader, text);
     gl.compileShader(shader);
@@ -224,7 +472,7 @@ function compile(gl, fragment) {
   return program;
 }
 
-function texture(gl, width, height, data) {
+function plainTexture(gl, width, height, data) {
   const id = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, id);
   if (data) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, width, height, 0, gl.RGBA, gl.FLOAT, data);
@@ -237,80 +485,146 @@ function texture(gl, width, height, data) {
   return id;
 }
 
+const SHADOW = 2048;
 let kit;
 
-function setUp(gl, source, width, height, renderWidth, renderHeight) {
+function setUp(gl, source, width, height) {
   const target = (w, h) => {
-    const id = texture(gl, w, h);
+    const id = plainTexture(gl, w, h);
     const frame = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, id, 0);
     return { id, frame, w, h };
   };
-  const program = (body) => compile(gl, HEAD + source + body);
+  const program = (vertex, fragment) => compile(gl, `#version 300 es\n${source}${vertex}`, `#version 300 es\n${source}${fragment}`);
+
+  // Four samples a pixel, as in the app.
+  const samples = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, samples);
+  for (const [format, at] of [[gl.RGBA16F, gl.COLOR_ATTACHMENT0], [gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]]) {
+    const buffer = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, buffer);
+    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, 4, format, width, height);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at, gl.RENDERBUFFER, buffer);
+  }
+
+  const shadow = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, shadow);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT32F, SHADOW, SHADOW, 0, gl.DEPTH_COMPONENT, gl.FLOAT, null);
+  for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE],
+    [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL]]) {
+    gl.texParameteri(gl.TEXTURE_2D, name, value);
+  }
+  const shadowFrame = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFrame);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, shadow, 0);
+
   return {
-    source, width, height, renderWidth, renderHeight,
-    scene: program(SCENE), prefilter: program(FILTER('bloomPrefilter')),
-    down: program(FILTER('bloomDown')), up: program(FILTER('bloomUp')), finish: program(FINISH),
-    hdr: target(renderWidth, renderHeight),
-    levels: [2, 4, 8, 16, 32].map((n) => target(Math.ceil(renderWidth / n), Math.ceil(renderHeight / n))),
+    source, width, height, samples, shadow, shadowFrame, empty: gl.createVertexArray(),
+    blank: uploadTexture(gl, null, false, [0, 0, 0, 0]),
+    shadowUnit: program(UNIT_VERTEX(true), SHADOW_FRAGMENT), unit: program(UNIT_VERTEX(false), UNIT_FRAGMENT),
+    spectre: program(UNIT_VERTEX(false), SPECTRE_FRAGMENT), ground: program(GROUND_VERTEX, GROUND_FRAGMENT),
+    sky: program(SCREEN_VERTEX, SKY_FRAGMENT), spark: program(SPARK_VERTEX, SPARK_FRAGMENT),
+    prefilter: program(SCREEN_VERTEX, FILTER('bloomPrefilter')), down: program(SCREEN_VERTEX, FILTER('bloomDown')),
+    up: program(SCREEN_VERTEX, FILTER('bloomUp')), finish: program(SCREEN_VERTEX, FINISH),
+    hdr: target(width, height),
+    levels: [2, 4, 8, 16, 32].map((n) => target(Math.ceil(width / n), Math.ceil(height / n))),
   };
 }
 
+// MARK: Drawing
+
 export async function render(canvas, state, source) {
-  const [width, height] = state.size ?? [400, 868];
-  const scale = state.scale ?? 1;
-  const [rw, rh] = [Math.round(width * scale), Math.round(height * scale)];
+  const [width, height] = state.size ?? [590, 1278];
   if (canvas.width !== width || canvas.height !== height) [canvas.width, canvas.height] = [width, height];
   const gl = canvas.getContext('webgl2', { preserveDrawingBuffer: true, antialias: false });
   gl.getExtension('EXT_color_buffer_float');
-  if (!kit || kit.source !== source || kit.width !== width || kit.height !== height || kit.renderWidth !== rw) {
-    kit = setUp(gl, source, width, height, rw, rh);
-  }
+  if (!kit || kit.source !== source || kit.width !== width || kit.height !== height) kit = setUp(gl, source, width, height);
 
   const maps = buildMaps(state);
-  const textures = [maps.cellA, maps.cellB, maps.ground].map((data) => texture(gl, MAP, MAP, data));
+  const cells = [maps.cellA, maps.cellB, maps.ground].map((data) => plainTexture(gl, MAP, MAP, data));
   // `crop` draws a part of a larger picture: [x, y] of its corner and the whole size.
   const whole = state.crop?.whole ?? [width, height];
-  const corner = state.crop?.at ?? [0, 0];
-  const uniforms = buildUniforms(state, whole[0] * scale, whole[1] * scale);
+  const uniforms = buildUniforms(state, whole[0], whole[1]);
+  const groups = await placeUnits(gl, state, maps);
+  const ground = await surface(gl, 'ground');
+  const mud = await surface(gl, 'mud');
+  const sky = await skyTexture(gl);
 
-  const use = (program, inputs) => {
+  const use = (program, inputs, flags = {}) => {
     gl.useProgram(program);
     for (const [name, value] of Object.entries(uniforms)) {
       const at = gl.getUniformLocation(program, `U.${name}`);
       if (at && value.length === 16) gl.uniformMatrix4fv(at, false, value);
       else if (at) gl.uniform4fv(at, value);
     }
-    Object.entries(inputs).forEach(([name, id], slot) => {
+    Object.entries({ cellA: cells[0], cellB: cells[1], groundMap: cells[2], skyMap: sky, ...inputs }).forEach(([name, id], slot) => {
+      const at = gl.getUniformLocation(program, name);
+      if (!at) return;
       gl.activeTexture(gl.TEXTURE0 + slot);
       gl.bindTexture(gl.TEXTURE_2D, id);
-      gl.uniform1i(gl.getUniformLocation(program, name), slot);
+      gl.uniform1i(at, slot);
     });
+    for (const [name, value] of Object.entries(flags)) gl.uniform1i(gl.getUniformLocation(program, name), value ? 1 : 0);
   };
+  const maps3 = (s) => ({ colorMap: s.color, normalMap: s.normal, ormMap: s.orm });
+  const drawUnits = (program, lit, filter = () => true) => {
+    for (const { made, values, surface: skin } of groups.filter(filter)) {
+      use(program, { ...(lit ? { shadowMap: kit.shadow, ...maps3(skin) } : {}), skinMap: made.skin ?? kit.blank }, { isSkinned: !!made.skin });
+      gl.bindVertexArray(made.array);
+      gl.bindBuffer(gl.ARRAY_BUFFER, made.instances);
+      gl.bufferData(gl.ARRAY_BUFFER, values, gl.DYNAMIC_DRAW);
+      const lod = made.about.lods[Math.min(state.lod ?? 0, made.about.lods.length - 1)];
+      gl.drawElementsInstanced(gl.TRIANGLES, lod.count, made.indexType, lod.first * made.about.indexSize, values.length / 16);
+      gl.finish();
+    }
+    gl.bindVertexArray(kit.empty);
+  };
+
+  gl.enable(gl.DEPTH_TEST);
+  gl.depthFunc(gl.LEQUAL);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, kit.shadowFrame);
+  gl.viewport(0, 0, SHADOW, SHADOW);
+  gl.clear(gl.DEPTH_BUFFER_BIT);
+  drawUnits(kit.shadowUnit, false);
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, kit.samples);
+  const at = state.crop?.at ?? [0, 0];
+  gl.viewport(-at[0], height + at[1] - whole[1], whole[0], whole[1]);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  drawUnits(kit.unit, true);
+  use(kit.ground, { shadowMap: kit.shadow, ...maps3(ground), mudColor: mud.color, mudNormal: mud.normal, mudOrm: mud.orm });
+  gl.enable(gl.SCISSOR_TEST);
+  // In bands, so that a slow software renderer never looks like a hung one.
+  for (let y = 0; y < height; y += 256) {
+    gl.scissor(0, y, width, 256);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.finish();
+  }
+  gl.disable(gl.SCISSOR_TEST);
+  use(kit.sky, {});
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  gl.depthMask(false);
+  drawUnits(kit.spectre, false, ({ values }) => values.some((v, i) => i % 16 === 9 && v > 0));
+  use(kit.spark, {});
+  gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, [400, 900, 1400][uniforms.time[3]]);
+  gl.disable(gl.BLEND);
+  gl.depthMask(true);
+  gl.disable(gl.DEPTH_TEST);
+
+  gl.bindFramebuffer(gl.READ_FRAMEBUFFER, kit.samples);
+  gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, kit.hdr.frame);
+  gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+
   const paint = (into, program) => {
     gl.bindFramebuffer(gl.FRAMEBUFFER, into?.frame ?? null);
     const [w, h] = into ? [into.w, into.h] : [width, height];
     gl.viewport(0, 0, w, h);
     gl.uniform2f(gl.getUniformLocation(program, 'size'), w, h);
-    const zoom = into ? scale : 1;
-    gl.uniform2f(gl.getUniformLocation(program, 'corner'), corner[0] * zoom, corner[1] * zoom);
-    gl.uniform2f(gl.getUniformLocation(program, 'whole'), whole[0], whole[1]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
-
-  // In bands, so that a slow software renderer never looks like a hung one.
-  use(kit.scene, { cellA: textures[0], cellB: textures[1], groundMap: textures[2] });
-  gl.enable(gl.SCISSOR_TEST);
-  const band = state.band ?? 128;
-  for (let y = 0; y < rh; y += band) {
-    gl.scissor(0, y, rw, band);
-    paint(kit.hdr, kit.scene);
-    gl.readPixels(0, y, 1, 1, gl.RGBA, gl.FLOAT, new Float32Array(4));
-    if (rh > band * 8) await new Promise((next) => setTimeout(next));
-  }
-  gl.disable(gl.SCISSOR_TEST);
-
   use(kit.prefilter, { image: kit.hdr.id });
   paint(kit.levels[0], kit.prefilter);
   for (let i = 1; i < kit.levels.length; i++) {
@@ -324,8 +638,9 @@ export async function render(canvas, state, source) {
     paint(kit.levels[i - 1], kit.up);
   }
   gl.disable(gl.BLEND);
-
   use(kit.finish, { image: kit.hdr.id, bloom: kit.levels[0].id });
   paint(null, kit.finish);
-  textures.forEach((id) => gl.deleteTexture(id));
+  cells.forEach((id) => gl.deleteTexture(id));
+  const error = gl.getError();
+  if (error) throw new Error(`WebGL error ${error}`);
 }

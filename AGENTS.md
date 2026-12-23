@@ -16,7 +16,7 @@ A two-player strategy game on math paper, for two people on one device or one
 player against the computer (easy or hard). The grid is endless. Before a match,
 players choose the score to win and who starts.
 
-- Players take turns placing one dot on an empty intersection.
+- Players take turns placing one dot in the middle of an empty square.
 - Dots connect to all eight neighbors. A closed loop of a player's dots around
   at least one enemy dot captures everything inside. Loops close automatically.
 - Score = enemy dots currently captured.

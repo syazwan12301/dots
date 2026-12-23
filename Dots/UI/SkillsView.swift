@@ -1,21 +1,20 @@
 import SwiftUI
 
-/// Chooses the three skills each side brings. The nine lie round the eclipse, and the
-/// chosen ones inside it.
+/// Chooses the three skills each side brings.
 struct SkillsView: View {
-    let layout: EclipseLayout
+    let layout: MenuLayout
+    @Binding var shown: Skill
     let onBack: () -> Void
 
     @State private var player: Player
-    @State private var shown: Skill
     @AppStorage(StorageKey.skills) private var blackLoadout = Loadout.standard
     @AppStorage(StorageKey.redSkills) private var redLoadout = Loadout.standard
 
-    init(layout: EclipseLayout, player: Player, onBack: @escaping () -> Void) {
+    init(layout: MenuLayout, player: Player, shown: Binding<Skill>, onBack: @escaping () -> Void) {
         self.layout = layout
         self.onBack = onBack
+        _shown = shown
         _player = State(initialValue: player)
-        _shown = State(initialValue: .clone)
     }
 
     private var loadout: Loadout {
@@ -29,23 +28,20 @@ struct SkillsView: View {
     private var light: Color { Theme.color(for: player) }
 
     var body: some View {
-        EclipseScreen(title: title, layout: layout, onBack: onBack) {
-            if layout.isWide { sides }
-        } dial: {
-            if layout.hasSideRow {
-                sides.position(x: layout.size.width / 2, y: EclipseLayout.headerHeight + 22)
-            } else if !layout.isWide {
-                // Too short for a line of its own, so the sides stand in for the title.
-                sides.position(x: layout.size.width / 2, y: EclipseLayout.headerHeight / 2)
-            }
-            SealRing(layout: layout) { index in
-                if Skill.allCases.indices.contains(index) { seal(Skill.allCases[index]) }
-            }
-            ForEach(0..<Loadout.slotCount, id: \.self) { index in
-                socket(index).position(layout.position(ofSocket: index))
+        MenuScreen(title: layout.isShort ? "" : "Skills", layout: layout, onBack: onBack) {
+            EmptyView()
+        } top: {
+            VStack(spacing: 8) {
+                // Without room for a line of its own, the choice of side stands in for the title.
+                sides
+                    .padding(.top, layout.isShort ? -MenuLayout.headerHeight : 0)
+                sockets
             }
         } words: {
-            words
+            VStack(spacing: 18) {
+                words
+                choices
+            }
         } action: {
             Button(actionTitle) { toggle(shown) }
                 .buttonStyle(BronzeButtonStyle())
@@ -55,14 +51,10 @@ struct SkillsView: View {
         .animation(.easeOut(duration: 0.3), value: player)
     }
 
-    private var title: LocalizedStringKey {
-        layout.isWide || layout.hasSideRow ? "Skills" : ""
-    }
-
     private var sides: some View {
         HStack(spacing: 18) {
-            side("Onyx", player: .black)
-            side("Ember", player: .red)
+            side("Vigil", player: .black)
+            side("Brood", player: .red)
         }
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
@@ -80,46 +72,25 @@ struct SkillsView: View {
             }
         }
         .buttonStyle(ChoiceButtonStyle(isSelected: isSelected))
-        .accessibilityLabel(Text("\(Text(name))’s skills"))
+        .accessibilityLabel(Text("Skills of the \(Text(name))"))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
-    private func seal(_ skill: Skill) -> some View {
-        let isTaken = loadout.skills.contains(skill)
-        let isShown = skill == shown
-        return Button {
-            guard !isShown else { return }
-            shown = skill
-            Feedback.shared.play(.tap)
-        } label: {
-            Seal(
-                skill: skill, look: isTaken ? .lit : .open, color: light,
-                size: layout.seal, isSelected: isShown)
-                // At three the rest step back, but can still be read.
-                .opacity(isTaken || isShown || !loadout.isFull ? 1 : 0.6)
-                .overlay(alignment: .top) {
-                    Text(skill.title)
-                        .font(.system(size: min(max(layout.seal * 0.25, 12), 15)))
-                        .foregroundStyle(Theme.bone.opacity(isShown ? 1 : 0.8))
-                        .shadow(color: Theme.void, radius: 4)
-                        .fixedSize()
-                        .offset(y: layout.seal * (isShown ? 1.14 : 1.05) + 2)
-                }
+    // MARK: - Chosen skills
+
+    private var sockets: some View {
+        HStack(spacing: 16) {
+            ForEach(0..<Loadout.slotCount, id: \.self) { socket($0) }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(skill.title))
-        .accessibilityValue(isTaken ? "Taken" : "")
-        .accessibilityAddTraits(isShown ? .isSelected : [])
     }
 
     @ViewBuilder
     private func socket(_ index: Int) -> some View {
-        let size = min(layout.disc * 0.56, 72)
+        let size: CGFloat = 54
         if index < loadout.skills.count {
             let skill = loadout.skills[index]
             Button { remove(skill) } label: {
                 Seal(skill: skill, look: .lit, color: light, size: size)
-                    .frame(minWidth: 44, minHeight: 44)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text("Slot \(index + 1), \(Text(skill.title))"))
@@ -132,8 +103,53 @@ struct SkillsView: View {
         }
     }
 
+    // MARK: - All skills
+
+    /// Five over four, so that all nine show at once.
+    private var choices: some View {
+        VStack(spacing: 14) {
+            HStack(alignment: .top, spacing: 0) {
+                ForEach(Skill.allCases.prefix(5)) { seal($0) }
+            }
+            HStack(alignment: .top, spacing: 0) {
+                ForEach(Skill.allCases.dropFirst(5)) { seal($0) }
+            }
+            .padding(.horizontal, 28)
+        }
+    }
+
+    private func seal(_ skill: Skill) -> some View {
+        let isTaken = loadout.skills.contains(skill)
+        let isShown = skill == shown
+        return Button {
+            guard !isShown else { return }
+            shown = skill
+            Feedback.shared.play(.tap)
+        } label: {
+            VStack(spacing: 12) {
+                Seal(
+                    skill: skill, look: isTaken ? .lit : .open, color: light,
+                    size: layout.isShort ? 44 : 50, isSelected: isShown)
+                Text(skill.title)
+                    .font(.ui(.caption))
+                    .foregroundStyle(Theme.bone.opacity(isShown ? 1 : 0.8))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            }
+            // At three the rest step back, but can still be read.
+            .opacity(isTaken || isShown || !loadout.isFull ? 1 : 0.6)
+            .frame(maxWidth: .infinity)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(skill.title))
+        .accessibilityValue(isTaken ? "Taken" : "")
+        .accessibilityAddTraits(isShown ? .isSelected : [])
+    }
+
     private var words: some View {
-        VStack(alignment: layout.isWide ? .leading : .center, spacing: 0) {
+        VStack(spacing: 0) {
             Text(shown.title)
                 .font(.display(42 * layout.scale, relativeTo: .largeTitle))
                 .foregroundStyle(Theme.bone)
@@ -144,22 +160,22 @@ struct SkillsView: View {
                 .font(.ui(.body))
                 .foregroundStyle(Theme.bone)
                 .lineSpacing(3)
-                .multilineTextAlignment(layout.isWide ? .leading : .center)
+                .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 310, alignment: layout.isWide ? .leading : .center)
+                .frame(maxWidth: 320)
                 .padding(.top, 6)
             Text("Ready again after \(shown.cooldown) moves")
                 .font(.ui(.subheadline))
                 .foregroundStyle(Theme.bone.opacity(0.75))
                 .padding(.top, 10)
             if player == .red {
-                Text("Ember’s skills are for duels.")
+                Text("The Brood’s skills are for duels.")
                     .font(.ui(.subheadline))
                     .foregroundStyle(Theme.bone.opacity(0.75))
                     .padding(.top, 2)
             }
         }
-        .frame(maxWidth: .infinity, alignment: layout.isWide ? .leading : .center)
+        .frame(maxWidth: .infinity)
         .id(shown)
         .transition(.opacity)
         .animation(.easeOut(duration: 0.25), value: shown)
@@ -188,8 +204,9 @@ struct SkillsView: View {
 }
 
 #Preview {
+    @Previewable @State var shown = Skill.clone
     GeometryReader { proxy in
-        SkillsView(layout: EclipseLayout(.skills, size: proxy.size), player: .black, onBack: {})
+        SkillsView(layout: MenuLayout(size: proxy.size), player: .black, shown: $shown, onBack: {})
     }
-    .background(Theme.void)
+    .background(Theme.basalt)
 }

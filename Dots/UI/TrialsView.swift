@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The nine Keepers round the eclipse, and the chosen one's challenge.
+/// The nine lords of the Brood, met one after the other on a road through the mist.
 struct TrialsView: View {
-    let layout: EclipseLayout
+    let layout: MenuLayout
     let progress: TrialProgress
     @Binding var selection: Int
     let onSkills: () -> Void
@@ -11,29 +11,21 @@ struct TrialsView: View {
 
     private var trial: Trial { Trial.all.first { $0.id == selection } ?? Trial.all[0] }
     private var isOpen: Bool { progress.isOpen(trial.id) }
+    private var isBeaten: Bool { progress.beaten.contains(trial.id) }
 
     var body: some View {
-        EclipseScreen(title: "Trials", layout: layout, onBack: onBack) {
+        MenuScreen(title: "Trials", layout: layout, onBack: onBack) {
             Button("Skills", action: onSkills)
                 .buttonStyle(ChoiceButtonStyle(isSelected: false))
                 .accessibilityHint("Choose the skills you bring")
-        } dial: {
-            // The ring lights up as far as the Trials are won.
-            SealRing(layout: layout, progress: Double(progress.beaten.count) / Double(Trial.all.count)) { index in
-                if Trial.all.indices.contains(index) { seal(Trial.all[index]) }
-            }
-            Text(verbatim: trial.numeral)
-                .font(.engraved(layout.disc * 0.76))
-                .tracking(layout.disc * 0.03)
-                .foregroundStyle(isOpen ? Theme.bone : Theme.ash.opacity(0.55))
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .frame(width: layout.disc * 1.5)
-                .contentTransition(.opacity)
-                .position(layout.center)
-                .accessibilityHidden(true)
+        } top: {
+            EmptyView()
         } words: {
-            words
+            VStack(spacing: 10 * layout.scale) {
+                March(progress: progress, selection: $selection, width: layout.columnWidth)
+                    .padding(.horizontal, layout.isWide ? 0 : -24)
+                lord
+            }
         } action: {
             Button(actionTitle) { onFace(trial) }
                 .buttonStyle(BronzeButtonStyle())
@@ -41,26 +33,13 @@ struct TrialsView: View {
                 .disabled(!isOpen)
         }
         .animation(.easeOut(duration: 0.3), value: selection)
+        .contentShape(.rect)
         .simultaneousGesture(swipe)
+        .onChange(of: selection) { Feedback.shared.play(.tap) }
     }
 
-    private func seal(_ trial: Trial) -> some View {
-        let isBeaten = progress.beaten.contains(trial.id)
-        let isSelected = trial.id == selection
-        return Button { choose(trial.id) } label: {
-            Seal(
-                skill: trial.skill, look: isBeaten ? .lit : progress.isOpen(trial.id) ? .open : .dark,
-                size: layout.seal, isSelected: isSelected)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text("Trial \(trial.id), \(trial.keeper) \(trial.epithet)"))
-        .accessibilityValue(isBeaten ? "Beaten" : progress.isOpen(trial.id) ? "Open" : "Locked")
-        .accessibilityHint(isBeaten || progress.isOpen(trial.id) ? "" : "Beat the Keeper before to open it")
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
-    private var words: some View {
-        VStack(alignment: layout.isWide ? .leading : .center, spacing: 0) {
+    private var lord: some View {
+        VStack(spacing: 0) {
             Text(trial.keeper)
                 .font(.display(50 * layout.scale, relativeTo: .largeTitle))
                 .foregroundStyle(Theme.bone)
@@ -68,76 +47,63 @@ struct TrialsView: View {
                 .minimumScaleFactor(0.6)
                 .accessibilityAddTraits(.isHeader)
             Text(trial.epithet)
-                .font(.display(18 * layout.scale, relativeTo: .title3))
-                .foregroundStyle(Theme.bone.opacity(0.75))
+                .font(.display(19 * layout.scale, relativeTo: .title3))
+                .foregroundStyle(Theme.bone.opacity(0.78))
             Text("“\(trial.line)”")
                 .font(.display(21 * layout.scale, relativeTo: .title3))
                 .foregroundStyle(Theme.bone)
                 .lineSpacing(3)
-                .multilineTextAlignment(layout.isWide ? .leading : .center)
+                .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 300 * layout.scale)
+                .frame(maxWidth: 310 * layout.scale)
                 .padding(.vertical, 14 * layout.scale)
             facts
         }
-        .opacity(isOpen ? 1 : 0.55)
-        .frame(maxWidth: .infinity, alignment: layout.isWide ? .leading : .center)
-        // Each Keeper is a new page, so the words fade instead of sliding.
+        .frame(maxWidth: .infinity)
+        // Each lord is a new page, so the words fade instead of sliding.
         .id(trial.id)
         .transition(.opacity)
     }
 
     private var facts: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 14) { factItems }
-            VStack(alignment: layout.isWide ? .leading : .center, spacing: 4) { factItems }
+            HStack(spacing: 16) { factItems }
+            VStack(spacing: 4) { factItems }
         }
         .font(.ui(.subheadline))
-        .foregroundStyle(Theme.bone.opacity(0.8))
+        .foregroundStyle(Theme.bone.opacity(0.82))
         .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder private var factItems: some View {
         HStack(spacing: 7) {
-            SkillIcon(skill: trial.skill, color: Theme.bone, size: 24)
-                .accessibilityHidden(true)
+            SkillIcon(skill: trial.skill, color: Theme.bone, size: 22)
             Text(trial.skill.title).foregroundStyle(Theme.bone)
         }
         Text("First to \(trial.target)")
         Text(trial.level.title)
         if trial.turnLimit != nil { Text("Frenzy") }
-        if progress.beaten.contains(trial.id) { Text("Beaten") }
     }
 
     private var actionTitle: LocalizedStringKey {
-        if isOpen {
-            return progress.beaten.contains(trial.id) ? "Face \(trial.keeper) again" : "Face \(trial.keeper)"
-        }
+        if isBeaten { return "Face \(trial.keeper) again" }
+        if isOpen { return "Face \(trial.keeper)" }
         guard let next = progress.next else { return "Locked" }
         return "Beat \(next.keeper) first"
     }
 
-    private func choose(_ id: Int) {
-        guard id != selection, Trial.all.contains(where: { $0.id == id }) else { return }
-        selection = id
-        Feedback.shared.play(progress.isOpen(id) ? .tap : .denied)
-    }
-
-    /// Steps to the Keeper before or after. The edge of the screen is left to going back.
+    /// Steps along the road from anywhere on the scene. The edge is left to going back.
     private var swipe: some Gesture {
         DragGesture(minimumDistance: 30)
             .onEnded { drag in
                 let (across, down) = (drag.translation.width, drag.translation.height)
-                guard drag.startLocation.x > 32, abs(across) > 50, abs(across) > abs(down) * 1.5 else { return }
-                choose(selection + (across < 0 ? 1 : -1))
+                // The road scrolls by itself, and lies below the scene.
+                guard drag.startLocation.x > 32, drag.startLocation.y < layout.size.height * 0.45,
+                      abs(across) > 50, abs(across) > abs(down) * 1.5
+                else { return }
+                let id = selection + (across < 0 ? 1 : -1)
+                if Trial.all.contains(where: { $0.id == id }) { selection = id }
             }
-    }
-}
-
-private extension Trial {
-    var numeral: String {
-        let numerals = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX"]
-        return numerals.indices.contains(id - 1) ? numerals[id - 1] : "\(id)"
     }
 }
 
@@ -155,8 +121,8 @@ extension ComputerPlayer.Level {
     @Previewable @State var selection = 4
     GeometryReader { proxy in
         TrialsView(
-            layout: EclipseLayout(.trials, size: proxy.size), progress: TrialProgress(rawValue: "1,2,3"),
+            layout: MenuLayout(size: proxy.size), progress: TrialProgress(rawValue: "1,2,3"),
             selection: $selection, onSkills: {}, onFace: { _ in }, onBack: {})
     }
-    .background(Theme.void)
+    .background(Theme.basalt)
 }

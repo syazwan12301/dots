@@ -1,9 +1,9 @@
-// node tools/lookdev/render.mjs <state.json | name> <out.png> [--size 400x868] [--crop x,y,w,h] [--set key=json ...]
+// node tools/lookdev/render.mjs <state.json | name> <out.png> [--size 400x868] [--crop x,y,w,h] [--assets folder] [--set key=json ...]
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { dirname, join, normalize } from 'node:path';
+import { basename, dirname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
@@ -12,12 +12,15 @@ const root = join(here, '../..');
 
 const [name, out, ...rest] = process.argv.slice(2);
 if (!name || !out) {
-  console.error('usage: render.mjs <state.json | name> <out.png> [--size 400x868] [--crop x,y,w,h] [--set key=json ...]');
+  console.error('usage: render.mjs <state.json | name> <out.png> [--size 400x868] [--crop x,y,w,h] [--assets folder] [--set key=json ...]');
   process.exit(2);
 }
 const file = existsSync(name) ? name : join(here, 'states', `${name}.json`);
 const state = JSON.parse(await readFile(file, 'utf8'));
+let extra = null;
 for (let i = 0; i < rest.length; i += 2) {
+  // Looked in when the repository has no such model or texture yet.
+  if (rest[i] === '--assets') extra = rest[i + 1];
   if (rest[i] === '--size') state.size = rest[i + 1].split('x').map(Number);
   if (rest[i] === '--crop') {
     const [x, y, w, h] = rest[i + 1].split(',').map(Number);
@@ -32,11 +35,14 @@ for (let i = 0; i < rest.length; i += 2) {
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json' };
 const server = createServer(async (request, response) => {
-  const path = normalize(join(root, new URL(request.url, 'http://x').pathname));
+  const place = new URL(request.url, 'http://x').pathname;
+  let path = normalize(join(root, place));
   if (!path.startsWith(normalize(root))) return response.writeHead(403).end();
+  if (extra && !existsSync(path)) path = join(extra, basename(place));
   try {
     const type = types[path.slice(path.lastIndexOf('.'))] ?? 'text/plain';
-    response.writeHead(200, { 'content-type': type }).end(await readFile(path));
+    const body = await readFile(path);
+    response.writeHead(200, { 'content-type': type }).end(body);
   } catch {
     response.writeHead(404).end();
   }
@@ -54,7 +60,7 @@ try {
   const started = Date.now();
   const picture = await page.evaluate((s) => window.renderState(s), state);
   await writeFile(out, Buffer.from(picture.split(',')[1], 'base64'));
-  console.log(`${out}  ${(state.size ?? [400, 868]).join('x')}  ${((Date.now() - started) / 1000).toFixed(1)} s`);
+  console.log(`${out}  ${(state.size ?? [590, 1278]).join('x')}  ${((Date.now() - started) / 1000).toFixed(1)} s`);
 } finally {
   await browser.close();
   server.close();

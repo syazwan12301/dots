@@ -1,4 +1,5 @@
 #if canImport(UIKit)
+import Metal
 import SwiftUI
 import Testing
 import UIKit
@@ -163,8 +164,8 @@ struct GameViewTests {
 
     // MARK: The renderer
 
-    /// A stone must show up where a tap would hit it, and nowhere else.
-    @Test func stonesAreDrawnWhereTapsHitThem() throws {
+    /// A fighter must show up where a tap would hit it, and nowhere else.
+    @Test func fightersAreDrawnWhereTapsHitThem() throws {
         let stage = BoardStage()
         stage.size = SIMD2(200, 400)
         stage.reducesMotion = true
@@ -185,10 +186,32 @@ struct GameViewTests {
             }
             return total
         }
-        let stone = try change(near: Point(column: 1, row: 2))
+        let fighter = try change(near: Point(column: 1, row: 2))
         let away = try change(near: Point(column: -1, row: -3))
-        #expect(stone > 1_000)
-        #expect(stone > away * 4)
+        #expect(fighter > 500)
+        #expect(fighter > away * 4)
+    }
+
+    /// Without this, a file left out of the app would only show as a gap on the field.
+    @Test(.enabled(if: Bundle.main.url(forResource: "Models", withExtension: nil) != nil))
+    func everyModelAndTextureIsInTheApp() throws {
+        let device = try #require(MTLCreateSystemDefaultDevice())
+        let library = try UnitLibrary(device: device)
+        #expect(library.catalog.walls > 0)
+        #expect(library.catalog.props > 0)
+        #expect(library.sky.width > 1)
+        var surfaces = ["ground": library.ground, "mud": library.mud]
+        surfaces["wall"] = library.assets[.wall(0)]?.surface
+        surfaces["prop"] = library.assets[.prop(0)]?.surface
+        for model in UnitModel.fighters {
+            let asset = library.assets[model]
+            #expect(asset?.skin != nil, "\(model)")
+            surfaces["\(model)"] = asset?.surface
+        }
+        // What stands in for a missing picture is a single texel.
+        for (name, surface) in surfaces {
+            for texture in [surface.color, surface.normal, surface.orm] { #expect(texture.width > 1, "\(name)") }
+        }
     }
 
     /// The live view has to find its shaders and hand frames to the GPU.

@@ -160,8 +160,8 @@ final class GameModel {
 
     func name(of player: Player) -> String {
         switch (options.opponent, player) {
-        case (.friend, .black): "Onyx"
-        case (.friend, .red): "Ember"
+        case (.friend, .black): "Vigil"
+        case (.friend, .red): "Brood"
         case (.computer, .black): "You"
         case (.computer, .red): options.trial?.keeper ?? "Computer"
         }
@@ -383,7 +383,7 @@ final class GameModel {
     private func playComputerTurnIfNeeded() {
         guard isComputerTurn, !isPaused, !isWaitingToResume, computerTurn == nil else { return }
         let level = options.level
-        let style = options.trial?.style ?? .balanced
+        let style = options.style
         computerTurn = Task {
             defer { if !Task.isCancelled { computerTurn = nil } }
             // It thinks while the last capture is held, but moves only after.

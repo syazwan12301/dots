@@ -38,11 +38,24 @@ rock, light out, frozen mid-gesture; it reverses if freed), *spectre* (Ghost ski
 in the stone body), *marked* (Bounty: a gold sigil on the ground), *leaving* (crumbles to dust or is dragged down).
 Wall: a slab of ruined masonry, taller than any fighter.
 
+## Squares
+
+Owner's decision: **fighters stand in the middle of the squares, not on the crossings.** The rules are unchanged: a square has
+eight neighbours, and a ring links the middles of its squares.
+
+- Coordinates don't change either: a fighter at `Point(column, row)` stands at world x = column, z = row. That is now the middle of a
+  square, so the paving's joints (the grid lines) and the studs lie at half steps: x or z = n + 0.5.
+- The slab a finger is on is the square it means: pressing lights the whole slab faintly, and targets for skills are marked on whole slabs.
+- The 3×3 box of Bomb and Twist follows the joints exactly, 1.5 out from its middle.
+- A wall fills its square from joint to joint, nearly. Low dressing lies at the corners where joints meet, or against a wall, so an empty
+  square always looks empty.
+- In words: *square*, never *crossing* or *intersection*.
+
 ## Field
 
 - Ground: ancient paving, half drowned in ash and black mud, cracked and uneven, with puddles that hold the sky. The grid
-  is the paving's own joints and a worn metal stud at each crossing: always readable, never loud.
-- Dressing between crossings, low so it never hides one: broken blades, shields, bones, rubble, dead grass. Far off, outside
+  is the paving's own joints, with a worn metal stud where they meet: always readable, never loud.
+- Dressing at the corners of squares, low so it never hides a fighter: broken blades, shields, bones, rubble, dead grass. Far off, outside
   play: ruined arches and banners in mist.
 - Light: a low sun under heavy cloud, long shadows, cold sky fill. Brood fire and Vigil light touch the ground near them.
 - Air: ash, embers, ground mist, distant smoke.
@@ -107,31 +120,56 @@ units, walls, sky, then blended light, fire, mist and particles → bloom → fi
 
 ## Space
 
-1 unit = 1 step of the grid. World x = column, z = row, y up, ground at y = 0. Fighters stand on crossings, 0.95–1.15 tall
+1 unit = 1 step of the grid. World x = column, z = row, y up, ground at y = 0. Fighters stand in the middle of squares, 0.95–1.15 tall
 (horns to 1.25), and stay inside a circle of radius 0.45, weapons included, except for a moment while attacking. Walls 1.3 tall.
 Models face +z at rest.
 
 ## Asset files: `Dots/Models/<name>.unit` (written only by `tools/forge/export.py`)
 
-Little endian: `"UNT1"`, `uint32` JSON length, JSON, padding to 16 bytes, blob. JSON: `vertexCount`, `vertexOffset`, `indexOffset`
+Little endian: `"UNT1"`, `uint32` JSON length, JSON, zeros up to a multiple of 16 bytes from the file's start, blob. Offsets count from
+the start of the blob; `first` and `count` count indices (`lods`) or skin rows (`clips`). JSON: `vertexCount`, `vertexOffset`, `indexOffset`
 (uint16 or uint32: `indexSize`), `lods: [{first, count, maxHeightInPixels}]` (3: about 9k, 3k, 800 triangles), `bones` (at most 40), `skinOffset`,
-`clips: {name: {first, count, fps, loop}}`, `bounds`. Static props have no bones and no clips.
+`clips: {name: {first, count, fps, loop}}`, `bounds: {min, max}` over all poses (fighters also `restMin`, `restMax`), `parents`, and
+`sockets: {name: {bone, position}}` (spots at rest, such as `core`). Static props have no bones and no clips.
+- Triangles are counterclockwise from the front. Lods go from detailed to coarse. A loop's last frame repeats its first.
 
 - Vertex, 32 bytes: position `float3` · normal `snorm16x2` octahedral · tangent `snorm16x2` octahedral, sign in the lowest bit of y
+  (1: bitangent = -cross(normal, tangent), 0: +cross)
   · uv `float16x2` · bone indices `uint8x4` · weights `unorm8x4`.
 - Skin: rows of `float16x4`, 3 for each bone (a 3×4 matrix, model space, rest pose already removed), one line for each frame. In a texture `SKIN`:
   x = bone × 3 + row, y = frame.
 - Clips every fighter has: `idle` (3–4 s loop), `arrive` (0.7 s), `brace` (0.4 s, holds at the end), `strike` (0.6 s), `cheer` (loop, for a win).
   Instances play one clip and blend from the previous frame. Stone freezes the current pose.
 - Textures, 1024² (2048² for the ground): `<name>_color` (sRGB, a = emissive mask), `<name>_normal`, `<name>_orm` (occlusion, roughness, metalness).
-  PNG sources in `assets/textures/`; the app ships ASTC in KTX files in `Dots/Models/`. Total app size under 120 MB.
+  The normal map's green points along the bitangent; v = 0 is the picture's top row. Rougher mipmaps make up for lost bumps.
+  PNG sources in `assets/textures/`; the app ships ASTC in KTX 1 files with all mipmaps in `Dots/Models/` (color 5×5 sRGB, normal 4×4, orm 6×6). Total app size under 120 MB.
+- `sky.ktx`, 1024 × 512, ASTC 4×4: clouds all around, square roots of linear light (not sRGB).
+- `detail.ktx` (512², ASTC 4×4: normal in rg, height in b) and `noise.ktx` (512², RGBA, uncompressed: ASTC spoils four unrelated channels). Both repeat, not sRGB.
+- Models share textures: all `prop-*` use the `props_*` set, all `arch-*` the `arch_*` set.
 - Sources must be ours or CC0 (Poly Haven, ambientCG, Blender's human base meshes). Every source is listed in `docs/CREDITS.md`. No AI-service or scraped models.
 - Everything is made by scripts in `tools/forge/`, so it can be rebuilt.
 
 ## Instance (`UnitInstance`, 64 bytes)
 
-`float4 place` (x, height above ground, z, turn in radians) · `float4 pose` (frame now, frame blending from, blend 0…1, scale)
-· `float4 state` (stone 0…1, spectre 0…1, bounty 0…1, presence 0…1) · `float4 look` (force 1 or 2, seed 0…1, flash 0…1, linked 0…1)
+| Name | Meaning |
+|---|---|
+| `place` | x, height above the ground, z, turn in radians: a turn of t takes the model's +z to (sin t, cos t) |
+| `pose` | row of `SKIN` now, row it blends from, weight of the first (1 = no blend), scale. Rows are absolute and fractional, and never run past a clip's last frame |
+| `state` | stone 0…1, spectre 0…1, bounty 0…1, presence 0…1 |
+| `look` | force 1 or 2 (0 for walls and props), seed 0…1, flash 0…1, linked 0…1 |
+
+`BoardStage.units()` makes them, for fighters, walls, dressing and the title scene:
+
+- A crossing's look (one of its force's three), seed and wall model come from its position, so they never change by themselves.
+- Fighters face the middle of their ring, or else the nearest free enemy within 4 steps, or else roughly the player.
+- `arrive` lands at 0.30 s (`BoardTiming.fall`), `strike` hits at 0.30 s (`BoardTiming.blow`), the moment the first prisoner next to
+  the striker turns to stone. Rings then hold `brace`. Winners `cheer`. A frozen pose thaws when its fighter is freed.
+- Walls rise through `place.y` with presence 1. Presence below 1 dissolves, and only that is drawn with `discard`.
+- In a twist, `place` already holds the turned spot. `twist` in the uniforms is for the ground only.
+- Reduce Motion: no `arrive` or `strike`, loops stand still, everything fades in.
+- Fighters are scaled by 1.05 to 1.13, by seed. Walls and props stay at 1 and 0.8 to 1.15.
+- Camera: tilt 38°, tangent of half the vertical view 0.32, 63 points a step on a phone (distance 21, about 6 columns), 64 on a tablet.
+- `DrawList` culls, picks the level of detail and sorts into batches of one model and level. Shadows use one level coarser.
 
 ## Maps
 
@@ -141,7 +179,7 @@ round the camera up to date. Everything is `RGBA16Float`, read without filtering
 | Map | r | g | b | a |
 |---|---|---|---|---|
 | `CELL_A` | kind: 0 empty, 1 Onyx, 2 Ember, 3 wall | presence 0…1 (appearing, vanishing) | captured 0…1 | ghost 0…1 |
-| `CELL_B` | bounty 0…1 | flash: 1 at impact, decays to 0 | target mark: 0 none, 0.5 small, 1 large | height above rest |
+| `CELL_B` | bounty 0…1 | flash: 1 at impact, decays to 0 | target mark: 0 none, 0.5 small, 1 large | unused |
 | `GROUND` | Onyx square code | Ember square code | link bits | reveal 0…1 of the newest capture here |
 
 `GROUND` at (column, row) describes the unit square whose top left corner is that crossing. Square code: 0 none,
@@ -155,6 +193,8 @@ and 16, 32, 64, 128 for Ember. These come from `CaptureOutline`.
 |---|---|
 | `cameraToWorld` | 4×4: columns right, up, back, position |
 | `lens` | x tan(half vertical fov), y aspect (width / height), z render width, w render height, in pixels |
+| `viewProjection` | 4×4: world to clip space, y up, z from 0 (near) to 1 (far) |
+| `shadowMatrix` | 4×4: world to the clip space of the shadow map, orthographic, fitted to the visible ground |
 | `time` | x seconds, y film grain seed, z reduce motion 0/1, w quality 0 (low) … 2 (high) |
 | `turn` | xy last crossing, z its player (0 none, 1, 2), w whose turn it is (1, 2) |
 | `pulse` | shockwave: xy centre, z age in seconds (negative = none), w kind (0 capture Onyx, 1 capture Ember, 2 bomb, 3 other skill) |
@@ -162,17 +202,18 @@ and 16, 32, 64, 128 for Ember. These come from `CaptureOutline`.
 | `mood` | xyz key light tint, w fog density multiplier |
 | `mood2` | xyz sky tint, w ember or ash in the air 0…1 |
 | `sun` | xyz direction to the key light, w intensity |
-| `hero` | x radius of the menu eclipse as a share of the view height (0 = show the board), y phase 0…1 (its corona grows from a thin crescent to a full ring), zw centre of its disc as a share of the view, origin top left |
+| `hero` | x 0 (board) … 1 (title scene), y share of the Trials beaten 0…1, zw spare |
 | `access` | x increase contrast 0/1, y differentiate without colour 0/1, z dim flashing lights 0/1, w spare |
 
-Also: `viewProjection`, `shadowMatrix` (4×4 each, after `lens`). `hero` = x 0 (board) … 1 (title scene), others spare.
 
 ## Swift side
 
 - `Dots/Render/`: `BoardCamera` (plain maths, no Metal), `BoardStage` (turns `Board` changes into animated
   unit instances, maps and uniforms, no Metal), `BoardRenderer` (Metal), `BoardView` (SwiftUI view with gestures).
-- `BoardView(stage: BoardStage, onTap:)`; `BoardStage` replaces `GameScene`:
+- `UnitFile` and `TextureFile` read `Dots/Models/` (plain Swift), `UnitLibrary` puts them on the GPU. A missing or damaged model
+  isn't drawn, a missing texture becomes a plain colour. Models named `wall*` and `prop-*` are picked up by themselves.
+- `BoardView(stage: BoardStage)`; `BoardStage`:
   `show(_ board: Board, acceptsMoves: Bool)`, `showTargets(_:small:)`, `showBox(around:turning:)`,
-  `hero: HeroFrame` (centre, radius, phase; glides when set), `showAllDots()`, `onPlace`, `onTarget`, `controlsHeight`, `mood: StageMood`, `isHero`.
+  `hero: HeroFrame` (centre of the soldier, half the soldier's height, both as shares of the view, and phase; glides when set), `showAllDots()`, `onPlace`, `onTarget`, `controlsHeight`, `mood: StageMood`, `isHero`.
 - `StageMood` (plain Swift, in `Dots/Rules/`): the numbers behind `mood`, `mood2` and `sun`, one for each Keeper.
 - `Theme` holds every colour, font and control style.

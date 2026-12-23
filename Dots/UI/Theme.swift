@@ -11,7 +11,7 @@ enum Theme {
     static let bone = Color(red: 0.914, green: 0.894, blue: 0.855)
     /// Lines, and things you can touch.
     static let bronze = Color("Bronze")
-    /// Onyx's light.
+    /// The Vigil's light.
     static let corona = Color(red: 1, green: 0.914, blue: 0.769)
     /// Ember's light.
     static let ember = Color("Ember")
@@ -31,7 +31,7 @@ extension Font {
         return .custom(isBold ? "Optima-Bold" : inscription, size: size, relativeTo: style)
     }
 
-    /// The inscription face at one exact size, for figures and words set inside the eclipse.
+    /// The inscription face at one exact size, for figures that can't grow.
     static func engraved(_ size: CGFloat) -> Font {
         .custom(inscription, fixedSize: size)
     }
@@ -71,10 +71,10 @@ struct BronzeButtonStyle: ButtonStyle {
                     ZStack {
                         shape.fill(LinearGradient(
                             stops: [
-                                .init(color: Color(red: 0.620, green: 0.475, blue: 0.302), location: 0),
+                                .init(color: Color(red: 0.640, green: 0.494, blue: 0.316), location: 0),
                                 .init(color: Color(red: 0.722, green: 0.573, blue: 0.380), location: 0.3),
                                 .init(color: Theme.bronze, location: 0.55),
-                                .init(color: Color(red: 0.600, green: 0.459, blue: 0.290), location: 1)
+                                .init(color: Color(red: 0.640, green: 0.494, blue: 0.316), location: 1)
                             ],
                             startPoint: .leading, endPoint: .trailing))
                         shape.fill(LinearGradient(
@@ -94,7 +94,8 @@ struct BronzeButtonStyle: ButtonStyle {
                             startPoint: .top, endPoint: .bottom),
                         lineWidth: 1)
                 }
-                .brightness(configuration.isPressed ? -0.06 : 0)
+                // Dark type needs the light, so pressing warms the bar instead of dimming it.
+                .brightness(configuration.isPressed ? 0.07 : 0)
                 .saturation(isEnabled ? 1 : 0)
                 .opacity(isEnabled ? 1 : 0.4)
                 .contentShape(.rect)

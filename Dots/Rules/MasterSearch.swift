@@ -19,6 +19,8 @@ nonisolated struct MasterSearch {
     private let style: ComputerPlayer.Style
     private let deadline: ContinuousClock.Instant
     private var nodesLeft: Int
+    /// How many moves ahead the last finished round looked.
+    private(set) var depth = 0
     /// The player it plays for, whose style shapes the values.
     private let me: Int
     /// Crossings that finish a loop too wide for a `Window`.
@@ -41,15 +43,14 @@ nonisolated struct MasterSearch {
     mutating func search(_ board: SearchBoard, maxDepth: Int = 12) -> [Move] {
         var moves = candidates(on: board, count: Self.widths[0], isForced: false)
         guard !moves.isEmpty else { return [] }
-        var depth = 1
-        while depth <= maxDepth {
+        while depth < maxDepth {
             var searched = moves
             var alpha = -Self.win * 2
             for index in searched.indices {
                 var after = board
                 after.place(at: searched[index].cell)
                 // A little below the best, so that close calls get true values too.
-                let value = value(after, from: board.current, depth: depth - 1, ply: 1, alpha: alpha - 30, beta: Self.win * 2)
+                let value = value(after, from: board.current, depth: depth, ply: 1, alpha: alpha - 30, beta: Self.win * 2)
                 if isOver { break }
                 searched[index].value = value
                 alpha = max(alpha, value)
@@ -57,8 +58,8 @@ nonisolated struct MasterSearch {
             // An unfinished round can't be trusted.
             if isOver { break }
             moves = searched.sorted { ($0.value, $1.cell) > ($1.value, $0.cell) }
-            if abs(moves[0].value) > Self.win / 2 || moves.count == 1 { break }
             depth += 1
+            if abs(moves[0].value) > Self.win / 2 || moves.count == 1 { break }
         }
         return moves
     }

@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct SettingsView: View {
-    let layout: EclipseLayout
+    let layout: MenuLayout
     let onRules: () -> Void
     let onBack: () -> Void
 
@@ -31,14 +31,14 @@ struct SettingsView: View {
                     notes
                 }
                 .padding(.horizontal, 28)
-                .frame(maxWidth: layout.panel.width)
+                .frame(maxWidth: layout.isWide ? 620 : layout.columnWidth)
                 .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)
             .scrollIndicators(.hidden)
         }
         .frame(width: layout.size.width, height: layout.size.height)
-        .scrim(.bottom, height: layout.size.height * 1.1)
+        .background { Theme.void.opacity(0.72).ignoresSafeArea() }
         .confirmationDialog(
             "Reset wins and matches?", isPresented: $confirmsReset, titleVisibility: .visible
         ) {
@@ -58,13 +58,13 @@ struct SettingsView: View {
 
     private var toggles: some View {
         VStack(spacing: 0) {
-            toggle("Sound effects", detail: "Stones, captures and results", isOn: $sounds)
-            toggle("Music", detail: "A slow score under the match", isOn: $music)
-            toggle("Ambience", detail: "Wind, stone and distant fire", isOn: $ambience)
+            toggle("Sound effects", detail: "Fighters, rings and results", isOn: $sounds)
+            toggle("Music", detail: "A slow score under the battle", isOn: $music)
+            toggle("Ambience", detail: "Wind, ash and distant fire", isOn: $ambience)
             toggle("Play in silent mode", detail: "Even when your device is silenced", isOn: $silentMode)
             toggle("Haptics", detail: "Impacts you can feel", isOn: $haptics)
         }
-        .toggleStyle(EclipseToggleStyle())
+        .toggleStyle(LampToggleStyle())
     }
 
     private func toggle(
@@ -107,7 +107,7 @@ struct SettingsView: View {
     private var notes: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("""
-                dots collects no data. Settings and results stay on your device and go when you \
+                Ringfall collects no data. Settings and results stay on your device and go when you \
                 delete the app. There are no accounts, ads or analytics.
                 """)
             Text("Version \(version)")
@@ -148,8 +148,8 @@ private extension View {
     }
 }
 
-/// A stone on a bronze wire: hollow and dark on the left when off, burning on the right when on.
-struct EclipseToggleStyle: ToggleStyle {
+/// A lamp on a bronze wire: hollow and dark on the left when off, burning on the right when on.
+struct LampToggleStyle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         let isOn = configuration.isOn
         Button { configuration.isOn.toggle() } label: {
@@ -184,7 +184,7 @@ struct EclipseToggleStyle: ToggleStyle {
 
 #Preview {
     GeometryReader { proxy in
-        SettingsView(layout: EclipseLayout(.settings, size: proxy.size), onRules: {}, onBack: {})
+        SettingsView(layout: MenuLayout(size: proxy.size), onRules: {}, onBack: {})
     }
     .background(Theme.void)
 }

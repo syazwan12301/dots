@@ -1,3 +1,4 @@
+import Accessibility
 import SwiftUI
 
 /// Keeps one stage alive behind everything, and moves between the menus and the match
@@ -37,6 +38,10 @@ struct ContentView: View {
     /// The same, for menus opened during a match.
     @State private var cover: [Screen] = []
     @State private var chosenTrial = 1
+    /// The skill open in Skills. The scene can act it out from here.
+    @State private var chosenSkill = Skill.clone
+    /// False until the unfinished match, if any, has been read.
+    @State private var isLoaded = false
     @State private var firstPlayer = Player.black
 
     init(path: [Screen] = []) {
@@ -76,6 +81,7 @@ struct ContentView: View {
         .task {
             chosenTrial = progress.next?.id ?? 1
             await store.load()
+            isLoaded = true
         }
         .onChange(of: scenePhase, initial: true) {
             if scenePhase == .active {
@@ -104,7 +110,7 @@ struct ContentView: View {
             GameView(
                 model: match, stage: stage, isPaused: isPaused,
                 onSettings: { open(.settings) },
-                onNextTrial: match.options.trial == nil ? nil : playNextTrial,
+                onNextTrial: match.options.trial == nil ? nil : { playNextTrial() },
                 onExit: leave)
                 .id(ObjectIdentifier(match))
                 .transition(.interface)
@@ -116,7 +122,7 @@ struct ContentView: View {
 
     private func home(size: CGSize) -> some View {
         HomeView(
-            layout: EclipseLayout(.home, size: size), lead: lead, nextTrial: progress.next,
+            layout: MenuLayout(size: size), lead: isLoaded ? lead : nil, nextTrial: progress.next,
             onLead: followLead, onOpen: open)
             .transition(.interface)
     }
@@ -136,7 +142,7 @@ struct ContentView: View {
             .transition(.interface)
     }
 
-    /// The rules are long text, and a board behind a menu is busier than the eclipse.
+    /// The rules are long text, and a board behind a menu is busier than the title scene.
     private func veil(behind screen: Screen, isOverMatch: Bool) -> Double {
         guard isOverMatch || screen == .rules else { return 0 }
         return reduceTransparency ? 1 : 0.88
@@ -144,7 +150,7 @@ struct ContentView: View {
 
     @ViewBuilder
     private func content(of screen: Screen, size: CGSize) -> some View {
-        let layout = EclipseLayout(kind(of: screen), size: size)
+        let layout = MenuLayout(size: size)
         switch screen {
         case .trials:
             TrialsView(
@@ -159,11 +165,11 @@ struct ContentView: View {
                 onBegin: { start(GameModel(options: $0)) },
                 onBack: goBack)
         case .skills(let player):
-            SkillsView(layout: layout, player: player, onBack: goBack)
+            SkillsView(layout: layout, player: player, shown: $chosenSkill, onBack: goBack)
         case .settings:
             SettingsView(layout: layout, onRules: { open(.rules) }, onBack: goBack)
         case .rules:
-            RulesView(onClose: goBack, onFirstLight: isPlaying ? nil : learn)
+            RulesView(onClose: goBack, onFirstLight: isPlaying ? nil : { learn() })
         }
     }
 
@@ -178,7 +184,7 @@ struct ContentView: View {
 
     // MARK: - Stage
 
-    private func kind(of screen: Screen?) -> EclipseLayout.Kind {
+    private func place(of screen: Screen?) -> MenuLayout.Place {
         switch screen {
         case nil: .home
         case .trials: .trials
@@ -189,14 +195,10 @@ struct ContentView: View {
     }
 
     private func scene(in proxy: GeometryProxy) -> Scene {
-        let (size, insets) = (proxy.size, proxy.safeAreaInsets)
         let trial = path.last == .trials ? Trial.all.first { $0.id == chosenTrial } : nil
         return Scene(
-            hero: EclipseLayout(kind(of: path.last), size: size).hero(
-                origin: CGPoint(x: insets.leading, y: insets.top),
-                fullSize: CGSize(
-                    width: size.width + insets.leading + insets.trailing,
-                    height: size.height + insets.top + insets.bottom),
+            hero: MenuLayout(size: proxy.size).hero(
+                for: place(of: path.last),
                 phase: Double(progress.beaten.count) / Double(Trial.all.count)),
             mood: trial?.mood ?? .standard, isMenu: !isPlaying)
     }

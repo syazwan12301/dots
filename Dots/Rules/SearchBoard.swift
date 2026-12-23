@@ -506,7 +506,7 @@ nonisolated struct Window: Sendable {
         guard toll <= limit else { return nil }
         // Crossings reached after crossing the line an even and an odd number of times.
         var reached = Sides(even: start, odd: 0)
-        var entries: [Sides] = []
+        var entries = Entries()
         while true {
             // The player's own dots are free to walk along.
             while true {
@@ -526,10 +526,11 @@ nonisolated struct Window: Sendable {
     }
 
     /// Walks back from the end of a loop, noting the empty crossing taken at each step.
-    private func missing(from start: UInt128, entries: [Sides]) -> UInt128 {
+    private func missing(from start: UInt128, entries: Entries) -> UInt128 {
         var missing = open & start
         var here = Sides(even: 0, odd: start)
-        for entry in entries.reversed() {
+        for index in (0..<entries.count).reversed() {
+            let entry = entries[index]
             while true {
                 let next = here.stepped
                 let (even, odd) = (next.even & entry.even, next.odd & entry.odd)
@@ -550,7 +551,35 @@ nonisolated struct Window: Sendable {
         return missing
     }
 
+    /// The crossings first reached at each cost. A plain array would need memory of its
+    /// own thousands of times a move.
+    private struct Entries {
+        private var storage = (Sides.none, Sides.none, Sides.none, Sides.none)
+        private(set) var count = 0
+
+        mutating func append(_ entry: Sides) {
+            switch count {
+            case 0: storage.0 = entry
+            case 1: storage.1 = entry
+            case 2: storage.2 = entry
+            default: storage.3 = entry
+            }
+            count += 1
+        }
+
+        subscript(index: Int) -> Sides {
+            switch index {
+            case 0: storage.0
+            case 1: storage.1
+            case 2: storage.2
+            default: storage.3
+            }
+        }
+    }
+
     private struct Sides: Equatable {
+        static var none: Sides { Sides(even: 0, odd: 0) }
+
         var even: UInt128
         var odd: UInt128
 

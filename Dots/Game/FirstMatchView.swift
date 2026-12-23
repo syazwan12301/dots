@@ -1,3 +1,4 @@
+import Accessibility
 import SwiftUI
 
 /// "First Light": the first match, taught by playing it. Draws over the board, which

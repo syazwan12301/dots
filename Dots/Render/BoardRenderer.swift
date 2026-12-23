@@ -8,26 +8,25 @@ import Synchronization
 import MetalFX
 #endif
 
-/// Draws a `BoardStage` with Metal: one pass that traces the board, then bloom and finish.
+/// Draws a `BoardStage` with Metal: shadows, then the field in one pass, bloom and finish.
 final class BoardRenderer: NSObject, MTKViewDelegate {
-    /// How the screen stores colors. Ten bits keep dark gradients free of bands, but the
-    /// simulator can't show them.
-    #if targetEnvironment(simulator)
-    static let screenFormat = MTLPixelFormat.bgra8Unorm
-    #else
-    static let screenFormat = MTLPixelFormat.bgr10a2Unorm
-    #endif
-    /// One more than the frames in flight, so a set of maps is never written while read.
-    private static let mapSets = 3
+    /// One more than the frames in flight, so nothing is written while the GPU reads it.
+    private static let slotCount = 3
 
     private let device: any MTLDevice
     private let queue: any MTLCommandQueue
     private let stage: BoardStage
-    private var pipelines: BoardPipelines?
-    private var textures: FrameTextures?
-    /// One set of maps for each frame the GPU may still be reading.
-    private var maps: [MapTextures] = []
+    private var resources: BoardResources?
+    /// For the last few resolutions, the current one last. Making them takes long enough
+    /// to drop a frame.
+    private var textures: [FrameTextures] = []
+    private let shadows: ShadowMaps
+    /// What each frame brings along, one for each the GPU may still be reading.
+    private var slots: [FrameSlot] = []
+    /// Saves a lot of memory, but fails when a frame has too much geometry.
+    private var usesTileMemory = true
     private var frame = 0
+    private var frameRate = 60
     private let log = FrameLog()
     private var governor = RenderGovernor()
 
@@ -36,29 +35,35 @@ final class BoardRenderer: NSObject, MTKViewDelegate {
 
     /// Nil when the device can't draw the board. The view then stays dark.
     init?(stage: BoardStage, device: any MTLDevice) {
-        guard let queue = device.makeCommandQueue() else { return nil }
+        guard let queue = device.makeCommandQueue(), let shadows = ShadowMaps(device: device) else { return nil }
+        self.shadows = shadows
         self.stage = stage
         self.device = device
         self.queue = queue
         super.init()
-        for _ in 0..<Self.mapSets {
-            guard let textures = MapTextures(device: device) else { return nil }
-            maps.append(textures)
+        for _ in 0..<Self.slotCount {
+            guard let slot = FrameSlot(device: device) else { return nil }
+            slots.append(slot)
         }
-        if let ready = BoardPipelines.shared {
-            pipelines = ready
+        if let ready = BoardResources.shared {
+            use(ready)
         } else {
-            // Building them takes a while the first time, so the interface doesn't wait.
+            // This takes a while, so the interface doesn't wait.
             Task { [weak self] in
                 do {
-                    let built = try await BoardPipelines.build()
-                    BoardPipelines.shared = built
-                    self?.pipelines = built
+                    let built = try await BoardResources.build()
+                    BoardResources.shared = built
+                    self?.use(built)
                 } catch {
                     Self.logger.error("The board can't be drawn: \(error)")
                 }
             }
         }
+    }
+
+    private func use(_ resources: BoardResources) {
+        self.resources = resources
+        stage.catalog = resources.library.catalog
     }
 
     private static let logger = Logger(subsystem: "com.syazwan12301.dots", category: "render")
@@ -67,7 +72,8 @@ final class BoardRenderer: NSObject, MTKViewDelegate {
 
     /// Frames per second worth asking for right now.
     func frameRate(quietTime: Double, display: Int) -> Int {
-        governor.frameRate(quietTime: quietTime, display: display)
+        frameRate = governor.frameRate(quietTime: quietTime, display: display)
+        return frameRate
     }
 
     func setSavingPower(_ isSavingPower: Bool) {
@@ -88,43 +94,62 @@ final class BoardRenderer: NSObject, MTKViewDelegate {
     // MARK: - Drawing
 
     /// Whether everything needed for the first frame is there.
-    var isReady: Bool { pipelines != nil }
+    var isReady: Bool { resources != nil }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
     func draw(in view: MTKView) {
         let width = Int(view.drawableSize.width)
         let height = Int(view.drawableSize.height)
-        guard let pipelines, width > 0, height > 0 else { return }
-        let scale = governor.level.scale
-        if textures?.fits(width: width, height: height, scale: scale) != true {
-            textures = FrameTextures(device: device, width: width, height: height, scale: scale, upscales: true)
+        if log.takeOverflow() {
+            usesTileMemory = false
+            textures = []
         }
-        // Skip a frame rather than hold up the interface when the GPU is behind.
-        guard let textures, log.begin() else { return }
-        guard let commands = queue.makeCommandBuffer() else { return log.cancel() }
+        guard let resources, width > 0, height > 0,
+              let textures = textures(width: width, height: height, scale: governor.level.scale),
+              // Skip a frame rather than hold up the interface when the GPU is behind.
+              log.begin() else { return }
+        let slot = slots[frame % slots.count]
+        guard let commands = queue.makeCommandBuffer(),
+              let work = FrameWork(
+                  stage: stage, resources: resources, textures: textures, shadows: shadows, slot: slot,
+                  quality: governor.level.quality, seed: Float(frame % 1_024) / 1_024)
+        else { return log.cancel() }
+        frame += 1
         let log = log
         commands.addCompletedHandler { @Sendable commands in
-            log.end(time: commands.gpuEndTime - commands.gpuStartTime)
+            log.end(commands)
         }
-
-        let slot = maps[frame % maps.count]
-        frame += 1
-        slot.update(from: stage.maps)
-        let work = FrameWork(
-            pipelines: pipelines, textures: textures, maps: slot,
-            uniforms: stage.uniforms(
-                width: textures.sceneWidth, height: textures.sceneHeight,
-                quality: governor.level.quality, seed: Float(frame % 1_024) / 1_024),
-            darkness: Float(stage.darkness))
         work.encodeScene(into: commands)
 
         // The drawable comes last, so it is held only for the short final pass.
         if let target = view.currentRenderPassDescriptor, let drawable = view.currentDrawable {
-            work.encodeFinish(into: commands, target: target, pipeline: pipelines.finish)
+            work.encodeFinish(into: commands, target: target, pipeline: resources.pipelines.finish)
+            #if targetEnvironment(simulator)
             commands.present(drawable)
+            #else
+            if frameRate == 60 {
+                // Keeps the gaps even on a display that could show frames sooner.
+                commands.present(drawable, afterMinimumDuration: 1 / 60)
+            } else {
+                commands.present(drawable)
+            }
+            #endif
         }
         commands.commit()
+    }
+
+    private func textures(width: Int, height: Int, scale: Double) -> FrameTextures? {
+        textures.removeAll { $0.width != width || $0.height != height }
+        if let index = textures.firstIndex(where: { $0.scale == scale }) {
+            textures.append(textures.remove(at: index))
+        } else if let new = FrameTextures(device: device, width: width, height: height, scale: scale, upscales: true, usesTileMemory: usesTileMemory) {
+            if textures.count == 3 { textures.removeFirst() }
+            textures.append(new)
+        } else {
+            return nil
+        }
+        return textures.last
     }
 
     // MARK: - Pictures
@@ -133,25 +158,23 @@ final class BoardRenderer: NSObject, MTKViewDelegate {
     /// can't take a snapshot of a Metal view. Waits for the GPU.
     static func image(of stage: BoardStage, width: Int, height: Int, quality: Int = 2) -> CGImage? {
         guard width > 0, height > 0, let device = MTLCreateSystemDefaultDevice(),
-              let pipelines = try? BoardPipelines.shared ?? BoardPipelines(device: device),
+              let resources = try? BoardResources.shared ?? BoardResources(device: device),
               let queue = device.makeCommandQueue(), let commands = queue.makeCommandBuffer(),
-              let maps = MapTextures(device: device),
-              let textures = FrameTextures(device: device, width: width, height: height, scale: 1, upscales: false),
+              let slot = FrameSlot(device: device), let shadows = ShadowMaps(device: device),
+              let textures = FrameTextures(device: device, width: width, height: height, scale: 1, upscales: false, usesTileMemory: false),
               let picture = device.makeTexture(descriptor: .target(.bgra8Unorm, width: width, height: height))
         else { return nil }
-        BoardPipelines.shared = pipelines
-        maps.update(from: stage.maps)
-
-        let work = FrameWork(
-            pipelines: pipelines, textures: textures, maps: maps,
-            uniforms: stage.uniforms(width: width, height: height, quality: quality, seed: 0.5),
-            darkness: Float(stage.darkness))
+        BoardResources.shared = resources
+        stage.catalog = resources.library.catalog
+        guard let work = FrameWork(
+            stage: stage, resources: resources, textures: textures, shadows: shadows, slot: slot, quality: quality, seed: 0.5)
+        else { return nil }
         work.encodeScene(into: commands)
         let target = MTLRenderPassDescriptor()
         target.colorAttachments[0].texture = picture
         target.colorAttachments[0].loadAction = .dontCare
         target.colorAttachments[0].storeAction = .store
-        work.encodeFinish(into: commands, target: target, pipeline: pipelines.finishPicture)
+        work.encodeFinish(into: commands, target: target, pipeline: resources.pipelines.finishPicture)
 
         // Private textures can't be read directly on every device, but buffers can.
         let rowBytes = (width * 4 + 255) / 256 * 256
@@ -186,7 +209,10 @@ private nonisolated final class FrameLog: Sendable {
     private struct State {
         var inFlight = 0
         var times: [Double] = []
+        var hasOverflowed = false
     }
+
+    private static let logger = Logger(subsystem: "com.syazwan12301.dots", category: "render")
 
     private let state = Mutex(State())
 
@@ -204,10 +230,24 @@ private nonisolated final class FrameLog: Sendable {
         state.withLock { $0.inFlight -= 1 }
     }
 
-    func end(time: Double) {
+    func end(_ commands: any MTLCommandBuffer) {
+        let time = commands.gpuEndTime - commands.gpuStartTime
+        let error = commands.error
+        if let error { Self.logger.error("A frame failed: \(error)") }
+        let hasOverflowed = (error as? MTLCommandBufferError)?.code == .memoryless
         state.withLock { state in
             state.inFlight -= 1
-            if state.times.count < 16 { state.times.append(time) }
+            if hasOverflowed { state.hasOverflowed = true }
+            // A failed frame says nothing about how fast the GPU is.
+            if error == nil, state.times.count < 16 { state.times.append(time) }
+        }
+    }
+
+    /// Whether a frame needed more than tile memory can hold since the last time asked.
+    func takeOverflow() -> Bool {
+        state.withLock { state in
+            defer { state.hasOverflowed = false }
+            return state.hasOverflowed
         }
     }
 
@@ -222,59 +262,186 @@ private nonisolated final class FrameLog: Sendable {
 
 // MARK: - Pipelines
 
+/// Everything that stays the same from frame to frame.
+nonisolated struct BoardResources {
+    let pipelines: BoardPipelines
+    let library: UnitLibrary
+
+    /// Kept, because every renderer uses the same ones.
+    @MainActor static var shared: BoardResources?
+
+    init(device: any MTLDevice) throws {
+        pipelines = try BoardPipelines(device: device)
+        library = try UnitLibrary(device: device)
+    }
+
+    /// Loads them off the main thread.
+    @concurrent static func build() async throws -> sending BoardResources {
+        guard let device = MTLCreateSystemDefaultDevice() else { throw BoardPipelines.Unavailable() }
+        return try BoardResources(device: device)
+    }
+}
+
 nonisolated struct BoardPipelines {
-    let scene: any MTLRenderPipelineState
+    /// A pipeline for fighters, and one for walls and props, which have no bones.
+    struct Pair {
+        let fighter: any MTLRenderPipelineState
+        let prop: any MTLRenderPipelineState
+
+        func pipeline(for model: UnitModel) -> any MTLRenderPipelineState { model.isFighter ? fighter : prop }
+    }
+
+    let whole: Pair
+    let fading: Pair
+    let wholeShadow: Pair
+    let fadingShadow: Pair
+    let ground: any MTLRenderPipelineState
+    let sky: any MTLRenderPipelineState
+    let spectre: any MTLRenderPipelineState
+    let spark: any MTLRenderPipelineState
     let prefilter: any MTLRenderPipelineState
     let down: any MTLRenderPipelineState
     let up: any MTLRenderPipelineState
     let finish: any MTLRenderPipelineState
     let finishPicture: any MTLRenderPipelineState
+    /// Hides what is behind, and what is only drawn if nothing is in front.
+    let solid: any MTLDepthStencilState
+    let seeThrough: any MTLDepthStencilState
 
-    /// Kept, because every renderer uses the same ones.
-    @MainActor static var shared: BoardPipelines?
-
-    struct MissingShaders: Error {}
+    struct Unavailable: Error {}
 
     static let sceneFormat = MTLPixelFormat.rgba16Float
+    static let depthFormat = MTLPixelFormat.depth32Float
+    /// Can be read smoothly on every device, unlike 32 bits.
+    static let shadowFormat = MTLPixelFormat.depth16Unorm
     static let bloomFormat = MTLPixelFormat.rg11b10Float
+    static let samples = 4
+    /// How the screen stores colors. Ten bits keep dark gradients free of bands, but the
+    /// simulator can't show them.
+    #if targetEnvironment(simulator)
+    static let screenFormat = MTLPixelFormat.bgra8Unorm
+    #else
+    static let screenFormat = MTLPixelFormat.bgr10a2Unorm
+    #endif
+
+    private enum Blending { case none, add, over }
 
     init(device: any MTLDevice) throws {
-        guard let library = device.makeDefaultLibrary() else { throw MissingShaders() }
+        guard let library = device.makeDefaultLibrary() else { throw Unavailable() }
 
-        func pipeline(_ name: String, _ format: MTLPixelFormat, adds: Bool = false) throws -> any MTLRenderPipelineState {
+        func function(_ name: String) throws -> any MTLFunction {
+            guard let function = library.makeFunction(name: name) else { throw Unavailable() }
+            return function
+        }
+
+        func pipeline(
+            _ vertex: String, _ fragment: String?, color format: MTLPixelFormat?, depth: MTLPixelFormat? = nil,
+            samples: Int = 1, blending: Blending = .none, vertices: MTLVertexDescriptor? = nil
+        ) throws -> any MTLRenderPipelineState {
             let descriptor = MTLRenderPipelineDescriptor()
-            descriptor.label = name
-            descriptor.vertexFunction = library.makeFunction(name: "frameVertex")
-            descriptor.fragmentFunction = library.makeFunction(name: name)
-            guard descriptor.vertexFunction != nil, descriptor.fragmentFunction != nil else { throw MissingShaders() }
-            guard let color = descriptor.colorAttachments[0] else { throw MissingShaders() }
-            color.pixelFormat = format
-            if adds {
-                color.isBlendingEnabled = true
-                color.sourceRGBBlendFactor = .one
-                color.destinationRGBBlendFactor = .one
+            descriptor.label = fragment ?? vertex
+            descriptor.vertexFunction = try function(vertex)
+            if let fragment { descriptor.fragmentFunction = try function(fragment) }
+            descriptor.vertexDescriptor = vertices
+            descriptor.rasterSampleCount = samples
+            if let depth { descriptor.depthAttachmentPixelFormat = depth }
+            if let format, let color = descriptor.colorAttachments[0] {
+                color.pixelFormat = format
+                if blending != .none {
+                    color.isBlendingEnabled = true
+                    color.sourceRGBBlendFactor = .one
+                    color.sourceAlphaBlendFactor = .one
+                    color.destinationRGBBlendFactor = blending == .add ? .one : .oneMinusSourceAlpha
+                    color.destinationAlphaBlendFactor = blending == .add ? .one : .oneMinusSourceAlpha
+                }
             }
             return try device.makeRenderPipelineState(descriptor: descriptor)
         }
 
-        scene = try pipeline("sceneFragment", Self.sceneFormat)
-        prefilter = try pipeline("prefilterFragment", Self.bloomFormat)
-        down = try pipeline("downFragment", Self.bloomFormat)
-        up = try pipeline("upFragment", Self.bloomFormat, adds: true)
-        finish = try pipeline("finishFragment", BoardRenderer.screenFormat)
-        finishPicture = try pipeline("finishFragment", .bgra8Unorm)
+        /// Draws in the pass that holds the whole field.
+        func scene(
+            _ vertex: String, _ fragment: String, blending: Blending = .none, vertices: MTLVertexDescriptor? = nil
+        ) throws -> any MTLRenderPipelineState {
+            try pipeline(
+                vertex, fragment, color: Self.sceneFormat, depth: Self.depthFormat, samples: Self.samples,
+                blending: blending, vertices: vertices)
+        }
+
+        func effect(_ name: String, _ format: MTLPixelFormat, adds: Bool = false) throws -> any MTLRenderPipelineState {
+            try pipeline("frameVertex", name, color: format, blending: adds ? .add : .none)
+        }
+
+        func shadow(_ vertex: String, _ fragment: String? = nil) throws -> any MTLRenderPipelineState {
+            try pipeline(vertex, fragment, color: nil, depth: Self.shadowFormat, vertices: Self.vertices)
+        }
+
+        whole = Pair(
+            fighter: try scene("unitVertex", "unitFragment", vertices: Self.vertices),
+            prop: try scene("propVertex", "propFragment", vertices: Self.vertices))
+        fading = Pair(
+            fighter: try scene("unitVertex", "fadingUnitFragment", vertices: Self.vertices),
+            prop: try scene("propVertex", "fadingPropFragment", vertices: Self.vertices))
+        wholeShadow = Pair(fighter: try shadow("unitShadowVertex"), prop: try shadow("propShadowVertex"))
+        fadingShadow = Pair(
+            fighter: try shadow("fadingUnitShadowVertex", "fadingShadowFragment"),
+            prop: try shadow("fadingPropShadowVertex", "fadingShadowFragment"))
+        ground = try scene("groundVertex", "groundFragment")
+        sky = try scene("frameVertex", "skyFragment")
+        spectre = try scene("unitVertex", "spectreFragment", blending: .over, vertices: Self.vertices)
+        spark = try scene("sparkVertex", "sparkFragment", blending: .over)
+        prefilter = try effect("prefilterFragment", Self.bloomFormat)
+        down = try effect("downFragment", Self.bloomFormat)
+        up = try effect("upFragment", Self.bloomFormat, adds: true)
+        finish = try effect("finishFragment", Self.screenFormat)
+        finishPicture = try effect("finishFragment", .bgra8Unorm)
+
+        let depth = MTLDepthStencilDescriptor()
+        depth.depthCompareFunction = .lessEqual
+        depth.isDepthWriteEnabled = true
+        guard let solid = device.makeDepthStencilState(descriptor: depth) else { throw Unavailable() }
+        depth.isDepthWriteEnabled = false
+        guard let seeThrough = device.makeDepthStencilState(descriptor: depth) else { throw Unavailable() }
+        self.solid = solid
+        self.seeThrough = seeThrough
     }
 
-    /// Builds them off the main thread.
-    @concurrent static func build() async throws -> sending BoardPipelines {
-        guard let device = MTLCreateSystemDefaultDevice() else { throw MissingShaders() }
-        return try BoardPipelines(device: device)
+    /// How `UnitVertex` lies in a `.unit` file.
+    private static var vertices: MTLVertexDescriptor {
+        let descriptor = MTLVertexDescriptor()
+        let attributes: [(format: MTLVertexFormat, offset: Int)] = [
+            (.float3, 0), (.short2Normalized, 12), (.short2Normalized, 16), (.half2, 20), (.uchar4, 24),
+            (.uchar4Normalized, 28),
+        ]
+        for (index, attribute) in attributes.enumerated() {
+            descriptor.attributes[index].format = attribute.format
+            descriptor.attributes[index].offset = attribute.offset
+            descriptor.attributes[index].bufferIndex = 0
+        }
+        descriptor.layouts[0].stride = UnitFile.vertexSize
+        return descriptor
     }
 }
 
 // MARK: - Textures
 
 private extension MTLTextureDescriptor {
+    /// Four samples a pixel that only live while a pass runs, so tile memory can do.
+    static func samples(
+        _ format: MTLPixelFormat, width: Int, height: Int, usesTileMemory: Bool
+    ) -> MTLTextureDescriptor {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: format, width: width, height: height, mipmapped: false)
+        descriptor.textureType = .type2DMultisample
+        descriptor.sampleCount = BoardPipelines.samples
+        descriptor.usage = .renderTarget
+        #if targetEnvironment(simulator)
+        descriptor.storageMode = .private
+        #else
+        descriptor.storageMode = usesTileMemory ? .memoryless : .private
+        #endif
+        return descriptor
+    }
+
     /// A texture the GPU draws into and then reads.
     static func target(
         _ format: MTLPixelFormat, width: Int, height: Int, usage: MTLTextureUsage = []
@@ -284,6 +451,34 @@ private extension MTLTextureDescriptor {
         descriptor.usage = usage.union([.renderTarget, .shaderRead])
         descriptor.storageMode = .private
         return descriptor
+    }
+}
+
+/// What the interface writes for one frame and the GPU reads.
+private final class FrameSlot {
+    let maps: MapTextures
+    private let device: any MTLDevice
+    private var instances: (any MTLBuffer)?
+
+    init?(device: any MTLDevice) {
+        guard let maps = MapTextures(device: device) else { return nil }
+        self.maps = maps
+        self.device = device
+    }
+
+    /// Copies the instances into a buffer that is big enough.
+    func buffer(for list: DrawList) -> (any MTLBuffer)? {
+        let size = max(1, list.instances.count) * MemoryLayout<UnitInstance>.stride
+        if instances.map({ $0.length < size }) ?? true {
+            instances = device.makeBuffer(length: max(size * 2, 65_536), options: .storageModeShared)
+        }
+        guard let instances else { return nil }
+        list.instances.withUnsafeBytes { bytes in
+            if let start = bytes.baseAddress {
+                instances.contents().copyMemory(from: start, byteCount: bytes.count)
+            }
+        }
+        return instances
     }
 }
 
@@ -339,6 +534,29 @@ private final class MapTextures {
     }
 }
 
+/// What the sun sees, coarse for low quality and fine for the rest.
+private final class ShadowMaps {
+    /// Bound while the shadows themselves are drawn, when none can be read yet.
+    let none: any MTLTexture
+    private let device: any MTLDevice
+    private var maps: [Int: any MTLTexture] = [:]
+
+    init?(device: any MTLDevice) {
+        guard let none = device.makeTexture(descriptor: .target(BoardPipelines.shadowFormat, width: 1, height: 1))
+        else { return nil }
+        self.none = none
+        self.device = device
+    }
+
+    func map(quality: Int) -> (any MTLTexture)? {
+        let side = quality == 0 ? 1_024 : 2_048
+        if maps[side] == nil {
+            maps[side] = device.makeTexture(descriptor: .target(BoardPipelines.shadowFormat, width: side, height: side))
+        }
+        return maps[side]
+    }
+}
+
 /// What a frame is drawn into on its way to the screen.
 private final class FrameTextures {
     let width: Int
@@ -347,6 +565,8 @@ private final class FrameTextures {
     let sceneWidth: Int
     let sceneHeight: Int
     let scene: any MTLTexture
+    let samples: any MTLTexture
+    let depth: any MTLTexture
     /// From half the screen's size down to a thirty-second.
     let bloom: [any MTLTexture]
     let upscaler: Upscaler?
@@ -354,7 +574,7 @@ private final class FrameTextures {
     /// The scene at the best size there is.
     var sharpest: any MTLTexture { upscaler?.output ?? scene }
 
-    init?(device: any MTLDevice, width: Int, height: Int, scale: Double, upscales: Bool) {
+    init?(device: any MTLDevice, width: Int, height: Int, scale: Double, upscales: Bool, usesTileMemory: Bool) {
         self.width = width
         self.height = height
         self.scale = scale
@@ -364,8 +584,15 @@ private final class FrameTextures {
             ? Upscaler(device: device, from: (sceneWidth, sceneHeight), to: (width, height)) : nil
         guard let scene = device.makeTexture(descriptor: .target(
             BoardPipelines.sceneFormat, width: sceneWidth, height: sceneHeight,
-            usage: upscaler?.inputUsage ?? [])) else { return nil }
+            usage: upscaler?.inputUsage ?? [])),
+              let samples = device.makeTexture(descriptor: .samples(
+                  BoardPipelines.sceneFormat, width: sceneWidth, height: sceneHeight, usesTileMemory: usesTileMemory)),
+              let depth = device.makeTexture(descriptor: .samples(
+                  BoardPipelines.depthFormat, width: sceneWidth, height: sceneHeight, usesTileMemory: usesTileMemory))
+        else { return nil }
         self.scene = scene
+        self.samples = samples
+        self.depth = depth
         // Sized by the screen and not by the scene, so the glow stays as wide when the
         // resolution changes.
         let bloom = (1...5).compactMap { level in
@@ -434,18 +661,49 @@ private struct FinishUniforms {
 
 /// Puts one frame's passes into a command buffer.
 private struct FrameWork {
-    let pipelines: BoardPipelines
-    let textures: FrameTextures
-    let maps: MapTextures
-    let uniforms: BoardUniforms
-    let darkness: Float
+    private let pipelines: BoardPipelines
+    private let library: UnitLibrary
+    private let textures: FrameTextures
+    private let shadow: any MTLTexture
+    private let noShadow: any MTLTexture
+    private let maps: MapTextures
+    private let list: DrawList
+    private let instances: any MTLBuffer
+    private let uniforms: BoardUniforms
+    private let darkness: Float
+    private let sparks: Int
 
-    /// The board and its glow.
+    /// Takes in the stage as it is now. Nil when memory runs out.
+    init?(
+        stage: BoardStage, resources: BoardResources, textures: FrameTextures, shadows: ShadowMaps, slot: FrameSlot,
+        quality: Int, seed: Float
+    ) {
+        guard let shadow = shadows.map(quality: quality) else { return nil }
+        let list = DrawList(
+            stage.units(), sight: stage.sight, steadySight: stage.steadySight, shadow: stage.shadow(texels: shadow.width),
+            renderHeight: Double(textures.sceneHeight)
+        ) { resources.library.assets[$0]?.shape }
+        guard let instances = slot.buffer(for: list) else { return nil }
+        slot.maps.update(from: stage.maps)
+        pipelines = resources.pipelines
+        library = resources.library
+        self.textures = textures
+        self.shadow = shadow
+        noShadow = shadows.none
+        maps = slot.maps
+        self.list = list
+        self.instances = instances
+        uniforms = stage.uniforms(
+            width: textures.sceneWidth, height: textures.sceneHeight, quality: quality, seed: seed,
+            shadowTexels: shadow.width)
+        darkness = Float(stage.darkness)
+        sparks = [400, 900, 1_400][min(max(quality, 0), 2)]
+    }
+
+    /// Everything up to the glow.
     func encodeScene(into commands: any MTLCommandBuffer) {
-        var uniforms = uniforms
-        draw(pipelines.scene, reading: [maps.cellA, maps.cellB, maps.ground], into: textures.scene, commands) {
-            $0.setFragmentBytes(&uniforms, length: MemoryLayout<BoardUniforms>.stride, index: 0)
-        }
+        encodeShadows(into: commands)
+        encodeField(into: commands)
         textures.upscaler?.encode(textures.scene, into: commands)
 
         let bloom = textures.bloom
@@ -455,6 +713,98 @@ private struct FrameWork {
         }
         for level in (1..<bloom.count).reversed() {
             draw(pipelines.up, reading: [bloom[level]], into: bloom[level - 1], adds: true, commands)
+        }
+    }
+
+    private func encodeShadows(into commands: any MTLCommandBuffer) {
+        let pass = MTLRenderPassDescriptor()
+        pass.depthAttachment.texture = shadow
+        pass.depthAttachment.loadAction = .clear
+        pass.depthAttachment.storeAction = .store
+        pass.depthAttachment.clearDepth = 1
+        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
+        encoder.label = "Shadows"
+        encoder.setDepthStencilState(pipelines.solid)
+        bindWorld(to: encoder, shadow: noShadow)
+        draw(list.wholeShadows, with: pipelines.wholeShadow, encoder)
+        draw(list.fadingShadows, with: pipelines.fadingShadow, encoder)
+        encoder.endEncoding()
+    }
+
+    private func encodeField(into commands: any MTLCommandBuffer) {
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = textures.samples
+        pass.colorAttachments[0].resolveTexture = textures.scene
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .multisampleResolve
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
+        pass.depthAttachment.texture = textures.depth
+        pass.depthAttachment.loadAction = .clear
+        pass.depthAttachment.storeAction = .dontCare
+        pass.depthAttachment.clearDepth = 1
+        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
+        encoder.label = "Field"
+        bindWorld(to: encoder, shadow: shadow)
+
+        // Near things first, then the ground they hide, then the sky.
+        encoder.setDepthStencilState(pipelines.solid)
+        encoder.setFrontFacing(.counterClockwise)
+        encoder.setCullMode(.back)
+        draw(list.whole, with: pipelines.whole, encoder, showsSurface: true)
+        draw(list.fading, with: pipelines.fading, encoder, showsSurface: true)
+        encoder.setCullMode(.none)
+        encoder.setRenderPipelineState(pipelines.ground)
+        bind(library.ground, to: encoder, at: 4)
+        bind(library.mud, to: encoder, at: 7)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+        encoder.setDepthStencilState(pipelines.seeThrough)
+        encoder.setRenderPipelineState(pipelines.sky)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+
+        // Light on top of it all. Spectres are as deep as the stone they stand in.
+        encoder.setDepthBias(-1, slopeScale: -1, clamp: 0)
+        draw(list.spectres, with: BoardPipelines.Pair(fighter: pipelines.spectre, prop: pipelines.spectre), encoder)
+        encoder.setDepthBias(0, slopeScale: 0, clamp: 0)
+        encoder.setRenderPipelineState(pipelines.spark)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: sparks)
+        encoder.endEncoding()
+    }
+
+    /// The uniforms and maps that every shader of the field reads.
+    private func bindWorld(to encoder: any MTLRenderCommandEncoder, shadow: any MTLTexture) {
+        var uniforms = uniforms
+        let size = MemoryLayout<BoardUniforms>.stride
+        encoder.setVertexBytes(&uniforms, length: size, index: 1)
+        encoder.setFragmentBytes(&uniforms, length: size, index: 1)
+        for (index, texture) in [maps.cellA, maps.cellB, maps.ground, shadow].enumerated() {
+            encoder.setVertexTexture(texture, index: index)
+            encoder.setFragmentTexture(texture, index: index)
+        }
+        encoder.setVertexTexture(library.sky, index: 10)
+        encoder.setFragmentTexture(library.sky, index: 10)
+    }
+
+    private func bind(_ surface: Surface, to encoder: any MTLRenderCommandEncoder, at index: Int) {
+        encoder.setFragmentTexture(surface.color, index: index)
+        encoder.setFragmentTexture(surface.normal, index: index + 1)
+        encoder.setFragmentTexture(surface.orm, index: index + 2)
+    }
+
+    private func draw(
+        _ batches: [DrawList.Batch], with pair: BoardPipelines.Pair, _ encoder: any MTLRenderCommandEncoder,
+        showsSurface: Bool = false
+    ) {
+        for batch in batches {
+            guard let asset = library.assets[batch.model] else { continue }
+            let level = asset.shape.levels[batch.level]
+            encoder.setRenderPipelineState(pair.pipeline(for: batch.model))
+            encoder.setVertexBuffer(asset.vertices, offset: 0, index: 0)
+            encoder.setVertexBuffer(instances, offset: batch.first * MemoryLayout<UnitInstance>.stride, index: 2)
+            if let skin = asset.skin { encoder.setVertexTexture(skin, index: 4) }
+            if showsSurface { bind(asset.surface, to: encoder, at: 4) }
+            encoder.drawIndexedPrimitives(
+                type: .triangle, indexCount: level.count, indexType: asset.indexType, indexBuffer: asset.indices,
+                indexBufferOffset: level.first * asset.indexSize, instanceCount: batch.count)
         }
     }
 
@@ -477,8 +827,7 @@ private struct FrameWork {
 
     private func draw(
         _ pipeline: any MTLRenderPipelineState, reading images: [any MTLTexture], into target: any MTLTexture,
-        adds: Bool = false, _ commands: any MTLCommandBuffer,
-        prepare: (any MTLRenderCommandEncoder) -> Void = { _ in }
+        adds: Bool = false, _ commands: any MTLCommandBuffer
     ) {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
@@ -487,7 +836,6 @@ private struct FrameWork {
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
         encoder.setRenderPipelineState(pipeline)
         for (index, image) in images.enumerated() { encoder.setFragmentTexture(image, index: index) }
-        prepare(encoder)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         encoder.endEncoding()
     }

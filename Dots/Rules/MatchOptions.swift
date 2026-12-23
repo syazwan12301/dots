@@ -22,6 +22,14 @@ nonisolated struct MatchOptions: Equatable, Sendable {
 }
 
 nonisolated extension MatchOptions {
+    /// How the computer plays. A Keeper favors its own skill.
+    var style: ComputerPlayer.Style {
+        guard let trial else { return .balanced }
+        var style = trial.style
+        style.favorite = trial.skill
+        return style
+    }
+
     /// A match against the Trial's Keeper.
     init(trial: Trial, skills: [Skill]) {
         self.init(

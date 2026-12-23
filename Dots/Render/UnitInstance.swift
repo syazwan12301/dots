@@ -1,0 +1,263 @@
+import Foundation
+
+/// Everything that stands on the field and has a model.
+nonisolated enum UnitModel: Hashable, Sendable {
+    // The Vigil
+    case shieldbearer, halberdier, veteran
+    // The Brood
+    case ravener, brute, maw
+    /// Models of which there can be several, counted from 0.
+    case wall(Int)
+    case prop(Int)
+
+    static let vigil: [UnitModel] = [.shieldbearer, .halberdier, .veteran]
+    static let brood: [UnitModel] = [.ravener, .brute, .maw]
+    static let fighters = vigil + brood
+
+    static func fighters(of player: Player) -> [UnitModel] { player == .black ? vigil : brood }
+
+    /// Fighters have bones and clips. Walls and props stand still.
+    var isFighter: Bool {
+        switch self {
+        case .wall, .prop: false
+        default: true
+        }
+    }
+
+    /// The name of its files, or nil for those that are numbered.
+    var fileName: String? {
+        switch self {
+        case .shieldbearer: "shieldbearer"
+        case .halberdier: "halberdier"
+        case .veteran: "veteran"
+        case .ravener: "ravener"
+        case .brute: "brute"
+        case .maw: "maw"
+        case .wall, .prop: nil
+        }
+    }
+}
+
+/// What the shader needs to draw one fighter, wall or prop. The same memory layout as
+/// `UnitInstance` in Shaders.metal. docs/DESIGN.md says what each number means.
+nonisolated struct UnitInstance: Equatable, Sendable {
+    /// x, height above the ground, z, and the turn in radians.
+    var place = SIMD4<Float>.zero
+    /// Frame now, frame it blends from, weight of the frame now, and scale.
+    var pose = SIMD4<Float>(0, 0, 1, 1)
+    /// Turned to stone, spectre, bounty, and presence.
+    var state = SIMD4<Float>(0, 0, 0, 1)
+    /// Force, seed, flash, and part of a ring.
+    var look = SIMD4<Float>.zero
+}
+
+nonisolated struct PlacedUnit: Equatable, Sendable {
+    let model: UnitModel
+    var instance: UnitInstance
+}
+
+// MARK: - Clips
+
+/// Where one animation lies in a model's skin texture.
+nonisolated struct UnitClip: Equatable, Sendable {
+    enum Name: String, CaseIterable, Sendable {
+        case idle, arrive, brace, strike, cheer
+
+        /// Loops repeat their first frame at the end, so they join without a jump.
+        var loops: Bool { self == .idle || self == .cheer }
+    }
+
+    var first: Int
+    var count: Int
+    var fps: Double
+
+    /// Seconds from the first frame to the last.
+    var length: Double { Double(max(0, count - 1)) / fps }
+
+    /// The row to show some time after the start. Never past the last one.
+    func row(at time: Double, loops: Bool) -> Double {
+        guard length > 0 else { return Double(first) }
+        let time = loops ? time - (time / length).rounded(.down) * length : min(max(time, 0), length)
+        return Double(first) + min(time * fps, Double(count - 1))
+    }
+}
+
+/// The clips of one model.
+nonisolated struct UnitClips: Equatable, Sendable {
+    private var clips: [UnitClip.Name: UnitClip]
+
+    init(_ clips: [UnitClip.Name: UnitClip]) { self.clips = clips }
+
+    /// Used until the model's own are known.
+    static let standard = UnitClips([
+        .idle: UnitClip(first: 0, count: 106, fps: 30), .arrive: UnitClip(first: 106, count: 22, fps: 30),
+        .brace: UnitClip(first: 128, count: 13, fps: 30), .strike: UnitClip(first: 141, count: 19, fps: 30),
+        .cheer: UnitClip(first: 160, count: 61, fps: 30),
+    ])
+
+    /// A model without a clip holds the start of its idle.
+    subscript(name: UnitClip.Name) -> UnitClip {
+        clips[name] ?? UnitClip(first: clips[.idle]?.first ?? 0, count: 1, fps: 30)
+    }
+}
+
+/// What the loaded models offer.
+nonisolated struct UnitCatalog: Equatable, Sendable {
+    var clips: [UnitModel: UnitClips] = [:]
+    /// How many models of walls and props there are.
+    var walls = 0
+    var props = 0
+}
+
+/// Which clip a fighter plays, and how it passes from one to the next.
+nonisolated struct Motion: Equatable, Sendable {
+    private struct Cue: Equatable, Sendable {
+        let name: UnitClip.Name
+        let start: Double
+        let blend: Double
+    }
+
+    private var cue: Cue
+    private var queue: [Cue] = []
+    private var fromRow = 0.0
+    /// When it turned to stone.
+    private var frozenAt: Double?
+    /// Part of a ring: it braces when it has nothing else to do.
+    private(set) var isLinked = false
+    private let seed: Double
+
+    init(seed: Double) {
+        self.seed = seed
+        cue = Cue(name: .idle, start: 0, blend: 0)
+    }
+
+    var clip: UnitClip.Name { cue.name }
+    var isFrozen: Bool { frozenAt != nil }
+
+    private var rest: UnitClip.Name { isLinked ? .brace : .idle }
+
+    /// Starts a clip at a time to come, blending from whatever shows by then.
+    mutating func play(_ name: UnitClip.Name, at start: Double, blend: Double = 0.2) {
+        queue.removeAll { $0.start >= start }
+        queue.append(Cue(name: name, start: start, blend: blend))
+    }
+
+    mutating func setLinked(_ isLinked: Bool, at time: Double) {
+        guard isLinked != self.isLinked else { return }
+        self.isLinked = isLinked
+        // Arriving and striking lead to the right pose by themselves.
+        if queue.isEmpty, cue.name == .idle || cue.name == .brace { play(rest, at: time, blend: 0.3) }
+    }
+
+    mutating func freeze(at time: Double) {
+        if frozenAt == nil { frozenAt = time }
+    }
+
+    mutating func thaw(at time: Double, clips: UnitClips) {
+        guard let frozenAt else { return }
+        fromRow = row(at: min(frozenAt, time), clips: clips, isStill: false)
+        self.frozenAt = nil
+        queue = []
+        cue = Cue(name: rest, start: time, blend: 0.5)
+    }
+
+    mutating func rest(at time: Double) { play(rest, at: time, blend: 0.3) }
+
+    func isMoving(at time: Double) -> Bool {
+        if let frozenAt, time >= frozenAt { return false }
+        return !queue.isEmpty || cue.name == .arrive || cue.name == .strike || time < cue.start + cue.blend
+    }
+
+    /// Goes back to resting, without a movement.
+    mutating func settle() {
+        queue = []
+        cue = Cue(name: rest, start: -10, blend: 0)
+    }
+
+    mutating func update(at time: Double, clips: UnitClips) {
+        let time = min(time, frozenAt ?? time)
+        while true {
+            if let next = queue.first, next.start <= time {
+                queue.removeFirst()
+                change(to: next, clips: clips)
+            } else if cue.name == .arrive || cue.name == .strike {
+                // Pass over to resting just before the end.
+                let end = cue.start + max(0, clips[cue.name].length - 0.12)
+                guard time >= end else { return }
+                change(to: Cue(name: rest, start: end, blend: 0.25), clips: clips)
+            } else {
+                return
+            }
+        }
+    }
+
+    private mutating func change(to next: Cue, clips: UnitClips) {
+        fromRow = row(at: next.start, clips: clips, isStill: false)
+        cue = next
+    }
+
+    /// The row of the clip itself. Everyone breathes at a pace and phase of their own.
+    private func row(at time: Double, clips: UnitClips, isStill: Bool) -> Double {
+        let clip = clips[cue.name]
+        switch cue.name {
+        case .idle, .cheer:
+            let time = isStill ? 0 : time * (0.92 + 0.16 * seed)
+            return clip.row(at: time + seed * clip.length, loops: true)
+        case .arrive, .brace, .strike:
+            return clip.row(at: isStill ? clip.length : time - cue.start, loops: false)
+        }
+    }
+
+    /// Row now, row it blends from, and the weight of the first. `isStill` holds the
+    /// loops, for Reduce Motion.
+    func pose(at time: Double, clips: UnitClips, isStill: Bool) -> SIMD3<Float> {
+        let time = min(time, frozenAt ?? time)
+        let now = row(at: time, clips: clips, isStill: isStill)
+        let weight = cue.blend > 0 && !isStill ? Easing.smooth((time - cue.start) / cue.blend) : 1
+        return SIMD3(Float(now), Float(weight < 1 ? fromRow : now), Float(weight))
+    }
+}
+
+// MARK: - Variety
+
+nonisolated extension Point {
+    /// A number from 0 up to 1 that is always the same for this crossing.
+    func chance(_ salt: UInt64) -> Double {
+        var x = UInt64(bitPattern: Int64(column)) &* 0x9E37_79B9_7F4A_7C15
+        x ^= UInt64(bitPattern: Int64(row)) &* 0xC2B2_AE3D_27D4_EB4F
+        x = x &+ salt &* 0x1656_67B1_9E37_79F9
+        x = (x ^ (x >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        x = (x ^ (x >> 27)) &* 0x94D0_49BB_1331_11EB
+        return Double((x ^ (x >> 31)) >> 11) / Double(1 << 53)
+    }
+
+    /// Which look a fighter sent here gets.
+    func look(for player: Player) -> UnitModel {
+        let looks = UnitModel.fighters(of: player)
+        return looks[min(Int(chance(1) * Double(looks.count)), looks.count - 1)]
+    }
+}
+
+/// Broken blades, bones and rubble between the crossings. Always the same in one place.
+nonisolated enum Dressing {
+    /// Props in the squares around a point. `kinds` is how many models there are.
+    static func props(around center: Point, reach: Int, kinds: Int) -> [PlacedUnit] {
+        guard kinds > 0 else { return [] }
+        var props: [PlacedUnit] = []
+        for row in center.row - reach..<center.row + reach {
+            for column in center.column - reach..<center.column + reach {
+                let square = Point(column: column, row: row)
+                guard square.chance(10) < 0.12 else { continue }
+                // Near the middle of the square, clear of the four crossings.
+                let x = Double(column) + 0.5 + (square.chance(11) - 0.5) * 0.24
+                let z = Double(row) + 0.5 + (square.chance(12) - 0.5) * 0.24
+                var instance = UnitInstance()
+                instance.place = SIMD4(Float(x), 0, Float(z), Float(square.chance(13) * 2 * .pi))
+                instance.pose.w = Float(0.8 + 0.35 * square.chance(14))
+                instance.look.y = Float(square.chance(15))
+                props.append(PlacedUnit(model: .prop(min(Int(square.chance(16) * Double(kinds)), kinds - 1)), instance: instance))
+            }
+        }
+        return props
+    }
+}

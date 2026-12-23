@@ -1,0 +1,64 @@
+{
+ "hero": [
+  1,
+  1,
+  0,
+  0
+ ],
+ "camera": {
+  "center": [
+   0,
+   0.2
+  ],
+  "height": 0.62,
+  "distance": 4.6,
+  "tilt": 82,
+  "tangent": 0.42
+ },
+ "giants": [
+  {
+   "name": "veteran",
+   "at": [
+    0,
+    0
+   ],
+   "turn": 180,
+   "scale": 1.0,
+   "force": 1,
+   "clip": "idle",
+   "time": 1
+  },
+  {
+   "name": "brute",
+   "at": [
+    0.3,
+    -26
+   ],
+   "turn": 0,
+   "scale": 6.2,
+   "force": 2,
+   "clip": "idle",
+   "time": 1,
+   "linked": 1
+  }
+ ],
+ "time": 9,
+ "mood": [
+  1.0,
+  0.62,
+  0.36,
+  1
+ ],
+ "sun": [
+  -0.45,
+  0.3,
+  -0.84,
+  0.5
+ ],
+ "mood2": [
+  0.3,
+  0.4,
+  0.56,
+  0.35
+ ]
+}

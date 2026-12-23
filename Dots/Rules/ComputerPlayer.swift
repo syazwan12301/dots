@@ -19,10 +19,17 @@ nonisolated enum ComputerPlayer {
         var territory = 1.0
         /// How sure it must be before it spends a skill.
         var patience = 1.0
+        /// A skill it understands at any level, and reaches for sooner than the others.
+        var favorite: Skill?
+
+        /// How much better a skill must make things, given the usual demand.
+        fileprivate func bar(for skill: Skill, usual: Double) -> Int {
+            Int(usual * (skill == favorite ? 0.5 : patience))
+        }
 
         static let balanced = Style()
         static let aggressive = Style(attack: 1.35, defense: 0.85, territory: 0.8, patience: 0.75)
-        static let territorial = Style(attack: 1.05, defense: 1, territory: 1.8, patience: 1)
+        static let territorial = Style(attack: 1.05, defense: 1, territory: 1.35, patience: 1)
         static let patient = Style(attack: 0.85, defense: 1.3, territory: 1.1, patience: 1.3)
     }
 
@@ -37,14 +44,19 @@ nonisolated enum ComputerPlayer {
         choose(on: board, level: level, seed: seed)?.point
     }
 
+    /// The longest the strongest level may think about one decision. Most take far less.
+    static let patience = Duration.milliseconds(350)
+
     static func choose(
-        on board: Board, level: Level, style: Style = .balanced, seed: UInt64? = nil
+        on board: Board, level: Level, style: Style = .balanced, seed: UInt64? = nil,
+        patience: Duration = Self.patience
     ) -> Choice? {
         guard !board.isFinished else { return nil }
         guard !board.dots.isEmpty else { return Choice(point: Point(column: 0, row: 0), doubt: 0) }
         var chance = SeededRandom(seed: seed ?? .random(in: 0 ... .max))
 
-        if level == .master, let choice = masterChoice(on: board, style: style, chance: &chance) {
+        if level == .master, let choice = masterChoice(
+            on: board, style: style, deadline: .now + patience, chance: &chance) {
             return choice
         }
 
@@ -75,14 +87,11 @@ nonisolated enum ComputerPlayer {
         }
     }
 
-    /// How long the strongest level may think about one decision on a slow phone.
-    private static let patience = Duration.milliseconds(380)
-
     private static func masterChoice(
-        on board: Board, style: Style, chance: inout SeededRandom
+        on board: Board, style: Style, deadline: ContinuousClock.Instant, chance: inout SeededRandom
     ) -> Choice? {
-        guard let compact = SearchBoard(board) ?? SearchBoard(board, focus: hotspot(on: board)) else { return nil }
-        var search = MasterSearch(for: compact, style: style, deadline: .now + patience)
+        guard let compact = compact(board) else { return nil }
+        var search = MasterSearch(for: compact, style: style, deadline: deadline)
         let moves = search.search(compact)
         guard let best = moves.first else { return nil }
         let equals = moves.filter { $0.value >= best.value - 3 }
@@ -90,6 +99,102 @@ nonisolated enum ComputerPlayer {
         return equals.randomElement(using: &chance).map {
             Choice(point: compact.point($0.cell), doubt: min(1, Double(rivals - 1) / 6))
         }
+    }
+
+    /// Tries each skill, then compares what the match looks like a few moves later with
+    /// and without it.
+    private static func masterSkill(
+        on board: Board, _ compact: SearchBoard, style: Style, deadline: ContinuousClock.Instant
+    ) -> (skill: Skill, target: Point?)? {
+        let uses = uses(on: board, compact, style: style, deadline: deadline)
+        if let winner = uses.first(where: \.wins) { return (winner.skill, winner.target) }
+
+        /// Every option is read to the same depth, so that they compare fairly. Falls back
+        /// on the first impression once time is up.
+        func value(_ board: SearchBoard) -> Int {
+            var search = MasterSearch(for: board, style: style, budget: 900, deadline: deadline)
+            let best = search.search(board, maxDepth: 2).first
+            return best.flatMap { search.depth > 0 ? $0.value : nil } ?? search.estimate(board)
+        }
+        guard !uses.isEmpty else { return nil }
+        let idle = value(compact)
+        guard idle < MasterSearch.win / 2 else { return nil }
+
+        var best: (skill: Skill, target: Point?, gain: Int)?
+        for use in uses {
+            guard let next = use.board else { continue }
+            let value = value(next)
+            // A skill saved now can be worth more later.
+            let gain = value - idle - style.bar(for: use.skill, usual: 40)
+            if gain >= max(0, best?.gain ?? 0) { best = (use.skill, use.target, gain) }
+        }
+        return best.map { ($0.skill, $0.target) }
+    }
+
+    /// One way to use a skill, and the board after it.
+    private struct Use {
+        let skill: Skill
+        let target: Point?
+        /// Nil if it wins outright.
+        let board: SearchBoard?
+        let estimate: Int
+        var wins: Bool { board == nil }
+    }
+
+    /// The best few uses of each skill the player to move has ready, by first impression.
+    /// Has fewer of them if time runs out.
+    private static func uses(
+        on board: Board, _ compact: SearchBoard, style: Style, deadline: ContinuousClock.Instant
+    ) -> [Use] {
+        var uses: [Use] = []
+        for skill in board.skills(of: board.current) where board.status(of: skill) == .ready {
+            var tried: [Use] = []
+            let targets = worthwhileTargets(for: skill, on: board, compact)
+            for target in skill.needsTarget ? targets.map(Optional.some) : [nil] {
+                if ContinuousClock.now >= deadline || Task.isCancelled { break }
+                var after = board
+                guard after.use(skill, at: target) else { continue }
+                if after.winner == board.current {
+                    return [Use(skill: skill, target: target, board: nil, estimate: MasterSearch.win)]
+                }
+                guard after.winner == nil, let next = self.compact(after) else { continue }
+                let search = MasterSearch(for: next, style: style, budget: 0, deadline: deadline)
+                tried.append(Use(skill: skill, target: target, board: next, estimate: search.estimate(next)))
+            }
+            uses += tried.sorted { $0.estimate > $1.estimate }.prefix(3)
+        }
+        return uses
+    }
+
+    /// Leaves out targets that can't matter soon, because each one takes time to try.
+    private static func worthwhileTargets(for skill: Skill, on board: Board, _ compact: SearchBoard) -> [Point] {
+        let targets = board.targets(for: skill)
+        switch skill {
+        case .clone, .double, .ghost, .suicide: return targets.sorted()
+        case .bounty:
+            let hunted = compact.prey.filter { $0.distance <= 2 }.map { compact.point($0.cell) }
+            return targets.intersection(hunted).sorted()
+        case .wall:
+            // Only where it would stop a loop round the computer's own dots.
+            var gaps: Set<Point> = []
+            for prey in compact.prey where prey.owner == compact.current && prey.distance <= 2 {
+                prey.forEachMissing { gaps.insert(compact.point($0)) }
+            }
+            return targets.intersection(gaps).sorted()
+        case .devour, .bomb, .twist:
+            // Near the last move, or a loop close to done. Devour takes one dot away and adds
+            // one, so it can finish a loop that is further off.
+            let distance = skill == .devour ? 3 : 2
+            var centers = compact.prey.filter { $0.distance <= distance }.map { compact.point($0.cell) }
+            if let last = board.lastMove { centers.append(last) }
+            return targets.sorted().filter { target in
+                centers.contains { abs($0.column - target.column) <= 2 && abs($0.row - target.row) <= 2 }
+            }
+        }
+    }
+
+    private static func compact(_ board: Board) -> SearchBoard? {
+        SearchBoard(board) ?? SearchBoard(board, focus: hotspot(on: board))
     }
 
     /// Where a board too wide to read at once needs attention first: the dot closest to
@@ -106,16 +211,21 @@ nonisolated enum ComputerPlayer {
 
     /// A skill worth using before the next move, if any.
     static func bestSkill(
-        on board: Board, level: Level = .hard, style: Style = .balanced
+        on board: Board, level: Level = .hard, style: Style = .balanced,
+        patience: Duration = Self.patience
     ) -> (skill: Skill, target: Point?)? {
+        if level == .master, let compact = compact(board) {
+            return masterSkill(on: board, compact, style: style, deadline: .now + patience)
+        }
         let me = board.current
-        let bar = Int(50 * style.patience)
         let lead = lead(on: board, for: me)
-        let threat = level != .easy ? bestReply(on: board, for: me.opponent).gain : 0
+        let threat = level != .easy || style.favorite == .wall ? bestReply(on: board, for: me.opponent).gain : 0
         let chance = bestReply(on: board, for: me).gain
         var best: (skill: Skill, target: Point?, value: Int)?
 
         for skill in board.skills(of: me) where board.status(of: skill) == .ready {
+            let bar = style.bar(for: skill, usual: 50)
+            let isUnderstood = level != .easy || skill == style.favorite
             if skill == .double {
                 guard let pair = bestPair(on: board) else { continue }
                 if pair.wins { return (skill, nil) }
@@ -141,7 +251,7 @@ nonisolated enum ComputerPlayer {
                 if after.winner != nil { continue }
 
                 var value = (self.lead(on: after, for: me) - lead) * 100
-                if level != .easy {
+                if isUnderstood {
                     if threat > 0 {
                         value += (threat - bestReply(on: after, for: me.opponent).gain) * 60
                     }
@@ -150,7 +260,7 @@ nonisolated enum ComputerPlayer {
                 if skill == .bounty, let target {
                     // Best right before a capture, or when one is close.
                     value += (bestReply(on: after, for: me).gain - chance) * 80
-                    if level != .easy,
+                    if isUnderstood,
                        LoopFinder.missingPoints(around: target, by: me, on: board)?.count == 2 {
                         value += 55
                     }

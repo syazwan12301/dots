@@ -1,29 +1,17 @@
 """The nine skill sigils and the wordmark, as numbers.
 
-A sigil is always one stone, or several, divided by cuts of the same width, in a box
-100 units wide. Nothing is outlined, so all nine keep one weight."""
+A sigil is one solid mass, or several, divided by cuts of the same width, in a box 100
+units wide. A shield stands for one fighter of either side. Nothing is outlined, so all nine keep one weight."""
 from functools import reduce
-from math import acos, asin, cos, degrees, pi, radians, sin
+from math import cos, hypot, pi, radians, sin
 
-from geometry import Outline, blade, disc, hole, lune, polygon, ring, segment, sweep
+from geometry import (
+    Outline, behind, beyond, blade, disc, inside, lune, noise, polygon, ring, sweep,
+    thinned)
 
 
 def joined(outlines):
     return reduce(lambda a, b: a + b, outlines)
-
-
-def lens(cx, cy, half, above, below):
-    """A thin stone seen from the side: two shallow arcs meeting in points."""
-    def arc(height):
-        r = (half * half + height * height) / (2 * height)
-        return r, degrees(asin(half / r))
-
-    top, a = arc(above)
-    bottom, b = arc(below)
-    outline = Outline().move(cx - half, cy)
-    outline.arc(cx, cy - above + top, top, -90 - a, -90 + a)
-    outline.arc(cx, cy + below - bottom, bottom, 90 - b, 90 + b)
-    return outline.close()
 
 
 def polar(r, angle):
@@ -37,29 +25,43 @@ def nail(cx, top, bottom, wide, narrow):
         (cx + wide / 2, top))
 
 
+def shield(cx, cy, height, width=None):
+    """One fighter of either side."""
+    w, h = (width or height * 0.8) / 2, height / 2
+    outline = Outline().move(cx, cy - h).line(cx + w, cy - h * 0.72)
+    outline.curve(cx + w * 1.04, cy + h * 0.10, cx + w * 0.72, cy + h * 0.62, cx, cy + h)
+    return outline.curve(
+        cx - w * 0.72, cy + h * 0.62, cx - w * 1.04, cy + h * 0.10, cx - w, cy - h * 0.72).close()
+
+
 def clone():
-    """Four stones coming out from behind one."""
-    corners = [(x, y) for x in (22, 78) for y in (22, 78)]
-    return disc(50, 50, 20.5) + joined(lune(x, y, 18, 50, 50, 26.5) for x, y in corners)
+    """Four fighters raised from behind one."""
+    cover = shield(50, 50.5, 69, 57)
+    corners = [(x, y) for x in (22, 78) for y in (23.5, 77)]
+    return shield(50, 50, 54) + joined(behind(shield(x, y, 44, 38), cover) for x, y in corners)
 
 
 def devour():
-    """A stone closing round a smaller one."""
+    """Something large closing round something small."""
     return lune(49, 51.5, 45, 65, 35.5, 24) + disc(67, 33.5, 15.5)
 
 
 def ghost():
-    """A hollow stone risen off the floor, over its own fading shadow."""
-    return ring(50, 34, 30, 16.5, 0, -1.5) + lens(50, 71, 44, 1, 12) + lens(50, 88.5, 25, 1, 8.5)
+    """A fighter only half there: solid at the head, gone at the feet."""
+    whole = shield(50, 50, 94, 80)
+    head = beyond(whole, -90, -1)
+    slices = [(7, 17), (24, 31), (38.5, 43)]
+    return head + joined(beyond(beyond(whole, 90, top), -90, -bottom) for top, bottom in slices)
 
 
 def double():
-    """A second stone right behind the first."""
-    return disc(38, 60, 32) + lune(60, 38, 34, 38, 60, 38)
+    """A second fighter right behind the first."""
+    front = shield(35, 56, 80)
+    return front + behind(shield(66, 44, 80), shield(35, 55.5, 94))
 
 
 def bomb():
-    """A stone blown apart from its middle."""
+    """Ground blown apart from its middle."""
     shards = [
         # angle, start, end, outer radii at the start, middle and end, tip
         (0, -21, 22, 46, 49, 44, 15), (52, -21, 21, 44, 47, 48, 17),
@@ -81,19 +83,20 @@ def wall():
 
 
 def twist():
-    """Two blades sweeping clockwise round a stone."""
+    """Two blades sweeping clockwise round a point."""
     return disc(50, 50, 14) + joined(
         blade(sweep(50, 50, 35.5, a, a + 156), lambda t: 23 * t) for a in (-108, 72))
 
 
 def bounty():
-    """A stone cut with a tally of three."""
+    """A coin cut with a tally of three."""
     return disc(50, 50, 45) + joined(nail(x, 28, 72, 10, 4) for x in (31, 50, 69))
 
 
 def suicide():
-    """A stone letting go of a part of itself."""
-    return segment(45, 43, 40, 217, -13) + segment(55, 57, 40, 37, 20)
+    """A fighter letting go of a part of itself."""
+    whole = shield(50, 50, 92)
+    return beyond(whole, 217, -12).moved(-3, -3) + beyond(whole, 37, 12.5).moved(5, 5)
 
 
 SIGILS = {
@@ -101,7 +104,30 @@ SIGILS = {
     "wall": wall(), "twist": twist(), "bounty": bounty(), "suicide": suicide()}
 
 
-# The wordmark. Baseline 200, x-height 100, ascender 30.
+# The two crests, in the same box.
+
+def vigil():
+    """A spear point standing in a ring it has broken open."""
+    start, end, r, inner = -64, 244, 45, 35.5
+    circle = Outline().move(50 + r * cos(radians(start)), 52 + r * sin(radians(start)))
+    circle.arc(50, 52, r, start, end)
+    circle.line(50 + inner * cos(radians(end)), 52 + inner * sin(radians(end)))
+    circle.arc(50, 52, inner, end, start).close()
+    return circle + polygon((50, 1), (66, 40), (50, 80), (34, 40))
+
+
+def brood():
+    """Horns and a jaw, closed round a throat of fire."""
+    outline = Outline().move(50, 63).curve(63, 63, 72, 53, 72, 41).curve(82, 36, 86.5, 21, 83, 2)
+    outline.curve(103, 18, 104, 48, 87, 63).curve(85, 77, 79, 89, 70, 98).line(65, 78).line(50, 83)
+    outline.line(35, 78).line(30, 98).curve(21, 89, 15, 77, 13, 63).curve(-4, 48, -3, 18, 17, 2)
+    return outline.curve(13.5, 21, 18, 36, 28, 41).curve(28, 53, 37, 63, 50, 63).close()
+
+
+CRESTS = {"vigil": vigil(), "brood": brood(), "core": disc(50, 38, 14.5)}
+
+
+# The wordmark. Baseline 200, x-height 100 units, ascender at 27, capital at 40.
 
 def spline(*pieces):
     """Cubic pieces end to end, as one spine for `blade`."""
@@ -114,56 +140,112 @@ def spline(*pieces):
     return at
 
 
-def flared(top, bottom, middle, slack=0.0):
-    """A stem that narrows a little at its waist, as cut letters do."""
+def stem(x, top, bottom=201, head=21, foot=22, waist=16, cut=-5):
+    """An upright that narrows at its waist, its head cut on a slant, as in stone."""
     def width(t):
-        waist = 4 * (t - 0.5) ** 2
-        end = top if t < 0.5 else bottom
-        return middle + (end - middle) * waist ** 1.6
-    return width
+        return waist + ((head if t < 0.5 else foot) - waist) * (4 * (t - 0.5) ** 2) ** 1.6
+    return blade(lambda t: (x, top + (bottom - top) * t), width, 8, start_cut=cut)
 
 
-def letter_d():
-    bowl = ring(52, 150, 53, 42.5, 4.5, 0)
-    stem = blade(lambda t: (103, 27 + 174 * t), flared(20, 19, 14), 8, start_cut=-5)
-    return bowl, stem
+def bowl():
+    return ring(52, 150, 53.5, 41, 4.5, 0)
 
 
-def letter_o():
-    return ring(52, 150, 53, 43.5, 2.5, 3)
-
-
-def letter_t():
+def letter_R():
     spine = spline(
-        ((40, 64), (40, 90), (40, 120), (40, 150)), ((40, 150), (40, 184), (50, 201), (80, 191)))
-    stem = blade(spine, lambda t: 15 + 3 * (1 - t) ** 6 - 9 * max(0, (t - 0.55) / 0.45) ** 1.5, 12, start_cut=-4.5)
-    bar = polygon((8, 112), (22, 101.5), (78, 101.5), (75, 112))
-    return stem, bar
+        ((12, 46), (30, 45), (46, 44), (60, 44)), ((60, 44), (84, 44), (97, 60), (97, 81)),
+        ((97, 81), (97, 104), (82, 121), (57, 122)), ((57, 122), (43, 122), (30, 121), (16, 120)))
+    top = blade(spine, lambda t: 10 + 10 * sin(pi * t) ** 2.2, 20)
+    leg = blade(
+        spline(((52, 118), (70, 140), (90, 172), (117, 200))), lambda t: 15 + 7 * t ** 2, 8,
+        end_cut=-11)
+    return [stem(18, 40.6, head=23, foot=24, waist=18, cut=0), top, leg], 134
 
 
-def letter_s():
-    upper = (
-        ((71, 112), (63, 104.5), (54, 101.5), (45, 101.5)),
-        ((45, 101.5), (28, 101.5), (18, 111), (18, 125)),
-        ((18, 125), (18, 140), (31, 145), (45, 150)))
-    lower = (
-        ((45, 150), (60, 155.5), (74, 161), (74, 175.5)),
-        ((74, 175.5), (74, 190), (62, 198.5), (45, 198.5)),
-        ((45, 198.5), (33, 198.5), (22, 194), (13, 185)))
+def letter_i():
+    return [stem(10, 99, head=21, foot=21)], 20
 
-    def width(t):
-        spine = max(0, cos((t - 0.5) * pi * 2)) ** 1.4
-        return 9.5 + 7.5 * spine + 1.6 * sin(pi * min(1, abs(2 * t - 1) * 1.5)) ** 2 + 5 * abs(2 * t - 1) ** 7
-    return blade(spline(*upper, *lower), width, 24)
+
+def letter_n():
+    spine = spline(
+        ((12, 146), (14, 120), (30, 103), (51, 103)), ((51, 103), (72, 103), (83, 118), (83, 142)),
+        ((83, 142), (83, 160), (83, 180), (83, 201)))
+    arch = blade(spine, lambda t: 8 + 9 * min(1, t / 0.55) ** 1.5 + 5 * max(0, (t - 0.6) / 0.4) ** 2.6, 16)
+    return [stem(12, 98, head=21, foot=21), arch], 95
+
+
+def letter_g():
+    spine = spline(
+        ((103, 99), (103, 130), (103, 165), (103, 195)), ((103, 195), (103, 228), (88, 250), (54, 250)),
+        ((54, 250), (38, 250), (23, 245), (11, 234)))
+    tail = blade(
+        spine, lambda t: 21 - 5 * min(1, t / 0.2) - 4 * sin(pi * max(0, t - 0.3) / 0.7) ** 2 + 4 * t ** 6,
+        18, start_cut=-5)
+    return [tail], 113
+
+
+def letter_f():
+    spine = spline(
+        ((84, 41), (76, 34), (69, 31.5), (62, 31.5)), ((62, 31.5), (42, 31.5), (34, 48), (34, 74)),
+        ((34, 74), (34, 116), (34, 158), (34, 201)))
+    hook = blade(spine, lambda t: 10 + 7 * min(1, t / 0.5) ** 1.5 + 7 * (1 - t) ** 9 + 5 * max(0, (t - 0.6) / 0.4) ** 2.6, 18)
+    return [hook, polygon((1, 113), (15, 101.5), (70, 101.5), (67, 113))], 74
+
+
+def letter_a():
+    return [bowl(), stem(103, 98, head=21, foot=21)], 113
+
+
+def letter_l():
+    return [stem(10, 25)], 20
+
+
+def worn(parts, extra=(), chips=()):
+    """Edges rubbed soft by age, and chips as (x, y, reach, depth). Only ever takes away."""
+    result = []
+    for part in parts:
+        others = [other.points() for other in (*parts, *extra) if other is not part]
+        outline = Outline()
+        for loop in part.loops():
+            total, kept = 0.0, []
+            for (x, y), (nx, ny) in loop:
+                buried = any(inside((x + nx * 3, y + ny * 3), other) for other in others)
+                rub = 0 if buried else 0.5 * noise(x * 0.05, y * 0.05)
+                chip = 0 if buried else max(
+                    (depth * max(0, 1 - hypot(x - cx, (y - cy) * 0.8) / reach) for cx, cy, reach, depth in chips),
+                    default=0)
+                depth = rub + chip
+                kept.append((x - nx * depth, y - ny * depth))
+            outline.move(*kept[0])
+            for point in thinned(kept)[1:]:
+                outline.line(*point)
+            outline.close()
+        result.append(outline)
+    return result
+
+
+def spark():
+    """The point over the i: an ember, cut as a lozenge."""
+    return polygon((10, 57), (20.5, 69), (10, 81), (-0.5, 69))
+
+
+# Where each letter is chipped, in its own units.
+CHIPS = {0: [(7, 172, 9, 4.5)], 2: [(76, 172, 8, 3.6)], 6: [(2, 84, 8, 3.6)], 7: [(18, 160, 9, 4)]}
 
 
 def wordmark():
-    """The letters, the eclipse that stands for the "o", and the box round them all."""
-    letters, eclipse, x = [], None, 0
-    for parts, advance in ((letter_d(), 139), (None, 122), (letter_t(), 93), ((letter_s(),), 82)):
-        if parts is None:
-            eclipse = letter_o().moved(x, 0)
-        else:
-            letters += [part.moved(x, 0) for part in parts]
-        x += advance
-    return letters, eclipse, (-3, 18, 441, 207)
+    """The letters, the ring in the g, the ember over the i, and the box round them all."""
+    letters, extras, x = [], {}, 0
+    spacing = 25
+    for index, (name, (parts, width)) in enumerate((
+            ("R", letter_R()), ("i", letter_i()), ("n", letter_n()), ("g", letter_g()),
+            ("f", letter_f()), ("a", letter_a()), ("l", letter_l()), ("l", letter_l()))):
+        chips = [(cx + x, *rest) for cx, *rest in CHIPS.get(index, [])]
+        letters += worn(
+            [part.moved(x, 0) for part in parts], [bowl().moved(x, 0)] if name == "g" else [], chips)
+        if name == "i":
+            extras["ember"] = spark().moved(x, 0)
+        if name == "g":
+            extras["ring"] = worn([bowl().moved(x, 0)], chips=[(x + 14, 188, 9, 4)])[0]
+        x += width + spacing + {"R": -14, "n": -2, "g": -9, "f": -12}.get(name, 0)
+    return letters, extras["ring"], extras["ember"], (0, 18, x - spacing + 2, 262)

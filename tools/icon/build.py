@@ -1,30 +1,29 @@
-"""Writes everything drawn from marks.py: the sigils in SkillIcon.swift and the SVG logos.
+"""Writes everything drawn from marks.py: the sigils, the crests and the wordmark.
 
     python3 tools/icon/build.py"""
 import json
 import re
 from pathlib import Path
 
-from marks import SIGILS, wordmark
+from marks import CRESTS, SIGILS, wordmark
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "Dots/Assets.xcassets"
-BONE, CORONA = "#E9E4DA", "#FFE9C4"
-START = "        // Written by tools/icon/build.py from tools/icon/marks.py. Change it there.\n"
-END = "        // End of the written part.\n"
+BONE, CORONA, EMBER = "#E9E4DA", "#FFE9C4", "#FF5A1F"
+START = "// Written by tools/icon/build.py from tools/icon/marks.py. Change it there."
+END = "// End of the written part."
 
 
-def swift():
-    path = ROOT / "Dots/UI/SkillIcon.swift"
-    cases = "".join(
-        f'        case .{name}:\n            "{outline.data}"\n' for name, outline in SIGILS.items())
+def swift(file, lines):
+    path = ROOT / "Dots/UI" / file
     text = path.read_text()
     before, rest = text.split(START)
     after = rest.split(END)[1]
-    path.write_text(before + START + cases + END + after)
+    indent = before[before.rindex("\n") + 1:]
+    path.write_text(before + START + "\n" + "".join(f"{indent}{line}\n" for line in lines) + indent + END + after)
 
 
-def svg(name, parts, box, corner=""):
+def svg(name, parts, box):
     x0, y0, x1, y1 = box
     paths = "".join(f'<path d="{outline.data}" fill="{fill}"/>' for outline, fill in parts)
     folder = ASSETS / f"{name}.imageset"
@@ -40,10 +39,12 @@ def svg(name, parts, box, corner=""):
 
 
 def logos():
-    letters, ring, box = wordmark()
-    svg("Logo", [(outline, BONE) for outline in letters] + [(ring, CORONA)], box)
+    letters, ring, ember, box = wordmark()
+    svg("Logo", [(outline, BONE) for outline in letters] + [(ring, CORONA), (ember, EMBER)], box)
 
 
 if __name__ == "__main__":
-    swift()
+    swift("SkillIcon.swift", [f'case .{name}:\n            "{o.data}"' for name, o in SIGILS.items()])
+    swift("ForceMark.swift", [
+        f'static let {name} = Path(outline: "{o.data}")' for name, o in CRESTS.items()])
     logos()

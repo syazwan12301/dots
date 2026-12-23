@@ -1,0 +1,205 @@
+import Foundation
+import Metal
+import OSLog
+
+/// A model on the GPU.
+nonisolated struct UnitAsset {
+    let vertices: any MTLBuffer
+    let indices: any MTLBuffer
+    let indexType: MTLIndexType
+    let indexSize: Int
+    let shape: DrawList.Shape
+    /// Every bone in every frame. Nil for walls and props.
+    let skin: (any MTLTexture)?
+    let surface: Surface
+}
+
+/// The pictures that make up a material.
+nonisolated struct Surface {
+    let color: any MTLTexture
+    let normal: any MTLTexture
+    /// Occlusion, roughness and metalness.
+    let orm: any MTLTexture
+}
+
+/// Every model and texture in the app. What is missing or damaged isn't drawn, or gets a
+/// plain color.
+nonisolated struct UnitLibrary {
+    private(set) var assets: [UnitModel: UnitAsset] = [:]
+    let ground: Surface
+    let mud: Surface
+    /// Clouds all around, for the sky and for what shines.
+    let sky: any MTLTexture
+    private(set) var catalog = UnitCatalog()
+
+    struct NoMemory: Error {}
+
+    private static let logger = Logger(subsystem: "com.syazwan12301.dots", category: "assets")
+
+    init(device: any MTLDevice, bundle: Bundle = .main) throws {
+        let loader = try Loader(device: device, bundle: bundle)
+        ground = loader.surface("ground")
+        mud = loader.surface("mud")
+        sky = loader.texture("sky") ?? loader.plainSky
+
+        for model in UnitModel.fighters {
+            guard let name = model.fileName else { continue }
+            add(model, name, loader, loader.surface(name))
+        }
+        for name in loader.names(startingWith: "wall") where add(.wall(catalog.walls), name, loader, loader.surface(name)) {
+            catalog.walls += 1
+        }
+        let props = loader.names(startingWith: "prop-")
+        if !props.isEmpty {
+            // All props share one set of pictures.
+            let surface = loader.surface("props")
+            for name in props where add(.prop(catalog.props), name, loader, surface) { catalog.props += 1 }
+        }
+    }
+
+    @discardableResult
+    private mutating func add(_ model: UnitModel, _ name: String, _ loader: Loader, _ surface: Surface) -> Bool {
+        do {
+            let (asset, clips) = try loader.asset(name, surface)
+            // The shader for fighters can't do without bones.
+            guard model.isFighter == (asset.skin != nil) else { throw UnitFile.Problem.badSkin }
+            assets[model] = asset
+            if model.isFighter { catalog.clips[model] = clips }
+            return true
+        } catch {
+            Self.logger.error("\(name, privacy: .public) can't be drawn: \(error)")
+            return false
+        }
+    }
+
+    // MARK: - Reading
+
+    private struct Loader {
+        let device: any MTLDevice
+        let bundle: Bundle
+        /// Stand in for pictures that are missing.
+        let plain: Surface
+        let plainSky: any MTLTexture
+
+        init(device: any MTLDevice, bundle: Bundle) throws {
+            self.device = device
+            self.bundle = bundle
+            guard let color = Self.dot(SIMD4(112, 104, 96, 0), .rgba8Unorm_srgb, device),
+                  let normal = Self.dot(SIMD4(128, 128, 255, 255), .rgba8Unorm, device),
+                  let orm = Self.dot(SIMD4(255, 200, 0, 255), .rgba8Unorm, device),
+                  let sky = Self.dot(SIMD4(37, 39, 44, 255), .rgba8Unorm, device) else { throw NoMemory() }
+            plainSky = sky
+            plain = Surface(color: color, normal: normal, orm: orm)
+        }
+
+        private static func dot(
+            _ color: SIMD4<UInt8>, _ format: MTLPixelFormat, _ device: any MTLDevice
+        ) -> (any MTLTexture)? {
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: format, width: 1, height: 1, mipmapped: false)
+            descriptor.usage = .shaderRead
+            descriptor.storageMode = .shared
+            let texture = device.makeTexture(descriptor: descriptor)
+            var color = color
+            texture?.replace(region: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0, withBytes: &color, bytesPerRow: 4)
+            return texture
+        }
+
+        private func data(_ name: String, _ type: String) throws -> Data? {
+            let url = bundle.url(forResource: name, withExtension: type, subdirectory: "Models")
+                ?? bundle.url(forResource: name, withExtension: type)
+            return try url.map { try Data(contentsOf: $0, options: .mappedIfSafe) }
+        }
+
+        /// The models whose names start like this, in alphabetical order.
+        func names(startingWith start: String) -> [String] {
+            let folder = bundle.urls(forResourcesWithExtension: "unit", subdirectory: "Models") ?? []
+            let files = folder.isEmpty ? bundle.urls(forResourcesWithExtension: "unit", subdirectory: nil) ?? [] : folder
+            return files.map { $0.deletingPathExtension().lastPathComponent }.filter { $0.hasPrefix(start) }.sorted()
+        }
+
+        func asset(_ name: String, _ surface: Surface) throws -> (UnitAsset, UnitClips) {
+            guard let data = try data(name, "unit") else { throw CocoaError(.fileNoSuchFile) }
+            let file = try UnitFile(data)
+            guard let vertices = buffer(file.vertices), let indices = buffer(file.indices) else { throw NoMemory() }
+            let asset = UnitAsset(
+                vertices: vertices, indices: indices, indexType: file.hasWideIndices ? .uint32 : .uint16,
+                indexSize: file.hasWideIndices ? 4 : 2, shape: DrawList.Shape(extent: file.extent, levels: file.levels), skin: try skin(of: file),
+                surface: surface)
+            return (asset, file.clips)
+        }
+
+        private func buffer(_ data: Data) -> (any MTLBuffer)? {
+            data.withUnsafeBytes { bytes in
+                guard let start = bytes.baseAddress else { return nil }
+                return device.makeBuffer(bytes: start, length: bytes.count, options: .storageModeShared)
+            }
+        }
+
+        private func skin(of file: UnitFile) throws -> (any MTLTexture)? {
+            guard file.boneCount > 0 else { return nil }
+            // More frames than fit in a texture.
+            guard file.rowCount <= 16_384 else { throw UnitFile.Problem.badSkin }
+            let width = file.boneCount * 3
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: .rgba16Float, width: width, height: file.rowCount, mipmapped: false)
+            descriptor.usage = .shaderRead
+            descriptor.storageMode = .shared
+            guard let texture = device.makeTexture(descriptor: descriptor) else { throw NoMemory() }
+            file.skin.withUnsafeBytes { bytes in
+                guard let start = bytes.baseAddress else { return }
+                texture.replace(
+                    region: MTLRegionMake2D(0, 0, width, file.rowCount), mipmapLevel: 0, withBytes: start,
+                    bytesPerRow: width * 8)
+            }
+            return texture
+        }
+
+        func surface(_ name: String) -> Surface {
+            Surface(
+                color: texture("\(name)_color") ?? plain.color, normal: texture("\(name)_normal") ?? plain.normal,
+                orm: texture("\(name)_orm") ?? plain.orm)
+        }
+
+        func texture(_ name: String) -> (any MTLTexture)? {
+            do {
+                guard let data = try data(name, "ktx") else {
+                    logger.error("\(name, privacy: .public) is missing")
+                    return nil
+                }
+                return try texture(TextureFile(data))
+            } catch {
+                logger.error("\(name, privacy: .public) can't be used: \(error)")
+                return nil
+            }
+        }
+
+        private func texture(_ file: TextureFile) throws -> any MTLTexture {
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: Self.pixelFormat(of: file.format), width: file.levels[0].width,
+                height: file.levels[0].height, mipmapped: false)
+            descriptor.mipmapLevelCount = file.levels.count
+            descriptor.usage = .shaderRead
+            descriptor.storageMode = .shared
+            guard let texture = device.makeTexture(descriptor: descriptor) else { throw NoMemory() }
+            for (index, level) in file.levels.enumerated() {
+                level.data.withUnsafeBytes { bytes in
+                    guard let start = bytes.baseAddress else { return }
+                    texture.replace(
+                        region: MTLRegionMake2D(0, 0, level.width, level.height), mipmapLevel: index,
+                        withBytes: start, bytesPerRow: level.bytesPerRow)
+                }
+            }
+            return texture
+        }
+
+        private static func pixelFormat(of format: TextureFile.Format) -> MTLPixelFormat {
+            switch format.block {
+            case 4: format.isColor ? .astc_4x4_srgb : .astc_4x4_ldr
+            case 5: format.isColor ? .astc_5x5_srgb : .astc_5x5_ldr
+            case 6: format.isColor ? .astc_6x6_srgb : .astc_6x6_ldr
+            default: format.isColor ? .astc_8x8_srgb : .astc_8x8_ldr
+            }
+        }
+    }
+}

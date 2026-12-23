@@ -255,7 +255,7 @@ struct ComputerPlayerTests {
         for point in [at(2, 2), at(2, 3), at(9, 9)] { board.place(at: point, by: .red) }
         for point in [at(2, 1), at(1, 2), at(3, 2)] { board.place(at: point, by: .black) }
         board.place(at: at(20, 20), by: .red)
-        let choice = try #require(ComputerPlayer.bestSkill(on: board, level: level))
+        let choice = try #require(ComputerPlayer.bestSkill(on: board, level: level, patience: .seconds(60)))
         #expect(choice.skill == .devour)
         #expect(choice.target == at(2, 3))
     }

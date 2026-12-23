@@ -1,20 +1,21 @@
 import Foundation
 import Observation
 
-/// Where the menu eclipse is, as shares of the view. The origin is the top left.
+/// Where the soldier of the title scene stands, as shares of the view. The origin is the
+/// top left.
 nonisolated struct HeroFrame: Equatable, Sendable {
-    /// The middle of the black disc.
+    /// The middle of the soldier.
     var center: SIMD2<Float>
-    /// The disc's radius as a share of the view's height.
+    /// Half the soldier's height as a share of the view's height.
     var radius: Float
-    /// From 0, a thin crescent, to 1, a full ring.
+    /// How many of the Trials are beaten, from 0 to 1.
     var phase: Float
 
-    static let standard = HeroFrame(center: SIMD2(0.5, 0.33), radius: 0.175, phase: 0)
+    static let standard = HeroFrame(center: SIMD2(0.5, 0.52), radius: 0.12, phase: 0)
 }
 
-/// Turns changes on the board into moving stones, light and camera work, and gives the
-/// renderer the maps and numbers it draws from. Knows nothing about Metal.
+/// Turns changes on the board into moving fighters, light and camera work, and gives the
+/// renderer the units, maps and numbers it draws from. Knows nothing about Metal.
 ///
 /// The renderer calls `advance(by:)` before each frame. Fingers and the interface use
 /// the other methods.
@@ -50,7 +51,7 @@ final class BoardStage {
     private(set) var targets: Set<Point> = []
     private(set) var acceptsMoves = true
 
-    /// Shows the eclipse for the menus instead of the board.
+    /// Shows the title scene for the menus instead of the board.
     var isHero = false {
         didSet {
             guard isHero != oldValue else { return }
@@ -98,11 +99,15 @@ final class BoardStage {
     @ObservationIgnored var differentiatesWithoutColor = false
     @ObservationIgnored var dimsFlashes = false
 
+    /// The models there are, and their clips.
+    @ObservationIgnored var catalog = UnitCatalog()
+
     // MARK: - Inside
 
     @ObservationIgnored private var clock = 0.0
     @ObservationIgnored private var pieces: [Point: Piece] = [:]
     @ObservationIgnored private var movingPieces: Set<Point> = []
+    @ObservationIgnored private var dressing: (key: DressingKey, props: [PlacedUnit])?
     @ObservationIgnored private var ground: [Point: Ground] = [:]
     @ObservationIgnored private var movingGround: Set<Point> = []
     @ObservationIgnored private var hasSmallTargets = false
@@ -114,9 +119,9 @@ final class BoardStage {
     @ObservationIgnored private var orbitStart: Double?
     @ObservationIgnored private var showsHero = false
     @ObservationIgnored private var light = Light(.standard)
-    @ObservationIgnored private var lightMove: Glide<Light>?
+    @ObservationIgnored private var lightMove: Crossfade<Light>?
     @ObservationIgnored private var heroNow = HeroFrame.standard
-    @ObservationIgnored private var heroMove: Glide<HeroFrame>?
+    @ObservationIgnored private var heroMove: Crossfade<HeroFrame>?
 
     private static let pulseTime = 1.6
 
@@ -157,8 +162,10 @@ final class BoardStage {
         let prisoners = board.dots.keys.filter { board.isCaptured($0) && !old.isCaptured($0) }
         let gained = isUndo ? [] : board.captures.filter { !old.captures.contains($0) }
         let hit = isUndo || prisoners.isEmpty ? 0 : BoardTiming.capture(stones: prisoners.count).hit
+        let outlines = board.captures.map(CaptureOutline.init)
         let changed = updatePieces(isAnimated: isAnimated, prisoners: prisoners)
-        updateGround(isAnimated: isAnimated, delay: hit)
+        updateGround(isAnimated: isAnimated, delay: hit, outlines: outlines)
+        updatePoses(isAnimated: isAnimated, prisoners: prisoners, delay: hit, outlines: outlines)
 
         if isNewMatch {
             pulse = nil
@@ -193,7 +200,7 @@ final class BoardStage {
     }
 
     /// Call before `show(_:acceptsMoves:)` when a skill changes a 3×3 box, so that its
-    /// stones turn or burst instead of just changing.
+    /// fighters turn or burst instead of just changing.
     func showBox(around center: Point, turning: Bool) {
         if turning { turningBox = center } else { bombedBox = center }
     }
@@ -294,62 +301,132 @@ final class BoardStage {
         points.reduce(SIMD2<Double>.zero) { $0 + $1.spot } / Double(max(1, points.count))
     }
 
-    // MARK: - Stones
+    // MARK: - Fighters and walls
 
-    /// Brings every stone and wall in line with the board. Returns the points that changed.
+    /// Brings every fighter and wall in line with the board. Returns the points that changed.
     private func updatePieces(isAnimated: Bool, prisoners: [Point]) -> Set<Point> {
         var changed: Set<Point> = []
-        let isStill = !isAnimated
         for (point, piece) in pieces where !piece.isLeaving && board.dots[point] == nil && !board.walls.contains(point) {
             var piece = piece
             piece.leave(at: clock, quickly: bombedBox?.box.contains(point) == true)
-            if isStill { piece.settle() }
+            if !isAnimated { piece.settle() }
             set(piece, at: point)
             changed.insert(point)
         }
 
-        // Prisoners go dark one after another, the closest to the last move first.
-        var dims: [Point: Double] = [:]
-        let times = BoardTiming.capture(stones: prisoners.count).dims
-        let order = prisoners.sorted { distance(to: $0) < distance(to: $1) }
-        for (index, point) in order.enumerated() { dims[point] = times[min(index, times.count - 1)] }
-        let arrivals = board.dots.keys.filter { pieces[$0] == nil }.sorted { ($0.row, $0.column) < ($1.row, $1.column) }
+        let dims = dimTimes(of: prisoners)
+        let arrivals = board.dots.keys.filter { pieces[$0] == nil }.sorted()
         for (point, player) in board.dots {
-            let kind: Piece.Kind = player == .black ? .onyx : .ember
+            let kind = Piece.Kind.fighter(player)
             var piece: Piece
             if let before = pieces[point], !before.isLeaving, before.kind != .wall {
                 piece = before
                 if piece.finalKind != kind {
-                    piece.flip(to: kind, at: clock)
+                    piece.change(to: kind, model: point.look(for: player), at: clock)
                     changed.insert(point)
                 }
             } else {
-                piece = Piece(kind: kind)
-                if reducesMotion { piece.appear(at: clock) } else { piece.fall(at: clock + Double(arrivals.firstIndex(of: point) ?? 0) * BoardTiming.summonGap) }
+                piece = Piece(
+                    kind: kind, model: point.look(for: player), seed: point.chance(2), turn: facing(of: point, player: player))
+                let delay = Double(arrivals.firstIndex(of: point) ?? 0) * BoardTiming.summonGap
+                if reducesMotion { piece.appear(at: clock) } else { piece.arrive(at: clock + delay) }
                 changed.insert(point)
             }
             let isGhost = board.ghosts.contains(point)
-            let isCaptured = board.isCaptured(point)
             let hasBounty = board.bounties.contains(point)
             if piece.isGhost != isGhost || piece.hasBounty != hasBounty { changed.insert(point) }
-            piece.isGhost = isGhost
-            piece.hasBounty = hasBounty
-            piece.captured.go(to: isCaptured ? 1 : 0, at: clock + (dims[point] ?? 0), over: 0.22)
-            piece.ghost.go(to: isGhost ? 1 : 0, at: clock, over: 0.5)
-            piece.bounty.go(to: hasBounty ? 1 : 0, at: clock, over: 0.5)
-            if isStill { piece.settle() }
+            piece.setGhost(isGhost, at: clock)
+            piece.setBounty(hasBounty, at: clock)
+            piece.setCaptured(board.isCaptured(point), at: clock + (dims[point] ?? 0), clips: clips(of: piece.model))
+            if !isAnimated { piece.settle() }
             if piece != pieces[point] { set(piece, at: point) }
         }
         for point in board.walls {
             if let before = pieces[point], !before.isLeaving, before.kind == .wall { continue }
-            var piece = Piece(kind: .wall)
+            var piece = Piece(
+                kind: .wall, model: .wall(Int(point.chance(3) * Double(max(1, catalog.walls)))), seed: point.chance(2),
+                turn: (point.chance(4) * 4).rounded(.down) * .pi / 2)
             if reducesMotion { piece.appear(at: clock) } else { piece.rise(at: clock) }
-            if isStill { piece.settle() }
+            if !isAnimated { piece.settle() }
             set(piece, at: point)
             changed.insert(point)
         }
         return changed
     }
+
+    /// Prisoners turn to stone one after another, the closest to the last move first.
+    private func dimTimes(of prisoners: [Point]) -> [Point: Double] {
+        let times = BoardTiming.capture(stones: prisoners.count).dims
+        var dims: [Point: Double] = [:]
+        for (index, point) in prisoners.sorted(by: { distance(to: $0) < distance(to: $1) }).enumerated() {
+            dims[point] = times[min(index, times.count - 1)]
+        }
+        return dims
+    }
+
+    /// Turns fighters towards their enemies. A ring that closes strikes, then braces, and
+    /// the winners cheer.
+    private func updatePoses(isAnimated: Bool, prisoners: [Point], delay: Double, outlines: [CaptureOutline]) {
+        // The middle of the captured crossings next to each member of a ring.
+        var insides: [Point: SIMD2<Double>] = [:]
+        for (capture, outline) in zip(board.captures, outlines) {
+            for point in Set(outline.lines.flatMap { [$0.start, $0.end] }) where insides[point] == nil {
+                let nearby = capture.region.intersection(point.ring)
+                insides[point] = Self.middle(of: nearby.isEmpty ? capture.region : nearby)
+            }
+        }
+        let dims = dimTimes(of: prisoners)
+        for (point, player) in board.dots {
+            guard var piece = pieces[point], !piece.isLeaving else { continue }
+            let isCaptured = board.isCaptured(point)
+            let inside = insides[point]
+            if !isCaptured { piece.face(facing(of: point, player: player, inside: inside), at: clock) }
+
+            let isFree = !isCaptured && !reducesMotion
+            let isNewRing = inside != nil && !piece.motion.isLinked
+            piece.setLinked(inside != nil, at: clock + (isNewRing ? delay : 0))
+            // Whoever closed the ring is still arriving.
+            if isAnimated, isFree, point != board.lastMove || turningBox != nil,
+                let first = point.ring.compactMap({ dims[$0] }).min(), inside != nil {
+                piece.play(.strike, at: clock + max(0, first - BoardTiming.blow))
+            }
+            if board.isFinished, player == board.winner, !isCaptured, piece.motion.clip != .cheer {
+                if isAnimated {
+                    piece.play(.cheer, at: clock + delay + 0.7 + 0.5 * piece.seed)
+                } else {
+                    piece.play(.cheer, at: clock)
+                }
+            } else if !board.isFinished {
+                piece.stopCheering(at: clock)
+            }
+            if !isAnimated { piece.settle(keepingClip: true) }
+            if piece != pieces[point] { set(piece, at: point) }
+        }
+    }
+
+    /// The way a fighter looks: into its ring, or at the nearest free enemy, or else
+    /// roughly towards the player.
+    private func facing(of point: Point, player: Player, inside: SIMD2<Double>? = nil) -> Double {
+        var goal = inside
+        if goal == nil {
+            var nearest = Double.infinity
+            for row in -4...4 {
+                for column in -4...4 {
+                    let other = Point(column: point.column + column, row: point.row + row)
+                    let distance = Double(column * column + row * row)
+                    if distance < nearest, board.dots[other] == player.opponent, !board.isCaptured(other) {
+                        nearest = distance
+                        goal = other.spot
+                    }
+                }
+            }
+        }
+        guard let goal, goal != point.spot else { return (point.chance(5) - 0.5) * 1.2 }
+        let way = goal - point.spot
+        return atan2(way.x, way.y)
+    }
+
+    private func clips(of model: UnitModel) -> UnitClips { catalog.clips[model] ?? .standard }
 
     private func set(_ piece: Piece, at point: Point) {
         pieces[point] = piece
@@ -357,7 +434,7 @@ final class BoardStage {
         draw(point)
     }
 
-    /// Moves the stones of a box to where they are after a quarter turn. The picture
+    /// Moves the fighters of a box to where they are after a quarter turn. The picture
     /// starts from where they were, through the `twist` uniform.
     private func turn(around center: Point) {
         var turned: [Point: Piece] = [:]
@@ -366,8 +443,10 @@ final class BoardStage {
             turned[point.turned(around: center)] = piece
         }
         for (point, piece) in turned {
+            var piece = piece
+            piece.turnWithBox()
+            if reducesMotion { piece.appear(at: clock) }
             pieces[point] = piece
-            if reducesMotion { pieces[point]?.appear(at: clock) }
         }
         for point in center.ring {
             movingPieces.insert(point)
@@ -385,10 +464,9 @@ final class BoardStage {
 
     // MARK: - Captured ground
 
-    private func updateGround(isAnimated: Bool, delay: Double) {
+    private func updateGround(isAnimated: Bool, delay: Double, outlines: [CaptureOutline]) {
         var wanted: [Point: Ground.Shape] = [:]
-        for capture in board.captures {
-            let outline = CaptureOutline(capture)
+        for (capture, outline) in zip(board.captures, outlines) {
             for piece in outline.pieces { wanted.add(piece, of: capture.player) }
             for line in outline.lines { wanted.add(line, of: capture.player) }
         }
@@ -428,10 +506,9 @@ final class BoardStage {
             a = piece.cellA(at: clock)
             b = piece.cellB(at: clock)
         } else if let press, press.point == point, targets.isEmpty, !press.isFaded(at: clock) {
-            // The stone under the finger is only a promise: faint and off the floor.
-            a.x = (board.current == .black ? Piece.Kind.onyx : .ember).code
+            // The fighter under the finger is only a promise, and faint.
+            a.x = Piece.Kind.fighter(board.current).code
             a.y = Float(0.5 * press.strength.value(at: clock))
-            b.w = 0.12
         }
         if targets.contains(point) {
             b.z = hasSmallTargets && press?.point != point ? 0.5 : 1
@@ -440,7 +517,7 @@ final class BoardStage {
     }
 
     /// Keeps the map centered under the camera. The maps repeat every 128 steps, so
-    /// far away stones would otherwise show up twice.
+    /// far away fighters would otherwise show up twice.
     private func recenterMaps() {
         guard maps.recenter(on: camera.pose.focus) else { return }
         for point in pieces.keys { draw(point) }
@@ -471,7 +548,7 @@ final class BoardStage {
 
         for point in movingPieces {
             if var piece = pieces[point] {
-                piece.update(at: clock)
+                piece.update(at: clock, isStill: reducesMotion, clips: clips)
                 let isGone = piece.isLeaving && !piece.presence.isMoving(at: clock)
                 pieces[point] = isGone ? nil : piece
                 if isGone || !piece.isMoving(at: clock) { movingPieces.remove(point) }
@@ -525,7 +602,7 @@ final class BoardStage {
             heroNow = target
             heroMove = nil
         } else {
-            heroMove = Glide(from: heroNow, to: target, start: clock, duration: reducesMotion ? 0 : 0.9)
+            heroMove = Crossfade(from: heroNow, to: target, start: clock, duration: reducesMotion ? 0 : 0.9)
         }
     }
 
@@ -534,7 +611,7 @@ final class BoardStage {
         if clock == 0 {
             light = target
         } else {
-            lightMove = Glide(from: light, to: target, start: clock, duration: 1.2)
+            lightMove = Crossfade(from: light, to: target, start: clock, duration: 1.2)
         }
     }
 
@@ -548,25 +625,21 @@ final class BoardStage {
         let ray = sight.ray(through: spot)
         let floor = sight.floor(at: spot)
         let crossing = Point(nearest: floor)
-        // Stones have height, so the one under the finger can stand in front of the
-        // crossing that lies behind it.
-        let stone = pieceHit(by: ray, from: sight.position, near: crossing)
-        if !targets.isEmpty {
-            if let stone, targets.contains(stone) { return stone }
-            return targets.contains(crossing) ? crossing : nil
-        }
-        return stone == nil && board.isLegal(crossing) ? crossing : nil
+        // The ground comes first: fighters are tall, and one in front mustn't take a tap
+        // meant for the crossing behind it.
+        guard !targets.isEmpty else { return board.isLegal(crossing) ? crossing : nil }
+        if targets.contains(crossing) { return crossing }
+        return pieceHit(by: ray, from: sight.position, near: crossing)
     }
 
-    /// The closest stone or wall a ray hits before it reaches the floor. They count as a
-    /// bit smaller than they look, so a tap past the edge means the crossing behind.
+    /// The closest target a ray hits before it reaches the ground.
     private func pieceHit(by ray: SIMD3<Double>, from start: SIMD3<Double>, near crossing: Point) -> Point? {
         var closest: (point: Point, depth: Double)?
         for row in -2...2 {
             for column in -2...2 {
                 let point = Point(column: crossing.column + column, row: crossing.row + row)
-                guard let piece = pieces[point], !piece.isLeaving else { continue }
-                let (radius, height) = piece.kind == .wall ? (0.28, 0.6) : (0.27, 0.27)
+                guard targets.contains(point), let piece = pieces[point], !piece.isLeaving else { continue }
+                let (radius, height) = (0.32, 1.0)
                 // An upright cylinder: where the ray passes between its floor and top.
                 let top = (start.y - height) / -ray.y
                 let bottom = start.y / -ray.y
@@ -634,18 +707,82 @@ final class BoardStage {
         if !isHero { camera.pinch(by: scale, about: spot) }
     }
 
+    // MARK: - Drawing
+
+    /// What the camera sees from right now.
+    var sight: Sight { showsHero ? camera.sight(of: heroNow) : camera.sight }
+
+    /// The same without the camera's swaying.
+    var steadySight: Sight { showsHero ? camera.sight(of: heroNow, sways: false) : camera.steadySight }
+
+    /// The part of the ground that needs shadows.
+    func shadow(texels: Int) -> ShadowView {
+        steadySight.shadow(
+            towards: SIMD3(Double(light.direction.x), Double(light.direction.y), Double(light.direction.z)),
+            height: showsHero ? 9 : 1.6, texels: texels)
+    }
+
+    /// Every fighter, wall and prop there is, seen or not.
+    func units() -> [PlacedUnit] {
+        let middle = showsHero ? Point(column: 0, row: 0) : Point(nearest: (camera.pose.focus / 16).rounded(.toNearestOrEven) * 16)
+        let key = DressingKey(center: middle, kinds: catalog.props, isHero: showsHero)
+        if dressing?.key != key {
+            var props = Dressing.props(around: middle, reach: showsHero ? 14 : 40, kinds: catalog.props)
+            if showsHero {
+                // Nothing in front of the soldier.
+                props.removeAll { abs($0.instance.place.x) < 1.2 && $0.instance.place.z > -2 }
+            }
+            dressing = (key, props)
+        }
+        var units = dressing?.props ?? []
+        if showsHero { return units + titleScene() }
+
+        let left = twist.map { 1 - Easing.smooth((clock - $0.start) / BoardTiming.twist) } ?? 0
+        for (point, piece) in pieces {
+            var unit = piece.unit(at: point.spot, time: clock, isStill: reducesMotion, clips: clips(of: piece.model))
+            if let twist, left > 0, abs(point.spot.x - twist.center.x) <= 1, abs(point.spot.y - twist.center.y) <= 1 {
+                unit.instance.turnBack(by: left * .pi / 2, around: twist.center)
+            }
+            units.append(unit)
+        }
+        if let press, targets.isEmpty, pieces[press.point] == nil, !press.isFaded(at: clock) {
+            let player = board.current
+            let preview = Piece(
+                kind: .fighter(player), model: press.point.look(for: player), seed: press.point.chance(2),
+                turn: facing(of: press.point, player: player))
+            var unit = preview.unit(at: press.point.spot, time: clock, isStill: true, clips: clips(of: preview.model))
+            unit.instance.state.w = Float(0.5 * press.strength.value(at: clock))
+            units.append(unit)
+        }
+        return units
+    }
+
+    /// One soldier, seen from behind, before something enormous.
+    private func titleScene() -> [PlacedUnit] {
+        var soldier = Piece(kind: .fighter(.black), model: .veteran, seed: 0.5, turn: .pi)
+            .unit(at: .zero, time: clock, isStill: reducesMotion, clips: clips(of: .veteran))
+        soldier.instance.pose.w = 1
+        var monster = Piece(kind: .fighter(.red), model: .brute, seed: 0.2, turn: 0)
+            // Something this big moves slowly.
+            .unit(at: SIMD2(0.3, -26), time: clock * 0.4, isStill: reducesMotion, clips: clips(of: .brute))
+        monster.instance.pose.w = 6.2
+        return [soldier, monster]
+    }
+
     // MARK: - Uniforms
 
     /// The numbers for one frame of the given size in pixels.
-    func uniforms(width: Int, height: Int, quality: Int, seed: Float) -> BoardUniforms {
-        let sight = camera.sight
+    func uniforms(width: Int, height: Int, quality: Int, seed: Float, shadowTexels: Int = 2_048) -> BoardUniforms {
+        let sight = sight
         var uniforms = BoardUniforms()
         uniforms.right = SIMD4(SIMD3<Float>(sight.right), 0)
         uniforms.up = SIMD4(SIMD3<Float>(sight.up), 0)
         uniforms.back = SIMD4(SIMD3<Float>(sight.back), 0)
         uniforms.position = SIMD4(SIMD3<Float>(sight.position), 1)
         uniforms.lens = SIMD4(
-            Float(Sight.lens), Float(width) / Float(max(1, height)), Float(width), Float(height))
+            Float(sight.lens), Float(width) / Float(max(1, height)), Float(width), Float(height))
+        uniforms.viewProjection = sight.viewProjection
+        uniforms.shadowMatrix = shadow(texels: shadowTexels).matrix
         uniforms.time = SIMD4(Float(clock), seed, reducesMotion ? 1 : 0, Float(quality))
 
         if let lastMove = board.lastMove, let player = board.dot(at: lastMove) {
@@ -667,7 +804,9 @@ final class BoardStage {
         uniforms.mood2 = light.sky
         uniforms.sun = light.direction
         if showsHero {
-            uniforms.hero = SIMD4(heroNow.radius, heroNow.phase, heroNow.center.x, heroNow.center.y)
+            uniforms.hero = SIMD4(1, heroNow.phase, 0, 0)
+            // The fire in the mist is the light here.
+            uniforms.sun.w *= 0.17
         }
         uniforms.access = SIMD4(
             increasesContrast ? 1 : 0, differentiatesWithoutColor ? 1 : 0, dimsFlashes ? 1 : 0, 0)
@@ -675,7 +814,7 @@ final class BoardStage {
     }
 }
 
-/// The same memory layout as `BoardUniforms` in BoardCore.h. docs/DESIGN.md says what
+/// The same memory layout as `BoardUniforms` in WorldCore.h. docs/DESIGN.md says what
 /// each means. The first four are the columns of `cameraToWorld`.
 nonisolated struct BoardUniforms: Equatable, Sendable {
     var right = SIMD4<Float>.zero
@@ -683,6 +822,8 @@ nonisolated struct BoardUniforms: Equatable, Sendable {
     var back = SIMD4<Float>.zero
     var position = SIMD4<Float>.zero
     var lens = SIMD4<Float>.zero
+    var viewProjection = Matrix4()
+    var shadowMatrix = Matrix4()
     var time = SIMD4<Float>.zero
     var turn = SIMD4<Float>.zero
     var pulse = SIMD4<Float>.zero
@@ -696,148 +837,19 @@ nonisolated struct BoardUniforms: Equatable, Sendable {
 
 // MARK: - Parts
 
-/// A number on its way from one value to another.
-nonisolated struct Track: Equatable, Sendable {
-    private var from: Double
-    private(set) var target: Double
-    private var start = 0.0
-    private var duration = 0.0
-    private var accelerates = false
-
-    init(_ value: Double) {
-        from = value
-        target = value
-    }
-
-    func value(at time: Double) -> Double {
-        guard duration > 0 else { return target }
-        let share = min(max((time - start) / duration, 0), 1)
-        return from + (target - from) * (accelerates ? share * share : Easing.smooth(share))
-    }
-
-    func isMoving(at time: Double) -> Bool { duration > 0 && time < start + duration }
-
-    /// Does nothing if it is already on its way there.
-    mutating func go(to target: Double, at start: Double, over duration: Double, accelerating: Bool = false) {
-        guard target != self.target else { return }
-        from = value(at: start)
-        self.target = target
-        self.start = start
-        self.duration = duration
-        accelerates = accelerating
-    }
-
-    mutating func settle() { duration = 0 }
+private nonisolated struct DressingKey: Equatable {
+    let center: Point
+    let kinds: Int
+    let isHero: Bool
 }
 
-/// A stone or a wall as it is drawn.
-private nonisolated struct Piece: Equatable, Sendable {
-    enum Kind: Sendable {
-        case onyx, ember, wall
-
-        var code: Float {
-            switch self {
-            case .onyx: 1
-            case .ember: 2
-            case .wall: 3
-            }
-        }
-    }
-
-    private(set) var kind: Kind
-    private(set) var isLeaving = false
-    var isGhost = false
-    var hasBounty = false
-    private(set) var presence = Track(1)
-    private(set) var height = Track(0)
-    var captured = Track(0)
-    var ghost = Track(0)
-    var bounty = Track(0)
-    /// When it last struck the floor.
-    private var strike: Double?
-    /// What it is turning into, and when.
-    private var nextKind: Kind?
-    private var nextTime = 0.0
-
-    init(kind: Kind) { self.kind = kind }
-
-    var finalKind: Kind { nextKind ?? kind }
-
-    /// Drops from just above the floor.
-    mutating func fall(at time: Double) {
-        presence = Track(0)
-        presence.go(to: 1, at: time, over: 0.06)
-        height = Track(0.6)
-        height.go(to: 0, at: time, over: BoardTiming.fall, accelerating: true)
-        strike = time + BoardTiming.fall
-    }
-
-    mutating func appear(at time: Double) {
-        presence = Track(0)
-        presence.go(to: 1, at: time, over: 0.25)
-    }
-
-    mutating func rise(at time: Double) {
-        presence = Track(0)
-        presence.go(to: 1, at: time, over: BoardTiming.rise)
-        strike = time + BoardTiming.rise
-    }
-
-    mutating func leave(at time: Double, quickly: Bool) {
-        isLeaving = true
-        presence.go(to: 0, at: time, over: quickly ? 0.18 : 0.35)
-        if quickly { strike = time }
-    }
-
-    /// Goes out, and comes back as the other player's.
-    mutating func flip(to kind: Kind, at time: Double) {
-        nextKind = kind
-        nextTime = time + 0.22
-        presence.go(to: 0, at: time, over: 0.22)
-    }
-
-    mutating func update(at time: Double) {
-        guard let next = nextKind, time >= nextTime else { return }
-        kind = next
-        nextKind = nil
-        presence = Track(0)
-        presence.go(to: 1, at: nextTime, over: 0.34)
-        strike = nextTime + 0.1
-    }
-
-    mutating func settle() {
-        if let nextKind {
-            kind = nextKind
-            self.nextKind = nil
-            presence = Track(1)
-        }
-        height = Track(0)
-        presence.settle()
-        captured.settle()
-        ghost.settle()
-        bounty.settle()
-        strike = nil
-    }
-
-    func isMoving(at time: Double) -> Bool {
-        nextKind != nil || [presence, height, captured, ghost, bounty].contains { $0.isMoving(at: time) }
-            || flash(at: time) > 0 || strike.map { time < $0 } ?? false
-    }
-
-    private func flash(at time: Double) -> Double {
-        guard let strike, time >= strike else { return 0 }
-        let flash = exp((strike - time) / 0.2)
-        return flash > 0.01 ? flash : 0
-    }
-
-    func cellA(at time: Double) -> SIMD4<Float> {
-        SIMD4(
-            kind.code, Float(presence.value(at: time)), Float(captured.value(at: time)),
-            Float(ghost.value(at: time)))
-    }
-
-    func cellB(at time: Double) -> SIMD4<Float> {
-        SIMD4(Float(bounty.value(at: time)), Float(flash(at: time)), 0, Float(height.value(at: time)))
+private nonisolated extension UnitInstance {
+    /// Turns it counterclockwise around a point, as seen from above.
+    mutating func turnBack(by angle: Double, around center: SIMD2<Double>) {
+        let offset = SIMD2(Double(place.x), Double(place.z)) - center
+        place.x = Float(center.x + offset.x * cos(angle) + offset.y * sin(angle))
+        place.z = Float(center.y - offset.x * sin(angle) + offset.y * cos(angle))
+        place.w += Float(angle)
     }
 }
 
@@ -964,13 +976,13 @@ nonisolated struct BoardMaps: Sendable {
     }
 }
 
-/// The stone shown under a finger.
+/// The fighter shown under a finger.
 private nonisolated struct Press: Sendable {
     let point: Point
     private(set) var strength = Track(0)
     private(set) var isLetGo = false
 
-    /// Waits a moment, so that starting a drag doesn't flash a stone.
+    /// Waits a moment, so that starting a drag doesn't flash a fighter.
     init(point: Point, start: Double) {
         self.point = point
         strength.go(to: 1, at: start + 0.05, over: 0.12)
@@ -1043,7 +1055,7 @@ nonisolated extension HeroFrame: Blendable {
     }
 }
 
-private nonisolated struct Glide<Value: Blendable>: Sendable {
+private nonisolated struct Crossfade<Value: Blendable>: Sendable {
     let from: Value
     let to: Value
     let start: Double

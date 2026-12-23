@@ -3,10 +3,12 @@ import SwiftUI
 /// A round piece of cut stone with a skill's sign in it.
 struct Seal: View {
     enum Look {
-        /// Chosen or won: a burning ring.
+        /// Chosen, or waiting to be fought: a burning ring.
         case lit
         /// Can be picked: a bronze ring.
         case open
+        /// A beaten lord: bare grey rock, its light gone.
+        case stone
         /// Can't be picked yet: dark stone, its sign barely visible.
         case dark
         /// An empty place: a broken ring.
@@ -24,9 +26,7 @@ struct Seal: View {
     var body: some View {
         ZStack {
             Circle().fill(LinearGradient(
-                colors: look == .open || look == .lit
-                    ? [Color(red: 0.16, green: 0.175, blue: 0.2), Theme.void] : [Theme.void, Theme.void],
-                startPoint: .topLeading, endPoint: UnitPoint(x: 0.75, y: 0.8)))
+                colors: body(of: look), startPoint: .topLeading, endPoint: UnitPoint(x: 0.75, y: 0.8)))
             Circle().strokeBorder(rim, style: StrokeStyle(
                 lineWidth: look == .lit ? max(1.75, size * 0.035) : look == .open ? 1.25 : 1, dash: look == .empty ? [3, 4] : []))
             if let skill {
@@ -46,11 +46,20 @@ struct Seal: View {
         .contentShape(.circle)
     }
 
+    private func body(of look: Look) -> [Color] {
+        switch look {
+        case .lit, .open: [Color(red: 0.16, green: 0.175, blue: 0.2), Theme.void]
+        case .stone: [Color(red: 0.42, green: 0.43, blue: 0.44), Color(red: 0.2, green: 0.21, blue: 0.22)]
+        case .dark, .empty: [Theme.void.opacity(0.85), Theme.void.opacity(0.85)]
+        }
+    }
+
     private var rim: LinearGradient {
         let colors: [Color] = switch look {
         case .lit: [color, color]
         // Lit from the upper left, like everything on the board.
         case .open: [Color(red: 0.87, green: 0.74, blue: 0.55), Theme.bronze.opacity(0.6)]
+        case .stone: [Theme.ash, Theme.ash.opacity(0.35)]
         case .dark: [Theme.bronze.opacity(0.45), Theme.bronze.opacity(0.25)]
         case .empty: [Theme.bronze.opacity(0.7), Theme.bronze.opacity(0.7)]
         }
@@ -61,6 +70,8 @@ struct Seal: View {
         switch look {
         case .lit: color
         case .open: Theme.bone
+        // Cut into the rock rather than cast in metal.
+        case .stone: Theme.void.opacity(0.75)
         case .dark, .empty: Theme.ash.opacity(0.6)
         }
     }
