@@ -229,11 +229,12 @@ def shell(objects, name, triangles, voxel=0.012, floor=0.0):
     return out
 
 
-def bake_maps(low, name, high, size, cage, rays):
+def bake_maps(low, name, high, size, cage, rays, out=None):
     """The game's three textures. Occlusion is soft and by far the slowest, so that map is baked at half the size."""
     import bake
     from PIL import Image
 
-    bake.bake(low, name, high=high, size=size, cage=cage, rays=rays, maps=("color", "normal"))
-    path = bake.bake(low, name, high=high, size=size // 2, cage=cage, rays=rays, occlusion=12, maps=("orm",))["orm"]
+    out = out or bake.SOURCES
+    bake.bake(low, name, high=high, size=size, cage=cage, rays=rays, maps=("color", "normal"), out=out)
+    path = bake.bake(low, name, high=high, size=size // 2, cage=cage, rays=rays, occlusion=12, maps=("orm",), out=out)["orm"]
     Image.open(path).resize((size, size), Image.Resampling.BICUBIC).save(path)

@@ -695,7 +695,7 @@ FN float4 shadeProp(UnitPoint p, SURFACE_ARGS) {
     Surface s;
     s.normal = mapNormal(p, SAMPLE(normalMap, p.uv).xyz);
     s.albedo = color.rgb;
-    s.occlusion = orm.x * (0.35 + 0.65 * smoothstep(-0.02, 0.30, p.world.y));
+    s.occlusion = (0.30 + 0.70 * orm.x) * (0.60 + 0.40 * smoothstep(-0.02, 0.30, p.world.y));
     s.rough = orm.y;
     s.metal = orm.z;
     s.front = 0.70;

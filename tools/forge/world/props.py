@@ -519,8 +519,9 @@ if __name__ == "__main__":
         look.at(rest[rest.index("--look") + 1], lows if "--low" in rest else highs, lows)
         sys.exit()
     draft = "--draft" in rest
+    out = rest[rest.index("--out") + 1] if "--out" in rest else None  # another folder, to swap the whole set in at once
     bake.unwrap(lows, margin=0.002, angle=60)
-    stone.bake_maps(lows, "props", highs, 1024 if draft else 2048, 0.012, 0.03)
+    stone.bake_maps(lows, "props", highs, 1024 if draft else 2048, 0.012, 0.03, out)
     for low in lows:
         low.location = (0, 0, 0)
-        export.export_prop([low], f"{HERE}/../../../Dots/Models/{low.name}.unit", scale=SHRINK)
+        export.export_prop([low], f"{out or HERE + '/../../../Dots/Models'}/{low.name}.unit", scale=SHRINK)
