@@ -26,13 +26,21 @@ extension UserDefaults {
 
 /// Plays sounds, music and haptics, following the player's settings.
 final class Feedback {
-    enum Sound: String, CaseIterable {
+    nonisolated enum Sound: String, CaseIterable {
         case tap
         case placeBlack = "place-black"
         case placeRed = "place-red"
         case capture, captured, win, lose
         case clone, devour, ghost, double, bomb, wall, twist, bounty, suicide
         case timeout
+
+        /// Sounds heard every turn have several takes, so they don't grow tiresome.
+        var files: [String] {
+            switch self {
+            case .placeBlack, .placeRed: (1...4).map { "\(rawValue)-\($0)" }
+            default: [rawValue]
+            }
+        }
     }
 
     func play(_ skill: Skill) {
@@ -52,7 +60,8 @@ final class Feedback {
 
     static let shared = Feedback()
 
-    private var players: [Sound: AVAudioPlayer] = [:]
+    private var players: [Sound: [AVAudioPlayer]] = [:]
+    private var lastPlayers: [Sound: AVAudioPlayer] = [:]
     private var music: AVAudioPlayer?
     private let impact = UIImpactFeedbackGenerator(style: .light)
     private let notification = UINotificationFeedbackGenerator()
@@ -60,8 +69,9 @@ final class Feedback {
     private init() {
         updateSession()
         for sound in Sound.allCases {
-            players[sound] = Self.player(named: sound.rawValue)
-            players[sound]?.prepareToPlay()
+            let takes = sound.files.compactMap { Self.player(named: $0) }
+            takes.forEach { $0.prepareToPlay() }
+            players[sound] = takes
         }
         // The file is cut to whole bars, with its last note ringing over the
         // start, so it repeats without a gap.
@@ -93,8 +103,16 @@ final class Feedback {
         return try? AVAudioPlayer(contentsOf: url)
     }
 
+    /// Any take but the one played last, unless it is the only one.
+    func nextTake(of sound: Sound) -> AVAudioPlayer? {
+        let takes = players[sound] ?? []
+        let player = takes.filter { $0 !== lastPlayers[sound] }.randomElement() ?? takes.first
+        lastPlayers[sound] = player
+        return player
+    }
+
     func play(_ sound: Sound) {
-        if UserDefaults.standard.isOn(StorageKey.sounds), let player = players[sound] {
+        if UserDefaults.standard.isOn(StorageKey.sounds), let player = nextTake(of: sound) {
             player.currentTime = 0
             player.play()
         }

@@ -19,10 +19,25 @@ struct GameViewTests {
         }
     }
 
-    @Test(arguments: Feedback.Sound.allCases.map(\.rawValue))
+    @Test(arguments: Feedback.Sound.allCases.flatMap(\.files))
     func soundIsInTheApp(name: String) throws {
         let player = try #require(Feedback.player(named: name))
         #expect(player.duration > 0)
+    }
+
+    @Test(arguments: [Feedback.Sound.placeBlack, .placeRed])
+    func placingNeverRepeatsTheSameTake(sound: Feedback.Sound) throws {
+        var last = try #require(Feedback.shared.nextTake(of: sound))
+        for _ in 0..<20 {
+            let next = try #require(Feedback.shared.nextTake(of: sound))
+            #expect(next !== last)
+            last = next
+        }
+    }
+
+    @Test func soundWithOneTakeCanRepeat() {
+        #expect(Feedback.shared.nextTake(of: .bomb) != nil)
+        #expect(Feedback.shared.nextTake(of: .bomb) != nil)
     }
 
     /// 40 bars at 90 beats per minute, with no silence or click where it repeats.

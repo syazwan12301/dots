@@ -52,9 +52,13 @@ players choose the score to win and who starts.
 - `Dots/DotsApp.swift`: app entry point
 - `Dots/ContentView.swift`: moves between home, setup, settings and the match
 - `Dots/UI/`: theme, home, skills, setup, settings, rules and result screens
-- `Dots/Audio/`: `Feedback.swift` (sounds, music, haptics, setting keys),
-  WAV sounds, and `music.m4a`: a lossless loop, exactly 40 bars. Don't re-encode it
-  as AAC or MP3, which add silence at the ends
+- `Dots/Audio/`: `Feedback.swift` (sounds, music, haptics, setting keys), WAV sounds
+  and `music.m4a`
+  - The music is a lossless loop, exactly 40 bars. Don't re-encode it as AAC or MP3,
+    which add silence at the ends
+  - The sounds are made with [earshot](https://github.com/Leonxlnx/earshot): paper,
+    pencil and stamp for the board, marimba for good news, piano for bad news. Tonal
+    ones are in D major or B minor, to fit the music. Placing a dot has four takes a player
 - `Dots/Rules/`: rules, skills, computer player and capture outlines. Plain Swift only
 - `Dots/Game/GameModel.swift`: one match; turns, the Frenzy clock and
   the computer's moves
