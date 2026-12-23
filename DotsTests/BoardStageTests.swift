@@ -1067,7 +1067,7 @@ struct BoardStageTests {
     @Test(arguments: [(375.0, 667.0, 20.0, 0.0), (402, 874, 62, 34), (1180, 820, 24, 20)])
     func lordsStayClearOfTheTitleAndTheWords(width: Double, height: Double, top: Double, bottom: Double) throws {
         // How high the horns reach at scale 1: the brute's, and those of the lords with a model of their own.
-        let crowns = [2: 1.06, 6: 0.86, 8: 1.186, 9: 1.265]
+        let crowns = [2: 1.023, 6: 0.87, 8: 1.186, 9: 1.271]
         let stage = makeStage(width: width, height: height)
         let layout = MenuLayout(size: CGSize(width: width, height: height - top - bottom))
         stage.hero = layout.hero(for: .trials, phase: 0)
