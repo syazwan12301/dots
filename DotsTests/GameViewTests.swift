@@ -215,6 +215,36 @@ struct GameViewTests {
         }
     }
 
+    /// All nine lords on one picture, lit and dark.
+    @Test func everyLordIsDrawn() throws {
+        let size = CGSize(width: 240, height: 300)
+        var pictures: [CGImage] = []
+        for isBeaten in [true, false] {
+            for trial in Trial.all {
+                let stage = BoardStage()
+                stage.size = SIMD2(size.width, size.height)
+                stage.isHero = true
+                stage.hero = HeroFrame(center: SIMD2(0.5, 0.6), radius: 0.2, phase: 0)
+                stage.mood = trial.mood
+                stage.lord = Lord(id: trial.id, isBeaten: isBeaten)
+                stage.finishMovements()
+                pictures.append(try BoardRenderer.image(of: stage, width: Int(size.width), height: Int(size.height)))
+            }
+        }
+        let sheet = UIGraphicsImageRenderer(size: CGSize(width: size.width * 6, height: size.height * 3)).image { _ in
+            for (index, picture) in pictures.enumerated() {
+                let column = index % 9 % 3 + index / 9 * 3
+                let corner = CGPoint(x: size.width * CGFloat(column), y: size.height * CGFloat(index % 9 / 3))
+                UIImage(cgImage: picture).draw(in: CGRect(origin: corner, size: size))
+            }
+        }
+        try save(sheet, named: "2 lords")
+        for (index, picture) in pictures.enumerated() {
+            let light = try #require(brightness(of: picture)).reduce(0, +) / (size.width * size.height)
+            #expect(light > 3, "lord \(index % 9 + 1): \(light) of 765")
+        }
+    }
+
     /// Without this, a file left out of the app would only show as a gap on the field.
     @Test(.enabled(if: Bundle.main.url(forResource: "Models", withExtension: nil) != nil))
     func everyModelAndTextureIsInTheApp() throws {
@@ -281,6 +311,7 @@ struct GameViewTests {
         _ model: GameModel, named name: String, wait: Double = 1.5, change: (() -> Void)? = nil
     ) async throws {
         let stage = BoardStage()
+        stage.lord = model.options.trial.map { Lord(id: $0.id, isBeaten: false) }
         try await show(
             ZStack {
                 BoardView(stage: stage).ignoresSafeArea()

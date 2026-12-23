@@ -400,7 +400,7 @@ async function placeUnits(gl, state, maps) {
     if (!made) continue;
     const pose = row(made.about, u.clip ?? 'idle', u.time ?? 1);
     const held = u.held ? row(made.about, u.held.clip, u.held.time) : pose;
-    add(u.name, [u.at[0], u.at[2] ?? 0, u.at[1], ((u.turn ?? 0) * Math.PI) / 180, pose, held, 1 - (u.held?.weight ?? 0), u.scale ?? 1, 0, 0, 0, 1, u.force, u.seed ?? 0.4, 0, u.linked ?? 0]);
+    add(u.name, [u.at[0], u.at[2] ?? 0, u.at[1], ((u.turn ?? 0) * Math.PI) / 180, pose, held, 1 - (u.held?.weight ?? 0), u.scale ?? 1, u.stone ?? 0, u.ghost ?? 0, u.bounty ?? 0, u.presence ?? 1, u.force, u.seed ?? 0.4, 0, u.linked ?? 0]);
   }
   const out = [];
   for (const [name, values] of groups) {

@@ -16,6 +16,11 @@ nonisolated struct HeroFrame: Equatable, Sendable {
     /// How far across the view the giant's head is: on the soldier's inner side, so that
     /// they face each other across a diagonal. Passes smoothly from one side to the other.
     var giant: Float { center.x + 0.2 * ((0.5 - center.x) / 0.12).clamped(to: -1...1) }
+
+    /// The same with the camera closer to the feet, which stay where they are.
+    func closer(by factor: Float) -> HeroFrame {
+        HeroFrame(center: SIMD2(center.x, center.y + radius - radius * factor), radius: radius * factor, phase: phase)
+    }
 }
 
 /// Turns changes on the board into moving fighters, light and camera work, and gives the
@@ -61,11 +66,16 @@ final class BoardStage {
             guard isHero != oldValue else { return }
             press = nil
             // Before the first frame there is nothing to fade from.
-            if clock == 0 { showsHero = isHero }
+            if clock == 0 { showHero(isHero) }
             onChange?()
         }
     }
-    /// Glides to a new place when set.
+    /// Shows a lord instead of the soldier and the giant while `isHero` is on. One dissolves
+    /// in the mist before the next gathers.
+    var lord: Lord? {
+        didSet { if lord != oldValue { changeCast() } }
+    }
+    /// Where the soldier or the lord stands. Glides to a new place when set.
     var hero = HeroFrame.standard {
         didSet { if hero != oldValue { glideHero(to: hero) } }
     }
@@ -129,6 +139,13 @@ final class BoardStage {
     @ObservationIgnored private var lightMove: Crossfade<Light>?
     @ObservationIgnored private var heroNow = HeroFrame.standard
     @ObservationIgnored private var heroMove: Crossfade<HeroFrame>?
+    /// The lord on stage right now, or nil for the soldier and the giant.
+    @ObservationIgnored private var castNow: Lord?
+    @ObservationIgnored private var castPresence = Track(1)
+    /// Since when the stage has been empty, waiting for a model.
+    @ObservationIgnored private var castWait: Double?
+    @ObservationIgnored private var lighting = Lighting(nil)
+    @ObservationIgnored private var lightingMove: Crossfade<Lighting>?
 
     private static let pulseTime = 1.6
     private static let newRingTime = 2.0
@@ -138,7 +155,7 @@ final class BoardStage {
     /// Whether something is happening that deserves the full frame rate.
     var isBusy: Bool {
         if darkness > 0 || showsHero != isHero || heroMove != nil || lightMove != nil { return true }
-        if showsHero { return false }
+        if showsHero { return castNow != lord || castPresence.isMoving(at: clock) || lightingMove != nil }
         return !movingPieces.isEmpty || !movingGround.isEmpty || !movingLinks.isEmpty || camera.isMoving
             || twist != nil || press != nil || pulse != nil || newRing != nil || orbitStart != nil
     }
@@ -575,7 +592,10 @@ final class BoardStage {
     /// Keeps the map centered under the camera. The maps repeat every 128 steps, so
     /// far away fighters would otherwise show up twice.
     private func recenterMaps() {
-        guard maps.recenter(on: camera.pose.focus) else { return }
+        if maps.recenter(on: camera.pose.focus) { redrawMaps() }
+    }
+
+    private func redrawMaps() {
         for point in pieces.keys { draw(point) }
         for point in targets { draw(point) }
         for (point, area) in ground { maps.set(ground: area.texel(at: clock), at: point) }
@@ -600,6 +620,11 @@ final class BoardStage {
             heroNow = move.value(at: clock)
             if clock >= move.end { heroMove = nil }
         }
+        if let move = lightingMove {
+            lighting = move.value(at: clock)
+            if clock >= move.end { lightingMove = nil }
+        }
+        if castNow != lord { passStage() }
         if let pulse, clock - pulse.start > Self.pulseTime { self.pulse = nil }
         if let newRing, clock - newRing.start > Self.newRingTime { self.newRing = nil }
         if let twist, clock - twist.start > BoardTiming.twist { self.twist = nil }
@@ -659,10 +684,53 @@ final class BoardStage {
         if showsHero != isHero {
             // Down to black, change what is shown, and up again.
             darkness = min(1, darkness + step / 0.2)
-            if darkness == 1 { showsHero = isHero }
+            if darkness == 1 { showHero(isHero) }
         } else if darkness > 0 {
             darkness = max(0, darkness - step / 0.3)
         }
+    }
+
+    private func showHero(_ isShown: Bool) {
+        showsHero = isShown
+        // The last match would show on the ground.
+        maps.isHidden = isShown
+        if isShown { finishCast() } else { redrawMaps() }
+    }
+
+    /// Whether the change can be seen, and so has to be gradual.
+    private var changesInView: Bool { showsHero && clock > 0 }
+
+    private func changeCast() {
+        guard changesInView else { return finishCast() }
+        lightingMove = Crossfade(from: lighting, to: Lighting(lord), start: clock, duration: 0.8)
+        if lord?.id == castNow?.id {
+            // Only his fate has changed.
+            castNow = lord
+            castPresence.go(to: 1, at: clock, over: 0.4)
+        } else {
+            castPresence.go(to: 0, at: clock, over: 0.3)
+        }
+    }
+
+    /// Once the old one is gone, the new one gathers, as soon as his model is there.
+    private func passStage() {
+        guard castPresence.target == 0 else { return castPresence.go(to: 0, at: clock, over: 0.3) }
+        guard !castPresence.isMoving(at: clock) else { return }
+        let wait = castWait ?? clock
+        castWait = wait
+        // Rather another body than an empty field.
+        guard lordToLoad == nil || catalog.clips[.lord(lordToLoad ?? 0)] != nil || clock - wait > 1.5 else { return }
+        castNow = lord
+        castWait = nil
+        castPresence.go(to: 1, at: clock, over: 0.45)
+    }
+
+    private func finishCast() {
+        castNow = lord
+        castWait = nil
+        castPresence = Track(1)
+        lighting = Lighting(lord)
+        lightingMove = nil
     }
 
     private func glideHero(to target: HeroFrame) {
@@ -778,16 +846,26 @@ final class BoardStage {
     // MARK: - Drawing
 
     /// What the camera sees from right now.
-    var sight: Sight { showsHero ? camera.sight(of: heroNow) : camera.sight }
+    var sight: Sight { showsHero ? camera.sight(of: shot) : camera.sight }
 
     /// The same without the camera's swaying.
-    var steadySight: Sight { showsHero ? camera.sight(of: heroNow, sways: false) : camera.steadySight }
+    var steadySight: Sight { showsHero ? camera.sight(of: shot, sways: false) : camera.steadySight }
+
+    private var shot: HeroFrame { heroNow.closer(by: lighting.closeup) }
+
+    /// The lord whose own model is needed now, if there is one. He may only be loaded once
+    /// the one before him has left, so that there is never more than one.
+    var lordToLoad: Int? {
+        guard isHero || showsHero else { return nil }
+        let isLeaving = showsHero && castNow != lord && (castPresence.target > 0 || castPresence.isMoving(at: clock))
+        return (isLeaving ? castNow : lord).flatMap { catalog.lords.contains($0.id) ? $0.id : nil }
+    }
 
     /// The part of the ground that needs shadows.
     func shadow(texels: Int) -> ShadowView {
         steadySight.shadow(
             towards: SIMD3(Double(light.direction.x), Double(light.direction.y), Double(light.direction.z)),
-            height: showsHero ? 9 : 1.6, texels: texels)
+            height: !showsHero ? 1.6 : castNow == nil ? 9 : 3, texels: texels)
     }
 
     /// Every fighter, wall and prop there is, seen or not.
@@ -797,13 +875,17 @@ final class BoardStage {
         if dressing?.key != key {
             var props = Dressing.props(around: middle, reach: showsHero ? 14 : 40, kinds: catalog.props)
             if showsHero {
-                // Nothing in front of the soldier.
-                props.removeAll { abs($0.instance.place.x) < 1.2 && $0.instance.place.z > -2 }
+                // Nothing around whoever stands there.
+                props.removeAll { abs($0.instance.place.x) < 1.6 && $0.instance.place.z > -3.2 }
             }
             dressing = (key, props)
         }
         var units = dressing?.props ?? []
-        if showsHero { return units + titleScene() }
+        if showsHero {
+            let presence = castPresence.value(at: clock)
+            guard let castNow else { return units + titleScene(presence: presence) }
+            return units + LordBody.units(of: castNow, at: clock, presence: presence, isStill: reducesMotion, catalog: catalog)
+        }
 
         let left = twist.map { 1 - Easing.smooth((clock - $0.start) / BoardTiming.twist) } ?? 0
         for (point, piece) in pieces {
@@ -826,19 +908,21 @@ final class BoardStage {
     }
 
     /// One soldier, seen from behind, before something enormous.
-    private func titleScene() -> [PlacedUnit] {
+    private func titleScene(presence: Double) -> [PlacedUnit] {
         var soldier = Piece(kind: .fighter(.black), model: .veteran, seed: 0.5, turn: .pi)
             .unit(at: .zero, time: clock, isStill: reducesMotion, clips: clips(of: .veteran))
         soldier.instance.pose.w = 1
         // The top edge cuts his horns off, and he stands so low that the mist hides his legs.
         let head = SIMD3(0.0, 10, -27)
         let sight = steadySight
-        let across = (Double(heroNow.giant) * 2 - 1) * sight.lens * sight.size.x / sight.size.y * sight.depth(of: head)
+        let across = (Double(shot.giant) * 2 - 1) * sight.lens * sight.size.x / sight.size.y * sight.depth(of: head)
         var monster = Piece(kind: .fighter(.red), model: .giant, seed: 0.2, turn: -6 * .pi / 180)
             // Something this big moves slowly.
             .unit(at: SIMD2(sight.position.x + across, head.z), time: clock * 0.4, isStill: reducesMotion, clips: clips(of: .giant))
         monster.instance.place.y = -5.7
         monster.instance.pose.w = 17
+        soldier.instance.state.w = Float(presence)
+        monster.instance.state.w = Float(presence)
         return [soldier, monster]
     }
 
@@ -891,9 +975,13 @@ final class BoardStage {
         }
         uniforms.hero.z = Float(mapLook)
         if showsHero {
-            uniforms.hero = SIMD4(1, heroNow.phase, 0, 0)
-            // The fire in the mist is the light here.
-            uniforms.sun.w *= 0.17
+            uniforms.hero = SIMD4(lighting.fire, heroNow.phase, 0, 0)
+            uniforms.sun.w *= lighting.sun
+            uniforms.turn.z = 0
+            uniforms.capture.w = -1
+            uniforms.pulse.z = -1
+            // Whoever comes and goes does so in thick mist. A plain crossfade is calmer.
+            if !reducesMotion { uniforms.mood.w *= Float(1 + 5 * (1 - castPresence.value(at: clock))) }
         }
         uniforms.access = SIMD4(
             increasesContrast ? 1 : 0, differentiatesWithoutColor ? 1 : 0, dimsFlashes ? 1 : 0, 0)
@@ -1067,6 +1155,11 @@ nonisolated struct BoardMaps: Sendable {
     private(set) var groundRows = [Int](repeating: 1, count: side)
     private(set) var linkRows = [Int](repeating: 1, count: side)
     private(set) var center = Point(column: 0, row: 0)
+    /// Keeps everything empty, while the field stands for another place. Showing it again
+    /// takes drawing everything again.
+    var isHidden = false {
+        didSet { if isHidden != oldValue { clear() } }
+    }
 
     /// The texel for a point, or nil if it is too far from the camera to be in the maps.
     func index(of point: Point) -> Int? {
@@ -1079,7 +1172,7 @@ nonisolated struct BoardMaps: Sendable {
     }
 
     mutating func set(cellA a: SIMD4<Float>, cellB b: SIMD4<Float>, at point: Point) {
-        guard let index = index(of: point) else { return }
+        guard !isHidden, let index = index(of: point) else { return }
         let (a, b) = (Texel(a), Texel(b))
         guard cellA[index] != a || cellB[index] != b else { return }
         cellA[index] = a
@@ -1089,7 +1182,7 @@ nonisolated struct BoardMaps: Sendable {
     }
 
     mutating func set(ground value: SIMD4<Float>, at point: Point) {
-        guard let index = index(of: point) else { return }
+        guard !isHidden, let index = index(of: point) else { return }
         let value = Texel(value)
         guard ground[index] != value else { return }
         ground[index] = value
@@ -1098,7 +1191,7 @@ nonisolated struct BoardMaps: Sendable {
     }
 
     mutating func set(links value: SIMD4<Float>, at point: Point) {
-        guard let index = index(of: point) else { return }
+        guard !isHidden, let index = index(of: point) else { return }
         let value = Texel(value)
         guard links[index] != value else { return }
         links[index] = value
@@ -1113,6 +1206,11 @@ nonisolated struct BoardMaps: Sendable {
         let center = Point(column: snapped(focus.x), row: snapped(focus.y))
         guard center != self.center else { return false }
         self.center = center
+        clear()
+        return true
+    }
+
+    private mutating func clear() {
         cellA = [Texel](repeating: .zero, count: cellA.count)
         cellB = cellA
         ground = cellA
@@ -1121,7 +1219,6 @@ nonisolated struct BoardMaps: Sendable {
         cellRows = [Int](repeating: revision, count: Self.side)
         groundRows = cellRows
         linkRows = cellRows
-        return true
     }
 }
 
@@ -1197,6 +1294,32 @@ private nonisolated struct Light: Blendable {
         let length = (light.direction * SIMD4(1, 1, 1, 0) * light.direction).sum().squareRoot()
         if length > 0.001 { light.direction *= SIMD4(SIMD3(repeating: 1 / length), 1) }
         return light
+    }
+}
+
+/// The light on the title scene, and how close the camera is.
+private nonisolated struct Lighting: Blendable {
+    /// The fire in the mist, against which everyone is dark.
+    var fire: Float
+    /// The share of the sun that gets through.
+    var sun: Float
+    var closeup: Float = 1
+
+    init(_ lord: Lord?) {
+        (fire, sun) = switch lord?.isBeaten {
+        case nil: (1, 0.17)
+        case false?: (0.92, 0.12)
+        case true?: (0, 1)
+        }
+        if let lord { closeup = Float(LordBody.all[lord.id]?.closeup ?? 1) }
+    }
+
+    func blended(with other: Lighting, by share: Float) -> Lighting {
+        var mix = self
+        mix.fire += (other.fire - fire) * share
+        mix.sun += (other.sun - sun) * share
+        mix.closeup += (other.closeup - closeup) * share
+        return mix
     }
 }
 

@@ -34,6 +34,43 @@ nonisolated struct UnitLibrary {
     let sky: any MTLTexture
     private(set) var catalog = UnitCatalog()
 
+    /// One lord with a model of his own. There is never more than one, and none during play.
+    struct LordModel {
+        fileprivate let id: Int
+        fileprivate let asset: UnitAsset
+        fileprivate let clips: UnitClips
+
+        init(_ id: Int, device: any MTLDevice, bundle: Bundle = .main) throws {
+            guard let name = UnitModel.lord(id).fileName else { throw CocoaError(.fileNoSuchFile) }
+            let loader = try Loader(device: device, bundle: bundle)
+            (asset, clips) = try loader.asset(name, loader.surface(name))
+            guard asset.skin != nil else { throw UnitFile.Problem.badSkin }
+            self.id = id
+        }
+
+        /// Reads him off the main thread.
+        @concurrent static func load(_ id: Int) async throws -> sending LordModel {
+            guard let device = MTLCreateSystemDefaultDevice() else { throw NoMemory() }
+            return try LordModel(id, device: device)
+        }
+    }
+
+    /// The lord whose model is loaded.
+    private(set) var lord: Int?
+
+    /// Lets go of the lord before.
+    mutating func setLord(_ model: LordModel?) {
+        if let lord {
+            assets[.lord(lord)] = nil
+            catalog.clips[.lord(lord)] = nil
+        }
+        lord = model?.id
+        if let model {
+            assets[.lord(model.id)] = model.asset
+            catalog.clips[.lord(model.id)] = model.clips
+        }
+    }
+
     struct NoMemory: Error {}
 
     private static let logger = Logger(subsystem: "com.syazwan12301.dots", category: "assets")
@@ -53,6 +90,8 @@ nonisolated struct UnitLibrary {
             assets[model] = assets[standIn]
             catalog.clips[model] = catalog.clips[standIn]
         }
+        let lords = loader.names(startingWith: "lord-")
+        catalog.lords = Set(Trial.all.map(\.id).filter { id in UnitModel.lord(id).fileName.map(lords.contains) == true })
         for name in loader.names(startingWith: "wall") where add(.wall(catalog.walls), name, loader, loader.surface(name)) {
             catalog.walls += 1
         }

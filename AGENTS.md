@@ -70,6 +70,8 @@ never dot, loop or crossing.
   `BoardCamera` looks at them, both without Metal; `BoardRenderer` draws; `BoardView` hosts it and
   handles gestures. `WorldCore.h` holds all shading and must stay valid as both Metal and
   GLSL ES 3.00
+  - `LordBody.swift` gives each lord of the Trials its body, pose and company. A lord's own model
+    is `lord-<name>`; only the lord on stage is loaded, and none during play
 - `Dots/Models/`: models (`.unit`) and textures (`.ktx`), made by `tools/forge/`. Don't edit by hand
 - `Dots/Audio/`: `Feedback.swift` (what plays when, setting keys), `SoundEngine.swift` (music,
   ambience, reverb, ducking), `Haptics.swift`, and the sounds. Everything is lossless, 48 kHz

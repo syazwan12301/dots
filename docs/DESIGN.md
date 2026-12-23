@@ -209,7 +209,7 @@ and 16, 32, 64, 128 for Ember. These come from `CaptureOutline`.
 | `mood` | xyz key light tint, w fog density multiplier |
 | `mood2` | xyz sky tint, w ember or ash in the air 0…1 |
 | `sun` | xyz direction to the key light, w intensity |
-| `hero` | x 0 (board) … 1 (title scene), y share of the Trials beaten 0…1, z map look 0…1 (from 34 down to 28 points a step), w spare |
+| `hero` | x 0 (board, lit lords) … 1 (title scene; 0.92 for lords in the dark), y share of the Trials beaten 0…1, z map look 0…1 (from 34 down to 28 points a step), w spare |
 | `access` | x increase contrast 0/1, y differentiate without colour 0/1, z dim flashing lights 0/1, w spare |
 | `capture` | xy middle of the newest ring, z distance to its furthest fighter, w seconds since its first prisoner turned to stone (0 to 2, negative = none) |
 
@@ -218,6 +218,9 @@ and 16, 32, 64, 128 for Ember. These come from `CaptureOutline`.
 
 - `Dots/Render/`: `BoardCamera` (plain maths, no Metal), `BoardStage` (turns `Board` changes into animated
   unit instances, maps and uniforms, no Metal), `BoardRenderer` (Metal), `BoardView` (SwiftUI view with gestures).
+- `LordBody` holds the bodies of the nine lords: model, scale, turn, held pose, company. `BoardStage.lord` shows one instead of the title's
+  soldier and giant, against the fire until he is beaten and in his Trial's weather afterwards. A model named `lord-<name>` replaces the
+  body from the table. Only the lord on stage is loaded, and none during play.
 - `UnitFile` and `TextureFile` read `Dots/Models/` (plain Swift), `UnitLibrary` puts them on the GPU. For a missing or damaged
   fighter another of its side stands in, a missing wall or prop isn't drawn, a missing texture becomes a plain colour. Models named `wall*` and `prop-*` are picked up by themselves.
 - `BoardView(stage: BoardStage)`; `BoardStage`:

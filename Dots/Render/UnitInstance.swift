@@ -8,6 +8,8 @@ nonisolated enum UnitModel: Hashable, Sendable {
     case ravener, brute, maw
     /// Stands in the title scene only. It has no clip but its idle.
     case giant
+    /// A lord with a model of his own, by the number of his Trial. Never fights either.
+    case lord(Int)
     /// Models of which there can be several, counted from 0.
     case wall(Int)
     case prop(Int)
@@ -32,7 +34,7 @@ nonisolated enum UnitModel: Hashable, Sendable {
         return standIns
     }
 
-    /// Fighters and the giant have bones and clips. Walls and props stand still.
+    /// Everyone alive has bones and clips. Walls and props stand still.
     var isFighter: Bool {
         switch self {
         case .wall, .prop: false
@@ -50,6 +52,7 @@ nonisolated enum UnitModel: Hashable, Sendable {
         case .brute: "brute"
         case .maw: "maw"
         case .giant: "giant"
+        case .lord(let id): Trial.all.first { $0.id == id }.map { "lord-\($0.keeper.lowercased())" }
         case .wall, .prop: nil
         }
     }
@@ -123,6 +126,9 @@ nonisolated struct UnitCatalog: Equatable, Sendable {
     var clips: [UnitModel: UnitClips] = [:]
     /// How many models of walls and props there are.
     var walls = 0
+    /// Lords with a model of their own, by the number of their Trial. Only the one on stage
+    /// is loaded, and has clips.
+    var lords: Set<Int> = []
     var props = 0
 }
 

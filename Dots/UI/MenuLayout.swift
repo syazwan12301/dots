@@ -41,7 +41,8 @@ nonisolated struct MenuLayout: Equatable, Sendable {
     }
 
     /// Puts the soldier in the part of the screen without words. The giant he faces fills
-    /// the space beside and above him.
+    /// the space beside and above him. In the Trials a lord stands there instead, up to 1.7
+    /// times as tall.
     ///
     /// The camera sinks as he moves up the screen, and stops just above the ground. A small
     /// soldier can't stand higher than about 0.3.
@@ -49,10 +50,10 @@ nonisolated struct MenuLayout: Equatable, Sendable {
         let (x, y, radius): (Float, Float, Float) = switch (place, isWide) {
         case (.home, _) where isShort: (0.38, 0.42, 0.11)
         case (.home, _): (0.38, 0.45, 0.12)
-        case (.trials, false) where isShort: (0.38, 0.385, 0.095)
+        case (.trials, false) where isShort: (0.5, 0.385, 0.095)
         case (.setup, false) where isShort: (0.38, 0.3, 0.055)
         case (.skills, false) where isShort: (0.38, 0.3, 0.05)
-        case (.trials, false): (0.38, 0.41, 0.108)
+        case (.trials, false): (0.5, 0.4, 0.112)
         case (.setup, false): (0.38, 0.3, 0.08)
         case (.skills, false): (0.38, 0.41, 0.07)
         case (.settings, false): (0.82, 0.28, 0.1)

@@ -1025,6 +1025,166 @@ struct BoardStageTests {
         #expect(abs(last - 0.62) < 0.001)
     }
 
+    // MARK: The lords
+
+    private func lordStage(_ lord: Lord?, lords: Set<Int> = []) -> BoardStage {
+        let stage = makeStage()
+        stage.catalog.lords = lords
+        stage.isHero = true
+        stage.lord = lord
+        stage.finishMovements()
+        return stage
+    }
+
+    private func light(on stage: BoardStage) -> BoardUniforms {
+        stage.uniforms(width: 390, height: 844, quality: 2, seed: 0)
+    }
+
+    @Test func everyLordHasABody() throws {
+        #expect(Set(LordBody.all.keys) == Set(Trial.all.map(\.id)))
+        for (id, body) in LordBody.all {
+            #expect(UnitModel.brood.contains(body.body))
+            let stage = lordStage(Lord(id: id, isBeaten: true))
+            let lord = try #require(stage.units().first { $0.model == body.body }?.instance)
+            #expect(lord.place.x == 0 && lord.place.z == 0 && lord.pose.w == Float(body.scale))
+            #expect(lord.look.x == 2 && lord.state.w == 1)
+            #expect(!stage.units().contains { $0.model == .veteran || $0.model == .giant })
+        }
+        #expect(UnitModel.lord(8).fileName == "lord-veshrin")
+        #expect(UnitModel.lord(8).isFighter && !UnitModel.figures.contains(.lord(8)))
+    }
+
+    @Test func aModelOfHisOwnBringsItsPose() throws {
+        let stage = lordStage(Lord(id: 8, isBeaten: true), lords: [8])
+        #expect(try #require(stage.units().first { $0.model == .brute }).instance.place.w > 1.5)
+        stage.catalog.clips[.lord(8)] = .standard
+        let lord = try #require(stage.units().first { $0.model == .lord(8) }).instance
+        // Only his idle, which already looks over the shoulder.
+        #expect(lord.pose.z == 1 && lord.place.w == 0)
+    }
+
+    @Test func lordsStayClearOfTheTitleAndTheWords() throws {
+        for (width, height) in [(375.0, 647.0), (393, 759), (1180, 776)] {
+            let stage = makeStage(width: width, height: height)
+            let layout = MenuLayout(size: CGSize(width: width, height: height))
+            stage.hero = layout.hero(for: .trials, phase: 0)
+            stage.isHero = true
+            for (id, body) in LordBody.all {
+                stage.lord = Lord(id: id, isBeaten: false)
+                stage.finishMovements()
+                let sight = stage.steadySight
+                let feet = sight.screen(.zero).y
+                #expect(abs(feet / height - Double(stage.hero.center.y + stage.hero.radius)) < 0.02)
+                // The brute's horns are the highest, at 1.03 of its scale.
+                #expect(sight.screen(.zero, height: body.scale * 1.03).y > 40, "lord \(id)")
+                #expect(feet < height * (layout.isWide ? 0.8 : 0.53))
+            }
+        }
+    }
+
+    @Test func oneLordLeavesBeforeTheNextArrives() {
+        let stage = lordStage(Lord(id: 1, isBeaten: true))
+        let fog = light(on: stage).mood.w
+        stage.lord = Lord(id: 2, isBeaten: false)
+        #expect(stage.isBusy)
+        var least: Float = 1
+        var bodies: [UnitModel] = []
+        for _ in 0..<40 {
+            stage.advance(by: 0.03)
+            let units = stage.units().filter { UnitModel.brood.contains($0.model) }
+            #expect(Set(units.map(\.model)).count == 1)
+            if let unit = units.first, bodies.last != unit.model {
+                // Changes only while nothing shows.
+                #expect(bodies.isEmpty || least < 0.05)
+                bodies.append(unit.model)
+            }
+            least = min(least, units.first?.instance.state.w ?? 1)
+            if least < 0.02, bodies.count == 1 { #expect(light(on: stage).mood.w > fog * 5) }
+        }
+        #expect(bodies == [.ravener, .brute])
+        #expect(!stage.isBusy)
+        #expect(light(on: stage).mood.w == fog)
+    }
+
+    @Test func onlyBeatenLordsStandInTheLight() {
+        let dark = light(on: lordStage(Lord(id: 4, isBeaten: false)))
+        let lit = light(on: lordStage(Lord(id: 4, isBeaten: true)))
+        #expect(dark.hero.x > 0.9 && lit.hero.x == 0)
+        #expect(dark.sun.w < lit.sun.w * 0.2)
+        // Beating him turns the light on, without him leaving.
+        let stage = lordStage(Lord(id: 4, isBeaten: false))
+        stage.lord = Lord(id: 4, isBeaten: true)
+        for _ in 0..<30 {
+            stage.advance(by: 0.03)
+            #expect(stage.units().first { $0.model == .ravener }?.instance.state.w == 1)
+        }
+        #expect(light(on: stage).hero.x == 0)
+    }
+
+    @Test func reduceMotionHoldsTheLordStill() {
+        let stage = makeStage()
+        stage.reducesMotion = true
+        stage.isHero = true
+        stage.lord = Lord(id: 5, isBeaten: true)
+        stage.finishMovements()
+        let before = stage.units()
+        let fog = light(on: stage).mood.w
+        for _ in 0..<10 { stage.advance(by: 0.1) }
+        #expect(stage.units() == before)
+        // A plain crossfade, without the mist closing in.
+        stage.lord = Lord(id: 6, isBeaten: true)
+        for _ in 0..<20 {
+            stage.advance(by: 0.03)
+            #expect(light(on: stage).mood.w == fog)
+        }
+    }
+
+    @Test func onlyTheLordOnStageIsLoaded() {
+        let stage = lordStage(Lord(id: 1, isBeaten: true), lords: [2, 6])
+        #expect(stage.lordToLoad == nil)
+        stage.lord = Lord(id: 2, isBeaten: true)
+        stage.advance(by: 0.1)
+        #expect(stage.lordToLoad == nil)
+        for _ in 0..<5 { stage.advance(by: 0.1) }
+        // He waits in the mist for his model.
+        #expect(stage.lordToLoad == 2)
+        #expect(stage.units().allSatisfy { $0.model == .lord(2) || $0.instance.state.w == 0 })
+        stage.catalog.clips[.lord(2)] = .standard
+        for _ in 0..<6 { stage.advance(by: 0.1) }
+        #expect(stage.units().first { $0.model == .lord(2) }?.instance.state.w == 1)
+        // The one leaving keeps his model until he is gone.
+        stage.lord = Lord(id: 6, isBeaten: true)
+        stage.advance(by: 0.1)
+        #expect(stage.lordToLoad == 2)
+        for _ in 0..<4 { stage.advance(by: 0.1) }
+        #expect(stage.lordToLoad == 6)
+        // If his own never comes, a brute takes his place.
+        for _ in 0..<25 { stage.advance(by: 0.1) }
+        #expect(stage.units().first { $0.model == .brute }?.instance.state.w == 1)
+        // Nobody is kept during play.
+        stage.isHero = false
+        for _ in 0..<6 { stage.advance(by: 0.1) }
+        #expect(stage.lordToLoad == nil)
+    }
+
+    @Test func theLastMatchDoesNotShowUnderALord() {
+        let stage = makeStage()
+        var board = Board()
+        play(capture, on: &board, stage: stage)
+        stage.finishMovements()
+        let cells = stage.maps.cellA
+        let ground = stage.maps.ground
+        let revision = stage.maps.revision
+        stage.isHero = true
+        stage.lord = Lord(id: 7, isBeaten: true)
+        stage.finishMovements()
+        #expect(stage.maps.cellA.allSatisfy { $0 == .zero } && stage.maps.ground.allSatisfy { $0 == .zero })
+        #expect(stage.maps.cellRows.allSatisfy { $0 > revision }, "the GPU has to hear of it")
+        stage.isHero = false
+        stage.finishMovements()
+        #expect(stage.maps.cellA == cells && stage.maps.ground == ground)
+    }
+
     // MARK: Menus and light
 
     @Test func menusDipThroughBlackIntoTheMatch() {

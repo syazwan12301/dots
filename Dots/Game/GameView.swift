@@ -277,7 +277,8 @@ struct GameView: View {
     // MARK: - Actions
 
     private func appear() {
-        stage.isHero = false
+        // The lord of a Trial is on stage until the match begins.
+        stage.isHero = isIntroducing && model.options.trial != nil
         stage.mood = model.options.trial?.mood ?? .standard
         stage.onPlace = { model.place(at: $0) }
         stage.onTarget = { model.useSelectedSkill(at: $0) }
@@ -299,6 +300,7 @@ struct GameView: View {
     }
 
     private func begin() {
+        stage.isHero = false
         guard !hasBegun else { return }
         hasBegun = true
         model.start()

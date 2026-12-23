@@ -17,6 +17,10 @@ final class BoardRenderer: NSObject, MTKViewDelegate {
     private let queue: any MTLCommandQueue
     private let stage: BoardStage
     private var resources: BoardResources?
+    /// The lord being loaded.
+    private var lordOnTheWay: Int?
+    /// One that couldn't be loaded. No use trying in every frame.
+    private var damagedLord: Int?
     /// For the last few resolutions, the current one last. Making them takes long enough
     /// to drop a frame.
     private var textures: [FrameTextures] = []
@@ -66,6 +70,31 @@ final class BoardRenderer: NSObject, MTKViewDelegate {
         stage.catalog = resources.library.catalog
     }
 
+    /// Keeps the model of the lord on stage, and of nobody else.
+    private func prepareLord() {
+        let wanted = stage.lordToLoad
+        guard let library = resources?.library, library.lord != wanted else { return }
+        if library.lord != nil { setLord(nil) }
+        guard let wanted, wanted != lordOnTheWay, wanted != damagedLord else { return }
+        lordOnTheWay = wanted
+        Task { [weak self] in
+            do {
+                let model = try await UnitLibrary.LordModel.load(wanted)
+                // By now it may be someone else's turn.
+                if let self, stage.lordToLoad == wanted { setLord(model) }
+            } catch {
+                Self.logger.error("Lord \(wanted) can't be drawn: \(error)")
+                self?.damagedLord = wanted
+            }
+            if self?.lordOnTheWay == wanted { self?.lordOnTheWay = nil }
+        }
+    }
+
+    private func setLord(_ model: UnitLibrary.LordModel?) {
+        resources?.library.setLord(model)
+        if let resources { stage.catalog = resources.library.catalog }
+    }
+
     private static let logger = Logger(subsystem: "com.syazwan12301.dots", category: "render")
 
     // MARK: - Pace
@@ -105,6 +134,7 @@ final class BoardRenderer: NSObject, MTKViewDelegate {
             usesTileMemory = false
             textures = []
         }
+        prepareLord()
         guard let resources, width > 0, height > 0,
               let textures = textures(width: width, height: height, scale: governor.level.scale),
               // Skip a frame rather than hold up the interface when the GPU is behind.
@@ -164,9 +194,13 @@ final class BoardRenderer: NSObject, MTKViewDelegate {
         }
         guard width > 0, height > 0 else { throw PictureProblem.missing("a size") }
         let device = try need(MTLCreateSystemDefaultDevice(), "a Metal device")
-        let resources = try BoardResources.shared ?? BoardResources(device: device)
-        BoardResources.shared = resources
+        var resources = try BoardResources.shared ?? BoardResources(device: device)
         stage.catalog = resources.library.catalog
+        if let lord = stage.lordToLoad, lord != resources.library.lord {
+            resources.library.setLord(try UnitLibrary.LordModel(lord, device: device))
+            stage.catalog = resources.library.catalog
+        }
+        BoardResources.shared = resources
         let commands = try need(device.makeCommandQueue()?.makeCommandBuffer(), "a command buffer")
         let slot = try need(FrameSlot(device: device), "the maps")
         let shadows = try need(ShadowMaps(device: device), "a shadow map")
@@ -283,7 +317,7 @@ private nonisolated final class FrameLog: Sendable {
 /// Everything that stays the same from frame to frame.
 nonisolated struct BoardResources {
     let pipelines: BoardPipelines
-    let library: UnitLibrary
+    var library: UnitLibrary
 
     /// Kept, because every renderer uses the same ones.
     @MainActor static var shared: BoardResources?

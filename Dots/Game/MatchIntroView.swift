@@ -14,31 +14,12 @@ struct MatchIntroView: View {
 
     var body: some View {
         Button(action: onEnd) {
-            VStack(spacing: 0) {
-                Spacer(minLength: 12)
-                if let trial = model.options.trial {
-                    Text("Trial \(trial.id)")
-                        .font(.display(20, relativeTo: .headline))
-                        .padding(.bottom, 34)
-                }
-                if let trial = model.options.trial {
-                    ForceMark(player: .red, size: markSize)
-                        .scaleEffect(hasClosed || reduceMotion ? 1 : 0.9)
-                        .padding(.bottom, 26)
-                    LordGreeting(trial: trial)
-                } else {
-                    forces
-                }
-                Spacer(minLength: 12)
-                terms
+            Group {
+                if let trial = model.options.trial { announcement(of: trial) } else { duel }
             }
             .foregroundStyle(Theme.bone)
             .multilineTextAlignment(.center)
             .opacity(showsNames ? 1 : 0)
-            .padding(.horizontal, 24)
-            .padding(.vertical, 28)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background { veil.ignoresSafeArea() }
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -56,6 +37,54 @@ struct MatchIntroView: View {
     }
 
     private var markSize: CGFloat { verticalSizeClass == .compact ? 76 : 132 }
+
+    private var duel: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 12)
+            forces
+            Spacer(minLength: 12)
+            terms
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 28)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { veil.ignoresSafeArea() }
+    }
+
+    /// The lord himself stands on the field, above or beside the words.
+    private func announcement(of trial: Trial) -> some View {
+        GeometryReader { proxy in
+            let layout = MenuLayout(size: proxy.size)
+            VStack(spacing: 0) {
+                if !layout.isWide { Spacer(minLength: 12) }
+                HStack(spacing: 10) {
+                    ForceMark(player: .red, size: 26)
+                    Text("Trial \(trial.id)")
+                        .font(.display(20, relativeTo: .headline))
+                }
+                .padding(.bottom, 8)
+                LordGreeting(trial: trial)
+                    .padding(.bottom, 24)
+                terms
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 28)
+            .frame(width: layout.isWide ? layout.columnWidth + 48 : proxy.size.width)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+            .background { shade(isWide: layout.isWide).ignoresSafeArea() }
+        }
+    }
+
+    /// Dark behind the words only, so that the lord stays in sight.
+    private func shade(isWide: Bool) -> some View {
+        LinearGradient(
+            stops: [
+                .init(color: Theme.void.opacity(reduceTransparency ? 1 : 0.9), location: 0),
+                .init(color: Theme.void.opacity(reduceTransparency ? 1 : 0.72), location: 0.32),
+                .init(color: Theme.void.opacity(0), location: 0.58)
+            ],
+            startPoint: isWide ? .trailing : .bottom, endPoint: isWide ? .leading : .top)
+    }
 
     /// Dark behind the words, thinner towards the edges, where the field shows through.
     private var veil: some View {
