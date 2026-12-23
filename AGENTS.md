@@ -1,20 +1,28 @@
 # AGENTS.md
 
-Instructions for coding agents working on **dots**, an iOS game.
+Instructions for coding agents working on **Vigil and Brood**, an iOS game. The project, target
+and bundle ID are still called Dots.
 
 ## Stack
 
 - iOS 27 SDK (Xcode 27 or later), minimum iOS **18.0**
 - Swift 6 language mode; code is `@MainActor` by default (build setting)
-- SwiftUI for app structure, menus and HUD; SpriteKit for gameplay
+- SwiftUI for app structure, menus and HUD; our own Metal renderer for the battlefield
+- iPhone 15 Pro, iPad with M1, iPad mini with A17 Pro, or later: `Config/Info.plist` requires
+  `metal` and `iphone-performance-gaming-tier`
 - iPhone (portrait) and iPad (all orientations)
 - No third-party dependencies. Ask before adding one.
 
 ## Game
 
-A two-player strategy game on math paper, for two people on one device or one
-player against the computer (easy or hard). The grid is endless. Before a match,
-players choose the score to win and who starts.
+A strategy game of an army, the Vigil, against monsters, the Brood, on an endless field of
+stone squares. Two people play on one device, or one plays the computer (easy, hard or
+master). Before a match, players choose the score to win and who starts. In Trials, one
+player faces nine lords of the Brood in turn, each with its own skill and weather.
+
+In code a fighter is a dot, a ring is a loop, the Vigil is `Player.black` and the Brood is
+`Player.red`. The rules below use the code's words. On screen, say fighter, ring and square,
+never dot, loop or crossing.
 
 - Players take turns placing one dot in the middle of an empty square.
 - Dots connect to all eight neighbors. A closed loop of a player's dots around
@@ -51,22 +59,31 @@ players choose the score to win and who starts.
 ## Layout
 
 - `Dots/DotsApp.swift`: app entry point
-- `Dots/ContentView.swift`: moves between home, setup, settings and the match
-- `Dots/UI/`: theme, home, skills, setup, settings, rules and result screens
-- `Dots/Audio/`: `Feedback.swift` (sounds, music, haptics, setting keys), WAV sounds
-  and `music.m4a`
-  - The music is a lossless loop, exactly 40 bars. Don't re-encode it as AAC or MP3,
-    which add silence at the ends
-  - The sounds are made with [earshot](https://github.com/Leonxlnx/earshot): paper,
-    pencil and stamp for the board, marimba for good news, piano for bad news. Tonal
-    ones are in D major or B minor, to fit the music. Placing a dot has four takes a player
-- `Dots/Rules/`: rules, skills, computer player and capture outlines. Plain Swift only
-- `Dots/Game/GameModel.swift`: one match; turns, the Frenzy clock and
-  the computer's moves
-- `Dots/Game/GameView.swift`: score, status, skill bar, and the view hosting the scene
-- `Dots/Game/GameScene.swift`: draws the board, moves the camera, handles gestures
-- `DotsTests/`: tests for the rules and the match screen
-- `Dots/Assets.xcassets`: colors, images, app icon
+- `Dots/ContentView.swift`: moves between home, trials, setup, settings and the match
+- `Dots/UI/`: theme, crests, skill sigils, home, trials, skills, setup, settings, rules and
+  result screens
+- `Dots/Rules/`: rules, skills, trials, saved matches and the computer player. Plain Swift
+  only. If a rule change makes old moves play out differently, raise `MatchRecord.version`
+- `Dots/Game/`: `GameModel.swift` (one match: turns, clock, undo, the computer's moves),
+  `GameView.swift` and the HUD, `SavedMatch.swift`, and First Light, the first match (`FirstMatch*`)
+- `Dots/Render/`: the battlefield. `BoardStage` turns the board into things to draw and
+  `BoardCamera` looks at them, both without Metal; `BoardRenderer` draws; `BoardView` hosts it and
+  handles gestures. `WorldCore.h` holds all shading and must stay valid as both Metal and
+  GLSL ES 3.00
+- `Dots/Models/`: models (`.unit`) and textures (`.ktx`), made by `tools/forge/`. Don't edit by hand
+- `Dots/Audio/`: `Feedback.swift` (what plays when, setting keys), `SoundEngine.swift` (music,
+  ambience, reverb, ducking), `Haptics.swift`, and the sounds. Everything is lossless, 48 kHz
+  - `music.m4a` is a lossless loop, exactly 40 bars, and the two `ambience-*` files are loops too.
+    Don't re-encode them as AAC or MP3, which add silence at the ends
+  - Effects are layered from CC0 recordings. Tonal ones are in D or A, to fit the music. A
+    landing has four takes a player and falls `BoardTiming.fall` after the move
+- `DotsTests/`: tests for the rules, the stage and the screens
+- `assets/textures/`: texture sources, as PNG
+- `tools/forge/`: makes the models and textures with Blender. `python3 tools/forge/check.py` checks them
+- `tools/lookdev/`: draws a scene with the game's own shading and models, without a Mac
+- `docs/DESIGN.md`: the look, the world and how the parts fit. Read it before visual work
+- `docs/CREDITS.md`: the source and licence of every model, texture and sound. Only use our own
+  or CC0 material, and list it there
 
 `Dots/` and `DotsTests/` are synchronized folders: new files in them join their
 target automatically. Don't edit `project.pbxproj` just to add, move or delete files.
@@ -115,13 +132,13 @@ locally; use the Actions run. Never report a change as built or tested when it w
 
 **Gameplay code**
 - Keep rules, scoring and level data in plain Swift types that don't import
-  SpriteKit. Scenes draw state and forward input.
-- In `update(_:)`, scale movement by elapsed time, never by frame count:
+  SwiftUI or Metal. The stage draws state and forwards input.
+- Scale movement by elapsed time, never by frame count:
   displays run at 60 or 120 Hz. Clamp the elapsed time after a pause.
-- Avoid creating nodes, textures or other objects every frame. Reuse them.
-- Lay out from the scene's size and the safe area, never fixed screen sizes.
-  The world is fixed at `GameScene.spacing` points per step and the camera moves
-  over it. The board can hold hundreds of dots, so add nodes, don't rebuild them.
+- Avoid creating buffers, textures or other objects every frame. Reuse them.
+- Lay out from the view's size and the safe area, never fixed screen sizes.
+  The world is fixed at one unit per square and the
+  camera moves over it. The board can hold hundreds of fighters, so keep them instanced.
 - Pause gameplay when the app leaves the foreground.
 
 **Swift**
@@ -130,10 +147,11 @@ locally; use the Actions run. Never report a change as built or tested when it w
 - Avoid force unwraps and `try!`.
 
 **Design**
-- Ink and red pen on math paper: use `Theme` colors, `Font.game`, `IconButton`
-  and `ChunkyButtonStyle`. The app is always light.
-- The logo is a black loop around a red dot. It is the app icon, and the "o" in
-  the `Logo` image.
+- Dark, grave and grounded: bone and gold for the Vigil, ember for the Brood. Use `Theme` colors,
+  `Font.display` for titles, `Font.ui` for text, and the button styles in `Dots/UI/`. The app is always dark.
+- Fighters stand in the middle of squares and stay within 0.45 of a step from it. They must
+  differ by outline at play size, not only by color.
+- Judge models and light in `tools/lookdev/`, not in Blender.
 
 **Player experience**
 - Make touch targets at least 44x44 pt.
