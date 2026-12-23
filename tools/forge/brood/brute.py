@@ -167,26 +167,37 @@ def head(s, giant=False):
     for x, d in ((.018, .020), (-.014, .014)): s.horn([jw(x, .178, -.160), jw(x * 1.1, .186, -.172 - d * .5), jw(x * .8, .180, -.176 - d)], [.010, .008, .001], rings=110, ring=.0015)
     s.part = HEAD
     # throat: heat far behind the teeth
-    s.sweep([at(0, .150, -.098), at(0, .07, -.088), at(0, -.030, -.066)], [.034, .056, .040], [.75, .62, .7], k=.006, op=1, mat=HOT, heat=.55, reach=.07)
-    s.sweep([at(0, .005, -.074), at(0, -.05, -.066)], [.030, .040], .8, op=2, heat=1.0, reach=.035)
-    for q in ((0, .06, -.09), (0, -.01, -.07)): s.hot.append((*at(*q), .022))
+    deep = dict(heat=.30, reach=.085) if giant else dict(heat=.55, reach=.07)
+    s.sweep([at(0, .150, -.098), at(0, .07, -.088), at(0, -.030, -.066)], [.034, .056, .040], [.75, .62, .7], k=.006, op=1, mat=HOT, **deep)
+    if giant:       # seen from below and very large: a small core far back, with ribs and a tongue dark against it
+        s.sweep([at(0, -.020, -.070), at(0, -.062, -.062)], [.010, .020], .8, op=2, heat=1.0, reach=.060)
+        for i, f in enumerate((-.006, .022, .050, .080)):
+            w = .036 + .005 * i; s.sweep([at(-w, f + .006, -.108), at(-w * .8, f, -.070), at(.003, f - .004, -.056 - i * .003), at(w * .8, f, -.070), at(w, f + .006, -.108)], [.006, .0065, .0075, .0065, .006], .9, k=.004, rough=.003, freq=60, fibres=3, depth=.0012)
+        s.sweep([at(.002, -.020, -.112), at(-.003, .050, -.108), at(.004, .110, -.112), at(.010, .140, -.106)], [.026, .028, .018, .004], .45, (0, 0, 1), k=.006, fibres=6, depth=.003, rough=.004, freq=40)
+        s.hot.append((*at(0, -.045, -.066), .016))
+        # embers banked behind the teeth: what the soldier sees of its fire when the head is bent over him
+        s.part = JAW; s.sweep([jw(-.050, .050, -.112), jw(-.038, .105, -.108), jw(0, .140, -.108), jw(.038, .105, -.108), jw(.050, .050, -.112)], [.013, .017, .018, .017, .013], .9, (0, 0, 1), k=.002, mat=HOT, heat=.50, reach=.001, fibres=5, depth=.004, rough=.008, freq=45)
+        s.part = HEAD
+    else:
+        s.sweep([at(0, .005, -.074), at(0, -.05, -.066)], [.030, .040], .8, op=2, heat=1.0, reach=.035)
+        for q in ((0, .06, -.09), (0, -.01, -.07)): s.hot.append((*at(*q), .022))
     # torn hide stretched between the jaws
     for x, f, r in ((.088, .040, .0065), (.080, .056, .0045), (.085, .022, .008)):
         s.sweep([at(x - .004, f + .008, -.030), at(x - .012, f + .004, -.080), at(x - .006, f - .004, -.125)], [r * 1.7, r, r * 1.9], .6, (1, -.4, 0), k=.010, mirror=True, vary=.002, fibres=3, depth=.0015)
     # teeth: crowded, uneven, no two alike; the back ones small, the front ones long
-    rng = np.random.default_rng(5)
+    rng = np.random.default_rng(5); bite = .66 if giant else 1      # shorter teeth, so that a nearly shut mouth still shows light
     up = [(.058, .068, .020), (.055, .084, .026), (.050, .100, .024), (.045, .116, .036), (.039, .134, .058), (.030, .152, .034), (.020, .168, .044), (.007, .178, .030)]
     lo = [(.066, .070, .024), (.061, .088, .030), (.055, .106, .026), (.049, .124, .036), (.032, .160, .030), (.019, .176, .038), (.006, .182, .026)]
     for sd in (1, -1):
         s.part = HEAD
         for x, f, ln in up:
             if (sd, f) == (-1, .152): continue
-            ln *= rng.uniform(.8, 1.2); r = .0055 + ln * .11; p = at(x * sd, f, -.056)
+            ln *= rng.uniform(.8, 1.2) * bite; r = .0055 + ln * .11; p = at(x * sd, f, -.056)
             s.horn([p + (0, .004, .014), p + (.002 * sd, -.003, -ln * .4), p + (rng.normal(0, .003), .004, -ln)], [r, r * .8, .0006], mat=TOOTH, rings=0, ring=0, k=.002, flat=.85)
         s.part = JAW
         for x, f, ln in lo:
             if (sd, f) == (1, .106): continue
-            ln *= rng.uniform(.8, 1.2); r = .0055 + ln * .11; p = jw(x * sd, f, -.130)
+            ln *= rng.uniform(.8, 1.2) * bite; r = .0055 + ln * .11; p = jw(x * sd, f, -.130)
             s.horn([p - (0, 0, .014), p + (.003 * sd, -.003, ln * .4), p + (rng.normal(0, .003), .003, ln)], [r, r * .8, .0006], mat=TOOTH, rings=0, ring=0, k=.002, flat=.85)
     s.part = JAW     # tusks, the right one snapped
     s.horn([jw(.050, .135, -.140), jw(.071, .162, -.122), jw(.080, .176, -.075), jw(.072, .186, -.025)], [.016, .0165, .012, .0008], rings=60, ring=.0015, mat=TOOTH, k=.004)

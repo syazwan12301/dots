@@ -21,6 +21,8 @@ FIGHTERS = {"shieldbearer", "halberdier", "veteran", "ravener", "brute", "maw", 
 CLIPS = {"idle": (3, 4, True), "arrive": (0.7, 0.7, False), "brace": (0.4, 0.4, False), "strike": (0.6, 0.6, False), "cheer": (1, 4, True)}
 HIT = 0.30
 TRIANGLES = (9900, 3300, 900)
+# The title's giant is seen once, large and only at rest, so he has one level of detail and one clip.
+STILL = {"giant": 40_000}
 MOST_BYTES = 120_000_000
 
 
@@ -48,8 +50,9 @@ def check_unit(path):
             bad.append(f"level {i} has {l['count']} indices")
         if i and l["maxHeightInPixels"] >= info["lods"][i - 1]["maxHeightInPixels"]:
             bad.append("levels of detail must go from large to small")
-    if len(info["lods"]) != 3:
-        bad.append(f"{len(info['lods'])} levels of detail instead of 3")
+    levels = 1 if name in STILL else 3
+    if len(info["lods"]) != levels:
+        bad.append(f"{len(info['lods'])} levels of detail instead of {levels}")
     if not np.isfinite(v["position"]).all() or not np.isfinite(v["uv"]).all():
         bad.append("a position or UV isn't a number")
     if (v["weights"].astype(int).sum(1) != 255).any():
@@ -74,7 +77,7 @@ def check_unit(path):
         return bad, notes
 
     counts = [l["count"] // 3 for l in info["lods"]]
-    for i, (have, most) in enumerate(zip(counts, TRIANGLES)):
+    for i, (have, most) in enumerate(zip(counts, (STILL[name],) if name in STILL else TRIANGLES)):
         if have > most:
             bad.append(f"level {i} has {have} triangles; {most} is the most")
     if len(unit.bones) > 40:
@@ -89,7 +92,10 @@ def check_unit(path):
     if name in FIGHTERS and not 0.6 <= tall <= 1.27:
         bad.append(f"{tall:.2f} tall at rest")
 
+    coarse = len(info["lods"]) - 1
     for clip, (least, most, loops) in CLIPS.items():
+        if name in STILL and clip != "idle":
+            continue
         if clip not in unit.clips:
             bad.append(f"no clip {clip}")
             continue
@@ -99,7 +105,7 @@ def check_unit(path):
             bad.append(f"{clip} lasts {seconds:.2f} s instead of {least}–{most} s" if least != most else f"{clip} lasts {seconds:.2f} s instead of {least} s")
         if bool(c["loop"]) != loops:
             bad.append(f"{clip} must {'loop' if loops else 'not loop'}")
-        poses = [unit.posed(c["first"] + f, 2) for f in range(c["count"])]
+        poses = [unit.posed(c["first"] + f, coarse) for f in range(c["count"])]
         low = np.array([q[:, 1].min() for q in poses])
         reach = np.array([np.hypot(q[:, 0], q[:, 2]).max() for q in poses])
         step = np.array([np.linalg.norm(b - a, axis=1).max() for a, b in zip(poses, poses[1:])])
@@ -110,7 +116,7 @@ def check_unit(path):
         if clip in ("idle", "brace", "cheer"):
             if low.min() < -0.03 or low.max() > 0.03:
                 bad.append(f"{clip}: feet are between {low.min():.3f} and {low.max():.3f} above the ground")
-            if reach.max() > 0.47:
+            if reach.max() > 0.47 and name not in STILL:
                 (bad if reach.max() > 0.55 else notes).append(f"{clip} reaches {reach.max():.2f} from the middle; 0.45 is the most")
         if clip == "arrive":
             hit = round(HIT * c["fps"])
@@ -122,10 +128,10 @@ def check_unit(path):
             hit = round(HIT * c["fps"])
             if abs(int(np.argmax(step)) + 1 - hit) > 3:
                 notes.append(f"strike: fastest at {(np.argmax(step) + 1) / c['fps']:.2f} s, but the blow should land at {HIT} s")
-    start = [unit.posed(unit.clips[c]["first"], 2) for c in ("idle", "arrive", "brace", "strike") if c in unit.clips]
+    start = [unit.posed(unit.clips[c]["first"], coarse) for c in ("idle", "arrive", "brace", "strike") if c in unit.clips]
     if "arrive" in unit.clips and "idle" in unit.clips:
         c = unit.clips["arrive"]
-        jump = np.linalg.norm(unit.posed(c["first"] + c["count"] - 1, 2) - start[0], axis=1).max()
+        jump = np.linalg.norm(unit.posed(c["first"] + c["count"] - 1, coarse) - start[0], axis=1).max()
         if jump > 0.12:
             notes.append(f"arrive ends {jump:.2f} away from where idle starts")
     return bad, notes
