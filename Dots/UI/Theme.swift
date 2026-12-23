@@ -232,7 +232,9 @@ private struct Scrim: View {
                 ],
                 startPoint: edge == .top ? .top : .bottom,
                 endPoint: edge == .top ? .bottom : .top)
-                .frame(height: height)
+                // Never taller than the screen, where it would miss the edge it belongs to.
+                .frame(maxHeight: height)
+                .layoutPriority(1)
             if edge == .top { Spacer(minLength: 0) }
         }
         .ignoresSafeArea()

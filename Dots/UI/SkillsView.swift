@@ -133,9 +133,9 @@ struct SkillsView: View {
                 Text(skill.title)
                     .font(.ui(.caption))
                     .foregroundStyle(Theme.bone.opacity(isShown ? 1 : 0.8))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .dynamicTypeSize(...(layout.isRoomy ? DynamicTypeSize.xxxLarge : .xLarge))
+                    // Never squeezed: caption is as small as text gets.
+                    .fixedSize()
+                    .dynamicTypeSize(...(layout.isRoomy ? DynamicTypeSize.xxxLarge : .xxLarge))
             }
             // At three the rest step back, but can still be read.
             .opacity(isTaken || isShown || !loadout.isFull ? 1 : 0.6)
@@ -144,6 +144,7 @@ struct SkillsView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(skill.title))
+        .accessibilityShowsLargeContentViewer { Text(skill.title) }
         .accessibilityValue(isTaken ? "Taken" : "")
         .accessibilityAddTraits(isShown ? .isSelected : [])
     }

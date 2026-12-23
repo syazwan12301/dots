@@ -23,6 +23,7 @@ struct InterfaceFrame<Content: View>: View {
                 // Part of the safe area, so that shades still reach the edges of the screen.
                 .safeAreaPadding(insets.leading < insets.trailing ? .leading : .trailing, missing)
                 .environment(\.interfaceScale, layout.controlScale)
+                .environment(\.isShortInterface, layout.isShort)
                 .dynamicTypeSize(layout.isRoomy ? larger : typeSize)
         }
     }
@@ -39,10 +40,20 @@ private struct InterfaceScaleKey: EnvironmentKey {
     static let defaultValue: CGFloat = 1
 }
 
+private struct ShortInterfaceKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
     /// How large controls are, compared with a usual iPhone.
     var interfaceScale: CGFloat {
         get { self[InterfaceScaleKey.self] }
         set { self[InterfaceScaleKey.self] = newValue }
+    }
+
+    /// Whether an upright screen is too low for the usual sizes, such as on an iPhone Duo.
+    var isShortInterface: Bool {
+        get { self[ShortInterfaceKey.self] }
+        set { self[ShortInterfaceKey.self] = newValue }
     }
 }

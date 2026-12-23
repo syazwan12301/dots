@@ -12,6 +12,8 @@ struct ResultView: View {
     let onExit: () -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
+    /// The words then stay in the lower half, below the ring.
+    @Environment(\.isShortInterface) private var isShort
 
     var body: some View {
         ViewThatFits(in: .vertical) {
@@ -20,19 +22,19 @@ struct ResultView: View {
                 .defaultScrollAnchor(.bottom)
         }
         .frame(maxWidth: .infinity)
-        .scrim(.bottom, height: 660)
+        .scrim(.bottom, height: isShort ? 440 : 660)
         .accessibilityAddTraits(.isModal)
     }
 
     private var column: some View {
         VStack(spacing: 0) {
             Text(title)
-                .font(.display(52, relativeTo: .largeTitle))
-                .lineLimit(2)
+                .font(.display(isShort ? 36 : 52, relativeTo: .largeTitle))
+                .lineLimit(isShort ? 1 : 2)
                 .minimumScaleFactor(0.6)
                 .accessibilityAddTraits(.isHeader)
             Text(subtitle)
-                .font(.display(20, relativeTo: .headline))
+                .font(.display(isShort ? 17 : 20, relativeTo: .headline))
                 .boneText(0.85)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 2)
@@ -44,7 +46,7 @@ struct ResultView: View {
                     .accessibilityHidden(true)
                 score(for: .red)
             }
-            .padding(.vertical, 18)
+            .padding(.vertical, isShort ? 8 : 18)
             buttons
         }
         .foregroundStyle(Theme.bone)
@@ -58,9 +60,9 @@ struct ResultView: View {
     private func score(for player: Player) -> some View {
         let isWinner = player == winner
         return HStack(spacing: 14) {
-            ForceMark(player: player, size: 34, isLit: isWinner)
+            ForceMark(player: player, size: isShort ? 28 : 34, isLit: isWinner)
             Text(model.board.score(for: player), format: .number)
-                .font(.display(isWinner ? 58 : 44, relativeTo: .largeTitle))
+                .font(.display((isWinner ? 58 : 44) * (isShort ? 0.75 : 1), relativeTo: .largeTitle))
                 .monospacedDigit()
                 .opacity(isWinner || contrast == .increased ? 1 : 0.75)
                 .frame(minWidth: 52)
