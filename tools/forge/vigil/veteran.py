@@ -55,11 +55,12 @@ def cloak():
     c = [V(.078, .01, 1.385), V(.176, .01, 1.352), V(.262, .012, 1.190)]; o = [V(.118, 0, 1.495), V(.285, 0, 1.490), V(.392, .008, 1.236)]
     P, f = cloth.solid(sweep(c, o, [.120, .180, .118], (-125, 125))); hit.append((P, f)); hit.append((P * V(-1, 1, 1), f[:, ::-1]))
     P, f = cloth.solid(limb(SHOULDER, WRIST, (0, -1, 0), [.09, .085, .08, .075], [.09, .085, .08, .075], [.09, .085, .08, .075])); hit.append((P, f))
-    G = cloth.drape('cloak', grid, np.where(v < .025, 1.0, 0), hit, frames=65, soften=(1, 1.3), bend=1.5, mass=.5, gap=.008)[::-1]; form, cut = sheet(G), ragged(47, 15, .40)
+    G = cloth.drape('cloak', grid, np.where(v < .025, 1.0, 0), hit, frames=65, soften=(1.6, 2.4), bend=1.5, mass=.5, gap=.008)[::-1]; form, cut = sheet(G), ragged(47, 15, .40)
     def skin(P):
         x, y, z = P.T; s = smooth(.10, .30, x); arm = .45 * s * smooth(1.18, 1.38, z); top = smooth(1.42, 1.24, z) * (1 - arm); a, b = smooth(1.15, .92, z), smooth(.74, .50, z); k = smooth(.95, .75, z)
         return {'chest': 1 - top - arm, 'upper_arm.L': arm, 'cloak.1': top * (1 - s) * (1 - a), 'cloak.2': top * (1 - s) * a * (1 - b), 'cloak.3': top * (1 - s) * a * b, 'drape.1': top * s * (1 - k), 'drape.2': top * s * k}
-    big = big_folds(((.17, .075, .9), (.44, .080, 1), (.80, .070, .9)), .120)
+    side, low = big_folds(((.17, .090, .9), (.43, .095, 1), (.84, .080, .8)), .100), big_folds(((.645, .070, 1),), .085, top=.55)
+    big = lambda u, v: side(u, v) + low(u, v)  # the middle fold opens below the ring
     def d(p, u, v, P, e, m): worn(p, u, v, m, big); return hem(p, u, v, P, e, m) + sign(p, P * np.where(P[..., 1:2] > .08, 1, 9), V(.075, 0, 1.10), .125, m, .017)
     yield Part('cloak', raised(torn(form, cut), lambda u, v: .020 * smooth(.45, .75, v) * smooth(1, .93, v) + big(u, v)), 40, TORN + [.36, .46, .56, .66, .76, .86, .94, 1], 'wool', skin, rim=(.004, .004, .005, .004), detail=d, density=.66, lining=.006, look={'mud': 1.5, 'apart': 1, 'tone': (.036, .032, .033)}, flip=False)
     c = V(-.045, -.195, 1.415); n = unit(V(-.2, -1, .35)); g = unit(np.cross(n, V(0, 0, 1))); k = np.cross(n, g)

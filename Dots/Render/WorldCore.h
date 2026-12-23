@@ -995,6 +995,14 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
         s.albedo *= 1.0 - 0.78 * living * smoothstep(0.47, 0.34, middleAway) * (1.0 - brood);
         s.emission += molten(0.92) * crown * loud * (1.25 + 2.2 * b.y);
         haze += EMBER * loud * inside2 * 0.16 * exp(-abs(middleAway - 0.40) * 18.0);
+        if (b.y > 0.01 && U.turn.z > 1.5 && length(cell - U.turn.xy) < 0.5) {
+            // The newest monster breaks the slab as it lands. The cracks cool with its flash.
+            float turned2 = fract(turnAngle * 0.1591549 + lot.x + 0.10 * (noise2(local * 9.0 + cell) - 0.5)) * 7.0;
+            float spoke = abs(fract(turned2) - 0.5) * 0.8975979 * middleAway;
+            float span = 0.30 + 0.20 * hash1(cell + floor(turned2) * 3.7);
+            float thin = 0.020 * smoothstep(span, 0.10, middleAway);
+            s.emission += molten(0.45 + 0.6 * b.y) * smoothstep(thin + width, thin * 0.3, spoke) * smoothstep(span, span * 0.7, middleAway) * b.y * 1.6;
+        }
     }
 
     if (brood > 0.0) {

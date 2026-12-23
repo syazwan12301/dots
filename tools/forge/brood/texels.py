@@ -28,6 +28,7 @@ def bake(o, high, name, out, size=1024):
         a = np.empty(len(items) * w, kind); items.foreach_get(key, a); return a.reshape(-1, w)
     L = read(m.loop_triangles, 'loops', 3, 'i4'); co = read(m.vertices, 'co', 3)[read(m.loops, 'vertex_index', 1, 'i4')[:, 0]]
     N, T, S, uv = read(m.loops, 'normal', 3), read(m.loops, 'tangent', 3), read(m.loops, 'bitangent_sign', 1), read(m.uv_layers.active.data, 'uv', 2)
+    sharp = .0016 if size <= 1024 else .0011      # how wide each texel looks
     owner = np.full((size, size), -1, 'i4'); bary = np.zeros((size, size, 3), 'f4')
     _raster(uv[L].astype('f8'), size, owner, bary)
     ys, xs = np.nonzero(owner >= 0); tri = L[owner[ys, xs]]; b = bary[ys, xs][:, :, None]
@@ -41,7 +42,7 @@ def bake(o, high, name, out, size=1024):
             _, k = tree.query(q, k=10, workers=2)
             d = v[k] - P[:, None]; h = np.einsum('ijk,ik->ij', d, M); side = np.linalg.norm(d - h[..., None] * M[:, None], axis=2)
             face = np.einsum('ijk,ik->ij', nh[k], M)
-            w = np.exp(-(side / .0016) ** 2) * np.clip(face + .15, .0, 1) + 1e-7 * np.exp(-side * 200)
+            w = np.exp(-(side / sharp) ** 2) * np.clip(face + .15, .0, 1) + 1e-7 * np.exp(-side * 200)
             w /= w.sum(1, keepdims=True); hit = (w * h).sum(1); q = P + M * np.clip(hit, -.03, .03)[:, None]
         for key, src in (('n', nh), ('color', high['color']), ('orm', high['orm']), ('heat', high['heat'][:, None])): got[key][i] = (src[k] * w[..., None]).sum(1)
     g = unit(got['n']); bt = np.cross(n, t) * s

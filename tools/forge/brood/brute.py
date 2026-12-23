@@ -135,7 +135,7 @@ def leg(s, side, J=J):
         s.horn([p2 - d * .01 + (0, 0, .004), p2 + d * .022 + (0, 0, .007), p2 + d * .046 + (0, 0, -.017)], [.0135, .0105, .001], rings=120, ring=.0012, k=.003)
 
 
-def head(s):
+def head(s, giant=False):
     s.part = HEAD
     c = np.array((0, -.215, .900))
     at = lambda x, f, z: c + (x, -f, z)      # x across, f forward, z up
@@ -158,7 +158,9 @@ def head(s):
         s.sweep([at(-.034 + i * .003, f - .010, -.012 - i * .005), at(.002, f + .008, .006 - i * .007), at(.034 - i * .003, f - .010, -.012 - i * .005)], [.002, .0045, .002], k=.004, mat=BONE)
     # lower jaw: a long straight trap, hinged far back
     s.part = JAW
-    jw = lambda x, f, z: at(x, f, z)
+    # The giant of the title keeps its mouth shut: the same jaw, turned up about its hinge until the teeth cross.
+    a = np.radians(15 if giant else 0); hinge = (-.030, -.050)
+    jw = lambda x, f, z: at(x, hinge[0] + (f - hinge[0]) * np.cos(a) - (z - hinge[1]) * np.sin(a), hinge[1] + (f - hinge[0]) * np.sin(a) + (z - hinge[1]) * np.cos(a))
     s.sweep([jw(.088, -.030, -.050), jw(.086, .006, -.112), jw(.060, .085, -.140), jw(.026, .160, -.150)], [.018, .026, .024, .022], [.8, .75, .8, .9], (1, 0, 0), k=.010, mat=BONE, rough=.005, mirror=True)
     s.sweep([jw(-.028, .162, -.150), jw(0, .176, -.152), jw(.028, .162, -.150)], [.022, .025, .022], k=.008, mat=BONE, rough=.005)
     s.sweep([jw(0, -.01, -.120), jw(0, .08, -.150), jw(0, .15, -.158)], [.070, .052, .030], .30, k=.010, mat=HIDE, fibres=6, depth=.003)
@@ -193,10 +195,14 @@ def head(s):
     s.sweep([at(.040, .080, -.006), at(.062, .054, .004)], [.0050, .0062], .8, (0, .4, 1), k=.001, mat=HOT, op=0, mirror=True, heat=.8, reach=.001)
     # horns
     L = [at(.060, -.030, .045), at(.125, -.050, .075), at(.200, -.030, .100), at(.248, .040, .150), at(.240, .115, .235), at(.205, .150, .315)]
-    s.horn(L, [.044, .042, .037, .030, .018, .0015], rings=48, ring=.0045, k=.010, flat=.80, up=(0, .5, 1), twist=.7, fibres=5, depth=.005, rough=.003, freq=40, n=44)
-    R = [at(-.060, -.030, .045), at(-.125, -.055, .070), at(-.205, -.045, .090), at(-.258, .015, .130), at(-.266, .060, .175)]
-    s.horn(R, [.046, .044, .039, .034, .030], rings=48, ring=.0045, k=.010, flat=.80, up=(0, .5, 1), twist=.7, fibres=5, depth=.005, rough=.004, freq=50, n=40)
-    s.sweep([at(-.262, .095, .215), at(-.264, .066, .182), at(-.240, .055, .200)], [.034, .022, .018], op=1, k=.001, mat=BONE, rough=.014, freq=60)
+    if giant:      # both horns whole, and longer
+        L = [at(.060, -.030, .045), at(.130, -.055, .070), at(.215, -.045, .092), at(.285, .020, .135), at(.300, .095, .220), at(.272, .150, .325), at(.225, .175, .400)]
+        s.horn([p * (-1, 1, 1) + (0, .006, -.008 * i / 6) for i, p in enumerate(L)], [.044, .043, .039, .033, .024, .013, .0012], rings=48, ring=.0045, k=.010, flat=.80, up=(0, .5, 1), twist=.7, fibres=5, depth=.005, rough=.003, freq=40, n=44)
+    else:
+        R = [at(-.060, -.030, .045), at(-.125, -.055, .070), at(-.205, -.045, .090), at(-.258, .015, .130), at(-.266, .060, .175)]
+        s.horn(R, [.046, .044, .039, .034, .030], rings=48, ring=.0045, k=.010, flat=.80, up=(0, .5, 1), twist=.7, fibres=5, depth=.005, rough=.004, freq=50, n=40)
+        s.sweep([at(-.262, .095, .215), at(-.264, .066, .182), at(-.240, .055, .200)], [.034, .022, .018], op=1, k=.001, mat=BONE, rough=.014, freq=60)
+    s.horn(L, [.044, .043, .039, .033, .024, .013, .0012] if giant else [.044, .042, .037, .030, .018, .0015], rings=48, ring=.0045, k=.010, flat=.80, up=(0, .5, 1), twist=.7, fibres=5, depth=.005, rough=.003, freq=40, n=44)
     for a, b, t, r in (((.090, .005, .040), (.130, .030, .058), (.146, .072, .088), .014), ((.096, -.02, .0), (.138, .0, .0), (.158, .037, .018), .011)):   # lesser horns
         s.horn([at(*a), at(*b), at(*t)], [r, r * .8, .001], rings=80, ring=.0016, mirror=True, vary=.005, k=.006, fibres=3, depth=.002)
     s.part = 0
@@ -283,12 +289,12 @@ def crouch(p):
     return p * (.885, .885, .95)
 
 
-def build(vox=.004):
-    s = Sculpt((-.50, -.44, -.015), (.50, .36, 1.27), vox)
+def build(vox=.004, giant=False):
+    s = Sculpt((-.50, -.44, -.015), (.50, .36, 1.34 if giant else 1.27), vox)
     torso(s)
     for sd, b in ((1, 1.04), (-1, 1.14)): arm(s, sd, b); leg(s, sd)
-    plates(s); head(s); furnace(s); s.keep_base(); fissures(s)
-    return finished(s, crouch)
+    plates(s); head(s, giant); furnace(s); s.keep_base(); fissures(s)
+    return finished(s, crouch, .0050 if giant else .0072)
 
 
 JOINTS = {k: crouch(v) for k, v in J.items()}

@@ -468,7 +468,7 @@ def smoothstep(a, b, x):
     t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
 
 
-def finished(s, warp):
+def finished(s, warp, step=.0072):
     """The meshes and points the next steps need, after a last change of posture."""
     m = s.mesh(); n = normals(m['v'], m['f']); shade = np.zeros(len(n), 'f4')
     for h, w in ((.010, .30), (.025, .35), (.050, .35), (.090, .30)):      # how closed in each spot is, from the distance field
@@ -477,5 +477,5 @@ def finished(s, warp):
     m = drop_islands(m); m['v'] = warp(m['v']).astype('f4')
     for name in ('hot', 'pale'):
         q = np.array(getattr(s, name), 'f8'); q[:, :3] = warp(q[:, :3]); m[name] = q.astype('f4')
-    m['low'] = drop_islands(s.low(), .03); m['low']['v'] = warp(m['low']['v']).astype('f4')
+    m['low'] = drop_islands(s.low(step), .03); m['low']['v'] = warp(m['low']['v']).astype('f4')
     return m

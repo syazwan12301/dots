@@ -1,4 +1,4 @@
-"""From sculpt to game: low-poly, skeleton, clips, textures, .unit. Used by ravener, brute and maw.
+"""From sculpt to game: low-poly, skeleton, clips, textures, .unit. Used by ravener, brute, maw and giant.
 
 python3 finish.py <name> <sculpt.npz> [--draft]   (the sculpt comes from `python3 <name>.py <sculpt.npz> 0.0035`)
 """
@@ -82,14 +82,14 @@ def main():
     M = importlib.import_module(name)
     d = dict(np.load(path)); low = dict(np.load(path.replace('.npz', '-low.npz'))); print('to reduce:', len(low['f']), flush=True)
     rig.reset()
-    o = reduce(low, 8900, M.FOCUS); hug(o, d['v']); o.name = name
+    o = reduce(low, getattr(M, 'TRIANGLES', 8900), M.FOCUS); hug(o, d['v']); o.name = name
     bpy.ops.object.shade_smooth()
     arm, right, rigid = M.skeleton(rig); adjust(arm, right); weigh(o, arm, low, rigid, getattr(M, 'SKIP', ()))
     clips = M.clips(rig, arm)
     bake.unwrap([o], margin=.0018, angle=70)
     os.makedirs(MODELS, exist_ok=True)
-    if '--nobake' not in sys.argv: texels.bake(o, d, name, bake.SOURCES, 512 if draft else 1024)
-    export.export_unit([o], arm, clips, os.path.join(MODELS, name + '.unit'), sockets=M.SOCKETS)
+    if '--nobake' not in sys.argv: texels.bake(o, d, name, bake.SOURCES, 512 if draft else getattr(M, 'SIZE', 1024))
+    export.export_unit([o], arm, clips, os.path.join(MODELS, name + '.unit'), lods=getattr(M, 'LODS', export.UNIT_LODS), sockets=M.SOCKETS)
     bpy.ops.wm.save_as_mainfile(filepath=path.replace('.npz', '.blend'), compress=True)
 
 
