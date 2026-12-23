@@ -6,3 +6,4 @@ build/
 *.xcresult
 *.ipa
 *.dSYM.zip
+__pycache__/

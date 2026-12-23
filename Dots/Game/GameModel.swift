@@ -1,26 +1,5 @@
 import Observation
 
-/// What the players agreed on before the match.
-struct MatchOptions: Equatable {
-    enum Opponent: String, Identifiable {
-        case friend, computer
-
-        var id: Self { self }
-    }
-
-    var opponent = Opponent.friend
-    var level = ComputerPlayer.Level.hard
-    var target = 5
-    var first = Player.black
-    var skills: [Skill] = []
-    /// Red's own skills, or nil to share black's.
-    var redSkills: [Skill]?
-    /// How long a player has to move, or nil to play without a clock.
-    var turnLimit: Duration?
-
-    static let frenzyLimit = Duration.seconds(2)
-}
-
 /// The time a player has left in Frenzy.
 struct TurnClock: Equatable {
     /// The time left when the clock last started or stopped.
@@ -34,19 +13,63 @@ struct TurnClock: Equatable {
     }
 }
 
+/// What the last loop took, for sound, haptics and the picture.
+struct Impact: Equatable {
+    /// Who closed the loop.
+    let player: Player
+    /// Enemy stones newly taken.
+    let stones: Int
+    /// What they are worth: more than `stones` if a bounty was among them.
+    let points: Int
+    /// The player's own captured stones that this set free.
+    let freed: Int
+    /// Every crossing that newly changed hands, stones or not.
+    let region: Set<Point>
+    /// The stone or skill target that closed the loop, or nil if it had none.
+    let origin: Point?
+    /// Whether it turned a deficit into the lead.
+    let isComeback: Bool
+    /// Whether the player now needs one more point to win.
+    let isMatchPoint: Bool
+
+    init?(by player: Player, at origin: Point?, from before: Board, to after: Board) {
+        let (rival, old, new) = (player.opponent, before.score(for: player), after.score(for: player))
+        guard new > old else { return nil }
+        let held = after.land(of: player)
+        region = held.subtracting(before.land(of: player))
+        self.player = player
+        self.origin = origin
+        points = new - old
+        stones = held.count { after.dot(at: $0) == rival && !(before.dot(at: $0) == rival && before.isCaptured($0)) }
+        freed = after.freedDots(of: player, since: before)
+        isComeback = old < before.score(for: rival) && new > after.score(for: rival)
+        isMatchPoint = new == after.target - 1
+    }
+}
+
 /// Runs one match: applies moves and plays the computer's turns.
 @Observable
 final class GameModel {
+    /// Sent after the board has changed. A placed dot sends one of `placed`, `captured`
+    /// or `won`. A skill sends `usedSkill`, then `captured`, `won` or `freed` if it did that too.
     enum Event: Equatable {
         case placed(Player)
+        /// `lastImpact` holds the details.
         case captured(by: Player)
+        /// This many of the player's captured dots are free again, and nobody captured any.
+        case freed(Player, dots: Int)
         case usedSkill(Skill, at: Point?)
         case missedTurn(Player)
+        /// `lastImpact` holds the winning capture.
         case won(Player)
+        /// The board is back to the start of the player's last turn.
+        case undone
     }
 
     let options: MatchOptions
     private(set) var board: Board
+    /// Every action that led to the board, for saving the match and replaying it.
+    private(set) var record: MatchRecord
     /// The skill used this turn.
     private(set) var recentSkill: Skill?
     /// The skill waiting for the player to pick a target.
@@ -55,53 +78,114 @@ final class GameModel {
     private(set) var clock: TurnClock?
     /// Whether the last turn ended because time ran out.
     private(set) var lastTurnWasMissed = false
-    /// Stops the clock, for example while a menu covers the board.
+    /// The latest capture, until the next dot or skill.
+    private(set) var lastImpact: Impact?
+    /// True for a moment after a capture, while the board shows it. The computer and the
+    /// Frenzy clock wait for it, but a person may already move.
+    private(set) var isHolding = false
+    /// True once a saved Frenzy match is opened, until `resume()`: nobody should lose time
+    /// to a match they haven't seen yet.
+    private(set) var isWaitingToResume = false
+    /// Stops the clock and the computer, for example while a menu covers the board.
     var isPaused = false {
         didSet {
             guard isPaused != oldValue else { return }
-            if isPaused { stopClock() } else { runClock() }
+            if isPaused {
+                stopClock()
+                computerTurn?.cancel()
+                computerTurn = nil
+            } else {
+                runClock()
+                if hasStarted { playComputerTurnIfNeeded() }
+            }
         }
     }
     @ObservationIgnored var onEvent: (Event) -> Void = { _ in }
     @ObservationIgnored private var computerTurn: Task<Void, Never>?
     @ObservationIgnored private var countdown: Task<Void, Never>?
+    @ObservationIgnored private var hasStarted = false
+    @ObservationIgnored private var hold: Task<Void, Never>?
+    /// The board at the start of each of the player's turns.
+    private var history: [Turn] = []
     /// True for a moment after a missed turn, so that a late tap doesn't
     /// play for the other player.
     @ObservationIgnored private var isHandingOver = false
 
-    init(options: MatchOptions) {
-        self.options = options
-        board = Self.newBoard(options)
+    private struct Turn {
+        let board: Board
+        /// How many actions had led to it.
+        let actionCount: Int
     }
 
-    private static func newBoard(_ options: MatchOptions) -> Board {
-        Board(
-            target: options.target, first: options.first,
-            skills: options.skills, redSkills: options.redSkills)
+    init(options: MatchOptions) {
+        let record = MatchRecord(options: options)
+        self.options = options
+        self.record = record
+        board = record.start
+    }
+
+    /// Goes on with a saved match, or returns nil if the record breaks the rules.
+    init?(record: MatchRecord) {
+        guard let replay = MatchReplay(record) else { return nil }
+        options = record.options
+        self.record = record
+        board = replay.start
+        for (index, step) in replay.enumerated() {
+            if startsTurn(step.before) { history.append(Turn(board: step.before, actionCount: index)) }
+            if case .use(let skill, _) = step.action { recentSkill = skill } else { recentSkill = nil }
+            lastTurnWasMissed = step.action == .missTurn
+            board = step.board
+        }
+        isWaitingToResume = isFrenzy && isUnderway
     }
 
     var isComputerTurn: Bool {
         options.opponent == .computer && board.current == .red && !board.isFinished
     }
 
+    /// How long the board shows a capture before play goes on.
+    var captureBeat: Duration { .milliseconds(isFrenzy ? 700 : 1_500) }
+
+    private var isFrenzy: Bool { options.turnLimit != nil }
+
+    /// Whether one more point wins the match for the player.
+    func isMatchPoint(for player: Player) -> Bool {
+        !board.isFinished && board.score(for: player) == board.target - 1
+    }
+
+    /// Whether the player has just won the Trial they are playing.
+    var hasBeatenTrial: Bool { options.trial != nil && board.winner == .black }
+
     var isUnderway: Bool { !board.dots.isEmpty && !board.isFinished }
 
     func name(of player: Player) -> String {
         switch (options.opponent, player) {
-        case (.friend, .black): "Black"
-        case (.friend, .red): "Red"
+        case (.friend, .black): "Onyx"
+        case (.friend, .red): "Ember"
         case (.computer, .black): "You"
-        case (.computer, .red): "Computer"
+        case (.computer, .red): options.trial?.keeper ?? "Computer"
         }
     }
 
-    /// Lets the computer open the match if it goes first.
+    /// Lets the computer play if the match opens on its turn.
     func start() {
-        if board.dots.isEmpty { playComputerTurnIfNeeded() }
+        hasStarted = true
+        playComputerTurnIfNeeded()
     }
 
+    /// Goes on with a saved Frenzy match. The turn gets its full time again.
+    func resume() {
+        guard isWaitingToResume else { return }
+        isWaitingToResume = false
+        resetClock()
+        playComputerTurnIfNeeded()
+    }
+
+    /// Whether a person may act now.
+    private var takesInput: Bool { !isComputerTurn && !isHandingOver && !isWaitingToResume }
+
     func place(at point: Point) {
-        guard !isComputerTurn, !isHandingOver else { return }
+        guard takesInput else { return }
         apply(point)
         playComputerTurnIfNeeded()
     }
@@ -112,7 +196,7 @@ final class GameModel {
             selectedSkill = nil
             return
         }
-        guard !isComputerTurn, !isHandingOver, skill.needsTarget, board.status(of: skill) == .ready else { return }
+        guard takesInput, skill.needsTarget, board.status(of: skill) == .ready else { return }
         selectedSkill = skill
     }
 
@@ -122,16 +206,39 @@ final class GameModel {
 
     /// Uses a skill for the player whose turn it is. They still place a dot after.
     func use(_ skill: Skill, at target: Point? = nil) {
-        guard !isComputerTurn, !isHandingOver else { return }
+        guard takesInput else { return }
         apply(skill, at: target)
+    }
+
+    /// Only Practice allows this: a Trial has stakes, and in a Duel it isn't one
+    /// person's to take back.
+    var canUndo: Bool {
+        options.opponent == .computer && options.trial == nil && !isFrenzy
+            && !history.isEmpty && !board.isFinished
+    }
+
+    /// Goes back to the start of the player's last turn, with any skill they used in it.
+    func undo() {
+        guard canUndo, let last = history.popLast() else { return }
+        stop()
+        recentSkill = nil
+        selectedSkill = nil
+        lastImpact = nil
+        board = last.board
+        record.actions.removeSubrange(last.actionCount...)
+        onEvent(.undone)
     }
 
     func restart() {
         stop()
+        history = []
+        lastImpact = nil
         recentSkill = nil
         selectedSkill = nil
         lastTurnWasMissed = false
-        board = Self.newBoard(options)
+        isWaitingToResume = false
+        record = MatchRecord(options: options)
+        board = record.start
         start()
     }
 
@@ -141,6 +248,20 @@ final class GameModel {
         countdown?.cancel()
         clock = nil
         isHandingOver = false
+        hold?.cancel()
+        isHolding = false
+    }
+
+    /// Lets a capture sink in before the computer or the clock goes on.
+    private func holdBeat() {
+        hold?.cancel()
+        isHolding = true
+        hold = Task {
+            try? await Task.sleep(for: captureBeat)
+            guard !Task.isCancelled else { return }
+            isHolding = false
+            if !isPaused { runClock() }
+        }
     }
 
     // MARK: - Frenzy
@@ -148,13 +269,13 @@ final class GameModel {
     private func resetClock() {
         countdown?.cancel()
         clock = nil
-        guard let limit = options.turnLimit, isUnderway, !isComputerTurn else { return }
+        guard let limit = options.turnLimit, isUnderway, !isComputerTurn, !isWaitingToResume else { return }
         clock = TurnClock(remaining: limit)
         if !isPaused { runClock() }
     }
 
     private func runClock() {
-        guard let remaining = clock?.remaining else { return }
+        guard !isHolding, clock?.end == nil, let remaining = clock?.remaining else { return }
         let end = ContinuousClock.now + remaining
         clock?.end = end
         countdown = Task {
@@ -177,9 +298,11 @@ final class GameModel {
     private func missTurn() {
         let player = board.current
         board.pass()
+        record.actions.append(.missTurn)
         clock = nil
         recentSkill = nil
         selectedSkill = nil
+        lastImpact = nil
         lastTurnWasMissed = true
         isHandingOver = !isComputerTurn
         onEvent(.missedTurn(player))
@@ -200,62 +323,109 @@ final class GameModel {
     private func apply(_ point: Point) {
         let before = board
         guard board.place(at: point) else { return }
+        remember(before)
+        record.actions.append(.place(point))
         recentSkill = nil
-        selectedSkill = nil
-        lastTurnWasMissed = false
-        resetClock()
-        report(changesSince: before, otherwise: .placed(before.current))
+        finish(from: before, at: point, sending: nil, otherwise: .placed(before.current))
     }
 
     private func apply(_ skill: Skill, at target: Point?) {
         let before = board
         guard board.use(skill, at: target) else { return }
+        remember(before)
+        record.actions.append(.use(skill, at: target))
         recentSkill = skill
-        selectedSkill = nil
-        lastTurnWasMissed = false
-        // A skill earns fresh time to place the dot.
-        resetClock()
-        onEvent(.usedSkill(skill, at: target))
-        report(changesSince: before, otherwise: nil)
+        let freed = [before.current, before.current.opponent].lazy
+            .map { (player: $0, dots: self.board.freedDots(of: $0, since: before)) }
+            .first { $0.dots > 0 }
+            .map { Event.freed($0.player, dots: $0.dots) }
+        finish(from: before, at: target, sending: .usedSkill(skill, at: target), otherwise: freed)
     }
 
-    private func report(changesSince before: Board, otherwise event: Event?) {
-        if let winner = board.winner {
+    /// Keeps the board for `undo`. Call it before the action is recorded.
+    private func remember(_ before: Board) {
+        if startsTurn(before) { history.append(Turn(board: before, actionCount: record.actions.count)) }
+    }
+
+    /// Whether the board is one a person is about to start their turn on.
+    private func startsTurn(_ board: Board) -> Bool {
+        let isComputer = options.opponent == .computer && board.current == .red
+        return !isComputer && !board.placedThisTurn && recentSkill == nil
+    }
+
+    /// Brings everything up to date with the board, then sends `first` if there is one,
+    /// and after it the capture or the win, or `event` if there was neither.
+    private func finish(from before: Board, at origin: Point?, sending first: Event?, otherwise event: Event?) {
+        selectedSkill = nil
+        lastTurnWasMissed = false
+        lastImpact = [Player.black, .red].lazy
+            .compactMap { Impact(by: $0, at: origin, from: before, to: self.board) }.first
+        hold?.cancel()
+        isHolding = false
+        if lastImpact != nil, !board.isFinished { holdBeat() }
+        // A skill earns fresh time to place the dot.
+        resetClock()
+
+        // A handler may change the model, so these are read beforehand.
+        let (winner, impact) = (board.winner, lastImpact)
+        if let first { onEvent(first) }
+        if let winner {
             onEvent(.won(winner))
-        } else if let captor = [Player.black, .red].first(where: {
-            board.score(for: $0) > before.score(for: $0)
-        }) {
-            onEvent(.captured(by: captor))
+        } else if let impact {
+            onEvent(.captured(by: impact.player))
         } else if let event {
             onEvent(event)
         }
     }
 
+    // MARK: - Computer
+
     private func playComputerTurnIfNeeded() {
-        guard isComputerTurn, computerTurn == nil else { return }
+        guard isComputerTurn, !isPaused, !isWaitingToResume, computerTurn == nil else { return }
         let level = options.level
-        let isFrenzy = options.turnLimit != nil
+        let style = options.trial?.style ?? .balanced
         computerTurn = Task {
             defer { if !Task.isCancelled { computerTurn = nil } }
-            // Short pauses so each step is easy to follow.
-            try? await Task.sleep(for: .milliseconds(isFrenzy ? 300 : 450))
-            let skill = await search { ComputerPlayer.bestSkill(on: $0, level: level) }
+            // It thinks while the last capture is held, but moves only after.
+            let skill = await search { ComputerPlayer.bestSkill(on: $0, level: level, style: style) }
             guard !Task.isCancelled else { return }
             if let skill {
+                guard await pause(for: .milliseconds(isFrenzy ? 300 : 700)) else { return }
                 apply(skill.skill, at: skill.target)
-                try? await Task.sleep(for: .milliseconds(isFrenzy ? 800 : 1_100))
-                guard !Task.isCancelled, !board.isFinished else { return }
+                // Long enough to see what the skill did.
+                guard await pause(for: .milliseconds(isFrenzy ? 600 : 1_100)), !board.isFinished else { return }
             }
             // Double gives it a second dot.
+            var isFirst = true
             while isComputerTurn {
-                let move = await search { ComputerPlayer.bestMove(on: $0, level: level) }
-                guard !Task.isCancelled, let move else { return }
-                apply(move)
-                guard isComputerTurn else { return }
-                try? await Task.sleep(for: .milliseconds(500))
-                guard !Task.isCancelled else { return }
+                let start = ContinuousClock.now
+                let choice = await search { ComputerPlayer.choose(on: $0, level: level, style: style) }
+                guard !Task.isCancelled, let choice else { return }
+                let delay = isFirst && skill == nil ? considering(choice, style: style) : .milliseconds(400)
+                guard await pause(for: delay, since: start) else { return }
+                apply(choice.point)
+                isFirst = false
             }
         }
+    }
+
+    /// An obvious answer comes quickly, and a close call takes a while.
+    private func considering(_ choice: ComputerPlayer.Choice, style: ComputerPlayer.Style) -> Duration {
+        if isFrenzy { return .milliseconds(300) }
+        return .milliseconds(Int((450 + 1_000 * choice.doubt) * style.patience.squareRoot()))
+    }
+
+    /// Waits until the board is done showing a capture and this much time has passed.
+    /// Returns false if the turn was called off.
+    private func pause(for duration: Duration, since start: ContinuousClock.Instant = .now) async -> Bool {
+        if isHolding {
+            await hold?.value
+            guard !Task.isCancelled else { return false }
+            // The hold was for watching, so the next step still needs a moment.
+            try? await Task.sleep(for: min(duration, .milliseconds(350)))
+        }
+        try? await Task.sleep(until: start + duration, clock: .continuous)
+        return !Task.isCancelled
     }
 
     /// Thinks about the current board without holding up the screen.
@@ -263,6 +433,7 @@ final class GameModel {
         _ think: @escaping @Sendable (Board) -> Result
     ) async -> Result {
         let snapshot = board
-        return await Task.detached { think(snapshot) }.value
+        let task = Task.detached { think(snapshot) }
+        return await withTaskCancellationHandler { await task.value } onCancel: { task.cancel() }
     }
 }

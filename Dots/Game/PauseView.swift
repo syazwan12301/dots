@@ -1,0 +1,93 @@
+import SwiftUI
+
+/// The match has stopped, with everything that isn't playing in one place.
+struct PauseView: View {
+    /// Whether there is anything to come back to.
+    let isUnderway: Bool
+    let onResume: () -> Void
+    let onRules: () -> Void
+    let onSettings: () -> Void
+    let onLeave: () -> Void
+
+    var body: some View {
+        MatchVeil {
+            VStack(spacing: 8) {
+                Text("Paused")
+                    .font(.display(46, relativeTo: .largeTitle))
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.bottom, 24)
+                Button("Resume", action: onResume)
+                    .buttonStyle(BronzeButtonStyle())
+                Group {
+                    Button(action: onRules) { Text("How to play").frame(maxWidth: .infinity) }
+                    Button(action: onSettings) { Text("Settings").frame(maxWidth: .infinity) }
+                    Button(action: onLeave) { Text("Leave").frame(maxWidth: .infinity) }
+                }
+                .buttonStyle(QuietButtonStyle())
+                if isUnderway {
+                    Text("Your match will be waiting on the first screen.")
+                        .font(.ui(.footnote))
+                        .boneText(0.75)
+                        .padding(.top, 12)
+                }
+            }
+        }
+        .accessibilityAction(.escape, onResume)
+    }
+}
+
+/// A Frenzy match that was left waits here, so its clock doesn't start unseen.
+struct ReturnView: View {
+    let onResume: () -> Void
+    let onLeave: () -> Void
+
+    var body: some View {
+        MatchVeil {
+            VStack(spacing: 8) {
+                Text("Ready?")
+                    .font(.display(46, relativeTo: .largeTitle))
+                    .accessibilityAddTraits(.isHeader)
+                Text("The clock starts when you go on.")
+                    .font(.ui(.callout))
+                    .boneText(0.8)
+                    .padding(.bottom, 24)
+                Button("Go on", action: onResume)
+                    .buttonStyle(BronzeButtonStyle())
+                Button(action: onLeave) { Text("Leave").frame(maxWidth: .infinity) }
+                    .buttonStyle(QuietButtonStyle())
+            }
+        }
+        .accessibilityAction(.escape, onLeave)
+    }
+}
+
+/// Dark over the board, with something in the middle. It scrolls when it doesn't fit.
+private struct MatchVeil<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            column
+            ScrollView { column }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { Theme.void.opacity(reduceTransparency ? 1 : 0.88).ignoresSafeArea() }
+        .contentShape(.rect)
+        .accessibilityAddTraits(.isModal)
+    }
+
+    private var column: some View {
+        content
+            .foregroundStyle(Theme.bone)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 340)
+            .padding(.horizontal, 32)
+            .padding(.vertical, 24)
+    }
+}
+
+#Preview {
+    PauseView(isUnderway: true, onResume: {}, onRules: {}, onSettings: {}, onLeave: {})
+}

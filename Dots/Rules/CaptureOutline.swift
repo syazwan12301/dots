@@ -43,7 +43,6 @@ nonisolated struct CaptureOutline: Equatable, Sendable {
     }
 
     private mutating func add(_ a: Point, _ b: Point) {
-        let aFirst = (a.row, a.column) < (b.row, b.column)
-        lines.insert(aFirst ? Line(start: a, end: b) : Line(start: b, end: a))
+        lines.insert(Line(start: min(a, b), end: max(a, b)))
     }
 }

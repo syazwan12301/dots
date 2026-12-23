@@ -7,9 +7,12 @@ nonisolated enum Player: Identifiable, Sendable {
 }
 
 /// A grid intersection. Rows count downward.
-nonisolated struct Point: Hashable, Sendable {
+nonisolated struct Point: Hashable, Comparable, Sendable {
     var column: Int
     var row: Int
+
+    /// Reading order: along each row, from the top one down.
+    static func < (a: Point, b: Point) -> Bool { (a.row, a.column) < (b.row, b.column) }
 }
 
 /// An area one player has closed off, with at least one enemy dot inside.
@@ -104,6 +107,18 @@ nonisolated struct Board: Equatable, Sendable {
         territory.reduce(0) { score, area in
             guard area.value == player, dots[area.key] == player.opponent else { return score }
             return score + (bounties.contains(area.key) ? Self.bountyValue : 1)
+        }
+    }
+
+    /// Every point inside the areas the player holds.
+    func land(of player: Player) -> Set<Point> {
+        captures.reduce(into: []) { if $1.player == player { $0.formUnion($1.region) } }
+    }
+
+    /// How many of the player's dots were captured before and are free now.
+    func freedDots(of player: Player, since before: Board) -> Int {
+        before.land(of: player.opponent).count {
+            before.dots[$0] == player && dots[$0] == player && !isCaptured($0)
         }
     }
 
@@ -368,8 +383,10 @@ nonisolated struct Board: Equatable, Sendable {
         for _ in 0..<8 {
             _ = releaseBrokenCaptures()
             var changed = false
+            // In a fixed order, so that the same moves always lead to an equal board.
+            let points = dots.keys.sorted()
             for captor in [player, player.opponent] {
-                for (point, owner) in dots where owner == captor.opponent && territory[point] != captor {
+                for point in points where dots[point] == captor.opponent && territory[point] != captor {
                     if capture(from: point, by: captor) { changed = true }
                 }
             }

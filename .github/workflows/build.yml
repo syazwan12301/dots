@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, "claude/**"]
     tags: ["v*"]
-    paths: ["Dots/**", "DotsTests/**", "Dots.xcodeproj/**", ".github/workflows/build.yml"]
+    paths: ["Dots/**", "DotsTests/**", "Config/**", "Dots.xcodeproj/**", ".github/workflows/build.yml"]
 
 concurrency:
   group: build-${{ github.ref }}
@@ -25,6 +25,16 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           xcrun simctl list devices available
+
+      # Shader errors show up here in seconds instead of deep in the build log.
+      - name: Compile the shaders
+        run: |
+          # Xcode installs the Metal compiler separately.
+          xcrun --sdk iphoneos metal --version || xcodebuild -downloadComponent MetalToolchain
+          for target in air64-apple-ios18.0 air64-apple-ios18.0-simulator; do
+            xcrun --sdk iphoneos metal -target "$target" -Wall -Wno-unused-function \
+              -c Dots/Render/Shaders.metal -o "$RUNNER_TEMP/$target.air"
+          done
 
       - name: Test
         run: |

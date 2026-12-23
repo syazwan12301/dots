@@ -1,71 +1,97 @@
 import SwiftUI
 
-/// The skills of the player whose turn it is, with their cooldowns.
+/// The skills of the player whose turn it is, as seals in thumb reach.
 struct SkillBar: View {
     let board: Board
     /// Whose skills to show.
     let player: Player
     let isEnabled: Bool
     let selected: Skill?
+    var size: CGFloat = 68
+    var showsNames = true
     let onTap: (Skill) -> Void
+    /// A long press asks what a skill does.
+    let onHold: (Skill) -> Void
+
+    /// Whether the present touch was a long press, so that letting go doesn't use the skill.
+    @State private var wasHeld = false
 
     var body: some View {
-        HStack(spacing: 10) {
-            let skills = board.skills(of: player)
-            ForEach(skills) { skill in slot(skill) }
-            if skills.isEmpty {
-                Text("No skills")
-                    .font(.game(.subheadline))
-                    .foregroundStyle(Theme.ink.opacity(0.6))
-                    .frame(maxWidth: .infinity, minHeight: 66)
-            }
+        HStack(alignment: .top, spacing: 0) {
+            ForEach(board.skills(of: player)) { skill in seal(skill) }
         }
+        .animation(.easeOut(duration: 0.25), value: player)
+        .animation(.easeOut(duration: 0.25), value: isEnabled)
+        .animation(.easeOut(duration: 0.25), value: selected)
     }
 
-    private func slot(_ skill: Skill) -> some View {
-        let movesLeft = board.cooldown(of: skill, for: player)
-        let isReady = isEnabled && board.status(of: skill) == .ready
-        let isSelected = selected == skill
-        let shape = RoundedRectangle(cornerRadius: 18)
+    private func seal(_ skill: Skill) -> some View {
+        let phase = phase(of: skill)
+        let isBright = phase == .ready || phase == .chosen
 
-        return Button { onTap(skill) } label: {
-            VStack(spacing: 4) {
-                ZStack {
-                    SkillIcon(skill: skill, color: Theme.color(for: player), size: 28)
-                        .opacity(movesLeft > 0 ? 0.15 : isReady ? 1 : 0.4)
-                    if movesLeft > 0 {
-                        Text("\(movesLeft)")
-                            .font(.system(.title2, design: .rounded, weight: .black))
-                            .monospacedDigit()
-                    }
+        return Button {
+            if !wasHeld, isEnabled { onTap(skill) }
+        } label: {
+            VStack(spacing: size < 60 ? 5 : 9) {
+                SkillSealView(skill: skill, phase: phase, light: Theme.color(for: player), size: size)
+                if showsNames {
+                    Text(skill.title)
+                        .font(.ui(.caption, weight: .medium))
+                        .boneText(isBright ? 1 : 0.75)
+                        .shadow(color: Theme.void, radius: 4)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                 }
-                .frame(height: 30)
-                Text(skill.title)
-                    .font(.game(.caption))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .opacity(isReady ? 1 : 0.6)
             }
-            .foregroundStyle(Theme.ink)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity)
-            .background(isSelected ? Theme.highlighter : .white, in: shape)
-            .overlay {
-                shape.strokeBorder(isReady ? Theme.ink : Theme.gridLine, lineWidth: 2.5)
-            }
-            .contentShape(shape)
+            .frame(maxWidth: 84)
+            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
-        .disabled(!isEnabled)
+        .buttonStyle(SealButtonStyle(
+            onPress: { wasHeld = false },
+            onHold: {
+                wasHeld = true
+                onHold(skill)
+            }))
         .accessibilityLabel(Text(skill.title))
-        .accessibilityValue(Text(availability(movesLeft: movesLeft, isReady: isReady)))
+        .accessibilityValue(value(for: phase))
         .accessibilityHint(Text(skill.summary))
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityAddTraits(selected == skill ? .isSelected : [])
     }
 
-    private func availability(movesLeft: Int, isReady: Bool) -> LocalizedStringKey {
-        if movesLeft > 0 { return "Ready in ^[\(movesLeft) move](inflect: true)" }
-        return isReady ? "Ready" : "Not available"
+    private func phase(of skill: Skill) -> SkillSealView.Phase {
+        if selected == skill { return .chosen }
+        let movesLeft = board.cooldown(of: skill, for: player)
+        if movesLeft > 0 { return .cooling(movesLeft: movesLeft) }
+        return isEnabled && board.status(of: skill) == .ready ? .ready : .unavailable
+    }
+
+    private func value(for phase: SkillSealView.Phase) -> Text {
+        switch phase {
+        case .ready, .chosen: Text("Ready")
+        case .unavailable: Text("Not available")
+        case .cooling(let movesLeft): Text("Ready in ^[\(movesLeft) move](inflect: true)")
+        }
+    }
+}
+
+/// Sinks a little under the thumb, and tells a tap from a long press.
+private struct SealButtonStyle: ButtonStyle {
+    let onPress: () -> Void
+    let onHold: () -> Void
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.95 : 1)
+            .brightness(configuration.isPressed ? -0.06 : 0)
+            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+            .onChange(of: configuration.isPressed) {
+                if configuration.isPressed { onPress() }
+            }
+            .task(id: configuration.isPressed) {
+                guard configuration.isPressed else { return }
+                try? await Task.sleep(for: .milliseconds(350))
+                if !Task.isCancelled { onHold() }
+            }
     }
 }

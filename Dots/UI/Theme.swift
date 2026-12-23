@@ -1,88 +1,139 @@
 import SwiftUI
 
-/// The look of the game: ink and red pen on math paper.
+/// The look of the interface: bone and bronze on black stone, lit by the two forces.
 enum Theme {
-    static let paper = Color(red: 1, green: 0.988, blue: 0.96)
-    static let ink = Color(red: 0.106, green: 0.106, blue: 0.122)
-    static let red = Color(red: 0.929, green: 0.2, blue: 0.141)
-    static let gridLine = Color(red: 0.835, green: 0.87, blue: 0.91)
-    static let highlighter = Color(red: 1, green: 0.85, blue: 0.3)
+    static let void = Color(red: 0.027, green: 0.031, blue: 0.039)
+    static let basalt = Color(red: 0.082, green: 0.090, blue: 0.106)
+    static let slate = Color(red: 0.165, green: 0.180, blue: 0.208)
+    // Colors kept as assets are brighter with Increase Contrast.
+    static let ash = Color("Ash")
+    /// Text.
+    static let bone = Color(red: 0.914, green: 0.894, blue: 0.855)
+    /// Lines, and things you can touch.
+    static let bronze = Color("Bronze")
+    /// Onyx's light.
+    static let corona = Color(red: 1, green: 0.914, blue: 0.769)
+    /// Ember's light.
+    static let ember = Color("Ember")
+    static let deepEmber = Color(red: 0.557, green: 0.106, blue: 0.039)
 
     static func color(for player: Player) -> Color {
-        player == .black ? ink : red
+        player == .black ? corona : ember
     }
 }
 
 extension Font {
-    static func game(_ style: TextStyle, weight: Weight = .bold) -> Font {
-        .system(style, design: .rounded, weight: weight)
+    /// The inscription face, for names, titles and big numbers.
+    static func display(
+        _ size: CGFloat, relativeTo style: TextStyle = .title, weight: Weight = .regular
+    ) -> Font {
+        let isBold = [Weight.semibold, .bold, .heavy, .black].contains(weight)
+        return .custom(isBold ? "Optima-Bold" : inscription, size: size, relativeTo: style)
+    }
+
+    /// The inscription face at one exact size, for figures and words set inside the eclipse.
+    static func engraved(_ size: CGFloat) -> Font {
+        .custom(inscription, fixedSize: size)
+    }
+
+    /// The Bold Text setting only reaches the system's own fonts by itself.
+    private static var inscription: String {
+        UIAccessibility.isBoldTextEnabled ? "Optima-Bold" : "Optima-Regular"
+    }
+
+    /// Everything small or functional.
+    static func ui(_ style: TextStyle, weight: Weight = .regular) -> Font {
+        .system(style, design: .default, weight: weight)
     }
 }
 
-/// Math paper that fills whatever is behind it.
-struct PaperBackground: View {
-    var spacing: CGFloat = 44
-
-    var body: some View {
-        Canvas { context, size in
-            var lines = Path()
-            for x in stride(from: spacing / 2, to: size.width, by: spacing) {
-                lines.move(to: CGPoint(x: x, y: 0))
-                lines.addLine(to: CGPoint(x: x, y: size.height))
-            }
-            for y in stride(from: spacing / 2, to: size.height, by: spacing) {
-                lines.move(to: CGPoint(x: 0, y: y))
-                lines.addLine(to: CGPoint(x: size.width, y: y))
-            }
-            context.stroke(lines, with: .color(Theme.gridLine), lineWidth: 1.5)
-        }
-        .background(Theme.paper)
-        .ignoresSafeArea()
-        .accessibilityHidden(true)
-    }
-}
-
-/// A player's dot: solid for black, a ring for red, so color isn't the only cue.
-struct PlayerDot: View {
-    let player: Player
-    var size: CGFloat = 20
-    /// Replaces the player's color, for use on a colored background.
-    var tint: Color?
-
-    var body: some View {
-        let color = tint ?? Theme.color(for: player)
-        Circle()
-            .strokeBorder(color, lineWidth: player == .black ? size / 2 : size * 0.25)
-            .frame(width: size, height: size)
-            .accessibilityHidden(true)
-    }
-}
-
-/// A chunky card with an ink outline that presses down onto its own edge.
-struct ChunkyButtonStyle: ButtonStyle {
-    var fill: Color = .white
-    var foreground: Color = Theme.ink
-
+/// A bar of worked bronze with dark type, for the one main action on a screen.
+struct BronzeButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        let depth: CGFloat = 5
-        let shape = RoundedRectangle(cornerRadius: 18)
-        configuration.label
-            .font(.game(.headline))
-            .foregroundStyle(foreground)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 14)
-            .frame(maxWidth: .infinity, minHeight: 56)
-            .background(fill, in: shape)
-            .overlay { shape.strokeBorder(Theme.ink, lineWidth: 2.5) }
-            .offset(y: configuration.isPressed ? depth : 0)
-            .background { shape.fill(Theme.ink).offset(y: depth) }
-            .padding(.bottom, depth)
-            .contentShape(shape)
-            .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+        BronzeBar(configuration: configuration)
+    }
+
+    private struct BronzeBar: View {
+        let configuration: Configuration
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            let shape = CutPlate()
+            configuration.label
+                .font(.display(21, relativeTo: .title3, weight: .bold))
+                .foregroundStyle(Theme.void)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .shadow(color: Theme.corona.opacity(0.35), radius: 0, y: 1)
+                .background {
+                    ZStack {
+                        shape.fill(LinearGradient(
+                            stops: [
+                                .init(color: Color(red: 0.620, green: 0.475, blue: 0.302), location: 0),
+                                .init(color: Color(red: 0.722, green: 0.573, blue: 0.380), location: 0.3),
+                                .init(color: Theme.bronze, location: 0.55),
+                                .init(color: Color(red: 0.600, green: 0.459, blue: 0.290), location: 1)
+                            ],
+                            startPoint: .leading, endPoint: .trailing))
+                        shape.fill(LinearGradient(
+                            colors: [Theme.corona.opacity(0.2), .clear, Theme.void.opacity(0.06)],
+                            startPoint: .top, endPoint: .bottom))
+                        // A cut line just inside the edge.
+                        Rectangle()
+                            .stroke(Theme.void.opacity(0.35), lineWidth: 1)
+                            .padding(4.5)
+                    }
+                }
+                .overlay {
+                    // Light catches the upper edge, as it does on the stones.
+                    shape.stroke(
+                        LinearGradient(
+                            colors: [Theme.corona.opacity(0.8), Theme.corona.opacity(0.08)],
+                            startPoint: .top, endPoint: .bottom),
+                        lineWidth: 1)
+                }
+                .brightness(configuration.isPressed ? -0.06 : 0)
+                .saturation(isEnabled ? 1 : 0)
+                .opacity(isEnabled ? 1 : 0.4)
+                .contentShape(.rect)
+                .animation(.easeOut(duration: 0.2), value: configuration.isPressed)
+        }
     }
 }
 
-/// A round icon button, 48 points across.
+/// Text over a hairline, for everything that isn't the main action.
+struct QuietButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        QuietLabel(configuration: configuration)
+    }
+
+    private struct QuietLabel: View {
+        let configuration: Configuration
+        @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.colorSchemeContrast) private var contrast
+
+        var body: some View {
+            configuration.label
+                .font(.display(18, relativeTo: .body))
+                .foregroundStyle(configuration.isPressed ? Theme.corona : Theme.bone)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 10)
+                .frame(minWidth: 44, minHeight: 44)
+                .overlay(alignment: .bottom) {
+                    Rectangle()
+                        .fill(Theme.bronze.opacity(configuration.isPressed || contrast == .increased ? 1 : 0.75))
+                        .frame(height: contrast == .increased ? 2 : 1)
+                }
+                .opacity(isEnabled ? 1 : 0.45)
+                .contentShape(.rect)
+                .animation(.easeOut(duration: 0.2), value: configuration.isPressed)
+        }
+    }
+}
+
+/// A plain glyph with a 48 point target.
 struct IconButton: View {
     let title: LocalizedStringKey
     let systemImage: String
@@ -91,14 +142,98 @@ struct IconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(Theme.ink)
+                .font(.system(size: 19, weight: .regular))
                 .frame(width: 48, height: 48)
-                .background(.white, in: .circle)
-                .overlay { Circle().strokeBorder(Theme.ink, lineWidth: 2.5) }
-                .contentShape(.circle)
+                .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GlyphButtonStyle())
         .accessibilityLabel(Text(title))
+        .accessibilityShowsLargeContentViewer { Label(title, systemImage: systemImage) }
+    }
+
+    private struct GlyphButtonStyle: ButtonStyle {
+        @Environment(\.isEnabled) private var isEnabled
+
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .foregroundStyle(configuration.isPressed ? Theme.corona : Theme.bone.opacity(0.85))
+                .shadow(color: Theme.void.opacity(0.8), radius: 6)
+                .opacity(isEnabled ? 1 : 0.4)
+                .animation(.easeOut(duration: 0.2), value: configuration.isPressed)
+        }
+    }
+}
+
+/// An inlaid bronze line that fades out at both ends.
+struct Hairline: View {
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let strength = contrast == .increased ? 1 : 0.65
+        LinearGradient(
+            stops: [
+                .init(color: Theme.bronze.opacity(0), location: 0),
+                .init(color: Theme.bronze.opacity(strength), location: 0.18),
+                .init(color: Theme.bronze.opacity(strength), location: 0.82),
+                .init(color: Theme.bronze.opacity(0), location: 1)
+            ],
+            startPoint: .leading, endPoint: .trailing)
+            .frame(height: contrast == .increased ? 2 : 1)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A plate with its corners cut off.
+struct CutPlate: Shape {
+    var cut: CGFloat = 5
+
+    nonisolated func path(in rect: CGRect) -> Path {
+        Path { path in
+            path.move(to: CGPoint(x: rect.minX + cut, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX - cut, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + cut))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - cut))
+            path.addLine(to: CGPoint(x: rect.maxX - cut, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.minX + cut, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY - cut))
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + cut))
+            path.closeSubpath()
+        }
+    }
+}
+
+extension View {
+    /// Lets the scene fall into the dark behind text at the top or bottom of the screen.
+    /// Use it on a view that fills the screen.
+    func scrim(_ edge: VerticalEdge, height: CGFloat) -> some View {
+        background { Scrim(edge: edge, height: height) }
+    }
+}
+
+private struct Scrim: View {
+    let edge: VerticalEdge
+    let height: CGFloat
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if edge == .bottom { Spacer(minLength: 0) }
+            LinearGradient(
+                // Eased stops: a straight fade shows a visible edge where it ends.
+                stops: [
+                    .init(color: Theme.void.opacity(reduceTransparency ? 1 : 0.92), location: 0),
+                    .init(color: Theme.void.opacity(reduceTransparency ? 1 : 0.78), location: 0.25),
+                    .init(color: Theme.void.opacity(reduceTransparency ? 1 : 0.45), location: 0.55),
+                    .init(color: Theme.void.opacity(0.14), location: 0.82),
+                    .init(color: Theme.void.opacity(0), location: 1)
+                ],
+                startPoint: edge == .top ? .top : .bottom,
+                endPoint: edge == .top ? .bottom : .top)
+                .frame(height: height)
+            if edge == .top { Spacer(minLength: 0) }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

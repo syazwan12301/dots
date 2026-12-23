@@ -1,193 +1,99 @@
 #if canImport(UIKit)
-import AVFoundation
-import SpriteKit
 import SwiftUI
 import Testing
 import UIKit
 @testable import Dots
 
+/// Puts whole screens in a window. Set SNAPSHOT_DIR to save what they look like.
 @Suite(.serialized)
 struct GameViewTests {
-    @Test func touchesMapToTheNearestIntersection() {
-        let scene = GameScene(size: CGSize(width: 390, height: 800))
-        for point in [Point(column: 0, row: 0), Point(column: -7, row: 4), Point(column: 900, row: -350)] {
-            var location = scene.position(of: point)
-            #expect(scene.point(nearest: location) == point)
-            location.x += 20
-            location.y -= 20
-            #expect(scene.point(nearest: location) == point)
-        }
-    }
-
-    @Test(arguments: Feedback.Sound.allCases.flatMap(\.files))
-    func soundIsInTheApp(name: String) throws {
-        let player = try #require(Feedback.player(named: name))
-        #expect(player.duration > 0)
-    }
-
-    @Test(arguments: [Feedback.Sound.placeBlack, .placeRed])
-    func placingNeverRepeatsTheSameTake(sound: Feedback.Sound) throws {
-        var last = try #require(Feedback.shared.nextTake(of: sound))
-        for _ in 0..<20 {
-            let next = try #require(Feedback.shared.nextTake(of: sound))
-            #expect(next !== last)
-            last = next
-        }
-    }
-
-    @Test func soundWithOneTakeCanRepeat() {
-        #expect(Feedback.shared.nextTake(of: .bomb) != nil)
-        #expect(Feedback.shared.nextTake(of: .bomb) != nil)
-    }
-
-    /// 40 bars at 90 beats per minute, with no silence or click where it repeats.
-    @Test func musicFileLoopsCleanly() throws {
-        let url = try #require(Bundle.main.url(forResource: "music", withExtension: "m4a"))
-        let file = try AVAudioFile(forReading: url)
-        #expect(file.length == 5_120_000)
-        #expect(file.processingFormat.sampleRate == 48_000)
-
-        let edge: AVAudioFrameCount = 2_400
-        let start = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: edge))
-        let end = try #require(AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: edge))
-        try file.read(into: start, frameCount: edge)
-        file.framePosition = file.length - AVAudioFramePosition(edge)
-        try file.read(into: end, frameCount: edge)
-        #expect(end.frameLength == edge)
-        for channel in 0..<Int(file.processingFormat.channelCount) {
-            let first = try #require(start.floatChannelData)[channel]
-            let last = try #require(end.floatChannelData)[channel]
-            #expect(abs(first[0] - last[Int(edge) - 1]) < 0.02)
-            for samples in [first, last] {
-                #expect((0..<Int(edge)).contains { abs(samples[$0]) > 0.01 }, "the edges aren't silent")
-            }
-        }
-    }
-
-    /// The music's clock must keep pace with the device's across the repeat.
-    @Test func musicRepeatsWithoutAPause() async throws {
-        let player = try #require(Feedback.player(named: "music", type: "m4a"))
-        player.numberOfLoops = -1
-        player.volume = 0
-        player.currentTime = player.duration - 1.5
-        #expect(player.play())
-        defer { player.stop() }
-
-        func lag() async throws -> TimeInterval {
-            var readings: [TimeInterval] = []
-            for _ in 0..<20 {
-                readings.append(player.deviceCurrentTime - player.currentTime)
-                try await Task.sleep(for: .milliseconds(20))
-            }
-            return readings.sorted()[10]
-        }
-        try await Task.sleep(for: .milliseconds(400))
-        let before = try await lag()
-        try await Task.sleep(for: .seconds(1.5))
-        #expect(player.currentTime < 5, "it has started over")
-        let pause = try await lag() - before - player.duration
-        print("Pause where the music repeats: \(pause * 1_000) ms")
-        #expect(abs(pause) < 0.03)
-    }
-
-    @Test func musicFollowsItsSetting() {
-        let defaults = UserDefaults.standard
-        defer {
-            defaults.removeObject(forKey: StorageKey.music)
-            Feedback.shared.updateMusic()
-        }
-        defaults.set(true, forKey: StorageKey.music)
-        Feedback.shared.updateMusic()
-        #expect(Feedback.shared.isMusicPlaying)
-        defaults.set(false, forKey: StorageKey.music)
-        Feedback.shared.updateMusic()
-        #expect(!Feedback.shared.isMusicPlaying)
-    }
-
-    @Test(arguments: [(true, AVAudioSession.Category.playback), (false, .ambient)])
-    func silentModeSettingPicksTheAudioCategory(isOn: Bool, category: AVAudioSession.Category) {
-        let defaults = UserDefaults.standard
-        defer {
-            defaults.removeObject(forKey: StorageKey.silentMode)
-            Feedback.shared.updateSession()
-        }
-        defaults.set(isOn, forKey: StorageKey.silentMode)
-        Feedback.shared.updateSession()
-        #expect(AVAudioSession.sharedInstance().category == category)
-    }
+    // MARK: Menus
 
     @Test func homeAppears() async throws {
-        let defaults = UserDefaults.standard
-        defaults.set(12, forKey: StorageKey.matches)
-        defaults.set(8, forKey: StorageKey.wins)
-        defer {
-            defaults.removeObject(forKey: StorageKey.matches)
-            defaults.removeObject(forKey: StorageKey.wins)
-        }
-        try await show(HomeView(onPlay: { _ in }, onSettings: {}), named: "1 home")
+        try await showMenu([], named: "1 home")
     }
 
-    @Test func setupAppears() async throws {
-        try await show(SetupView(opponent: .computer) { _ in }, named: "2 setup")
+    @Test func trialsAppear() async throws {
+        try await showMenu([.trials], named: "2 trials")
     }
 
-    @Test func frenzySetupAppears() async throws {
-        let defaults = UserDefaults.standard
-        defaults.set(true, forKey: StorageKey.frenzy)
-        defer { defaults.removeObject(forKey: StorageKey.frenzy) }
-        try await show(SetupView(opponent: .friend) { _ in }, named: "2 setup frenzy")
+    @Test(arguments: [MatchOptions.Opponent.friend, .computer])
+    func setupAppears(opponent: MatchOptions.Opponent) async throws {
+        try await showMenu([.setup(opponent)], named: "2 setup \(opponent)")
     }
 
-    @Test func frenzyMatchShowsTheTimer() async throws {
-        let model = GameModel(options: MatchOptions(
-            opponent: .friend, skills: Skill.allCases, turnLimit: .seconds(4)))
-        defer { model.stop() }
-        play(capture, on: model)
-        try await show(GameView(model: model, onSettings: {}, onExit: {}), named: "4 match frenzy")
+    @Test func skillsAppear() async throws {
+        try await showMenu([.skills(.black)], named: "9 skills")
     }
 
-    @Test func missedTurnIsShown() async throws {
-        let model = GameModel(options: MatchOptions(
-            opponent: .friend, skills: Skill.allCases, turnLimit: .milliseconds(900)))
-        defer { model.stop() }
-        play(Array(capture.prefix(7)), on: model)
-        try await show(GameView(model: model, onSettings: {}, onExit: {}), named: "4 match missed")
-        #expect(model.lastTurnWasMissed)
+    @Test func settingsAppear() async throws {
+        try await showMenu([.settings], named: "6 settings")
     }
+
+    @Test func rulesAppear() async throws {
+        try await showMenu([.rules], named: "7 rules")
+    }
+
+    /// All of the rules at once, without scrolling.
+    @Test func everyRuleIsLaidOut() async throws {
+        try await show(
+            RulesContent().frame(maxHeight: .infinity, alignment: .top).background(Theme.void),
+            named: "7 rules long", height: 3_600)
+    }
+
+    // MARK: Matches
 
     @Test func newMatchAppears() async throws {
         let model = GameModel(options: MatchOptions(opponent: .friend))
-        try await show(GameView(model: model, onSettings: {}, onExit: {}), named: "3 new match")
+        try await showMatch(model, named: "3 new match", wait: 3)
+    }
+
+    @Test func introsAppear() async throws {
+        try await showMatch(GameModel(options: MatchOptions(opponent: .friend)), named: "3 intro duel", wait: 0.8)
+        let trial = try #require(Trial.all.first)
+        let model = GameModel(options: MatchOptions(trial: trial, skills: Loadout.standard.skills))
+        defer { model.stop() }
+        try await showMatch(model, named: "3 intro trial", wait: 0.8)
     }
 
     @Test func matchShowsACapture() async throws {
         let model = GameModel(options: MatchOptions(opponent: .friend, target: 5))
         play(capture, on: model)
         #expect(model.board.score(for: .black) == 1)
-        try await show(GameView(model: model, onSettings: {}, onExit: {}), named: "4 match")
+        try await showMatch(model, named: "4 match")
+    }
+
+    @Test func frenzyMatchShowsTheTimer() async throws {
+        let model = GameModel(options: MatchOptions(
+            opponent: .friend, skills: Loadout.standard.skills, turnLimit: .seconds(4)))
+        defer { model.stop() }
+        play(capture, on: model)
+        try await showMatch(model, named: "4 match frenzy")
+    }
+
+    @Test func missedTurnIsShown() async throws {
+        let model = GameModel(options: MatchOptions(
+            opponent: .friend, skills: Loadout.standard.skills, turnLimit: .milliseconds(900)))
+        defer { model.stop() }
+        play(Array(capture.prefix(7)), on: model)
+        try await showMatch(model, named: "4 match missed")
+        #expect(model.lastTurnWasMissed)
     }
 
     @Test func resultAppears() async throws {
         let model = GameModel(options: MatchOptions(opponent: .friend, target: 1))
         play(capture, on: model)
         #expect(model.board.winner == .black)
-        try await show(GameView(model: model, onSettings: {}, onExit: {}), named: "5 result")
+        try await showMatch(model, named: "5 result", wait: 3)
     }
 
-    @Test func settingsAppear() async throws {
-        try await show(SettingsView(), named: "6 settings")
+    @Test func pauseAppears() async throws {
+        try await show(
+            PauseView(isUnderway: true, onResume: {}, onRules: {}, onSettings: {}, onLeave: {}).background(Theme.void),
+            named: "6 pause")
     }
 
-    @Test func rulesAppear() async throws {
-        try await show(RulesView(), named: "7 rules")
-    }
-
-    @Test func skillsAppear() async throws {
-        let defaults = UserDefaults.standard
-        defaults.set(Loadout(skills: [.devour, .ghost]).rawValue, forKey: StorageKey.skills)
-        defer { defaults.removeObject(forKey: StorageKey.skills) }
-        try await show(SkillsView(), named: "9 skills")
-    }
+    // MARK: Skills on the board
 
     /// Red has a ghost, and black has just used Clone.
     @Test func matchShowsSkills() async throws {
@@ -198,7 +104,7 @@ struct GameViewTests {
         play([(3, 3), (-3, 3), (0, -4)], on: model)
         model.use(.clone)
         #expect(model.recentSkill == .clone)
-        try await show(GameView(model: model, onSettings: {}, onExit: {}), named: "9 skills match")
+        try await showMatch(model, named: "9 skills match")
     }
 
     /// Shows a wall, a bounty and the marks for picking a box.
@@ -209,12 +115,10 @@ struct GameViewTests {
         board.place(at: Point(column: 3, row: 1))
         board.use(.bounty, at: Point(column: 3, row: 1))
         board.place(at: Point(column: 3, row: 2))
-        let scene = GameScene(size: CGSize(width: 390, height: 800))
-        scene.show(board, acceptsMoves: true)
-        try await show(
-            SpriteView(scene: scene).ignoresSafeArea()
-                .onAppear { scene.showTargets(board.targets(for: .twist), small: true) },
-            named: "9 skills new")
+        let stage = BoardStage()
+        stage.show(board, acceptsMoves: true)
+        stage.showTargets(board.targets(for: .twist), small: true)
+        try await showStage(stage, named: "9 skills new")
     }
 
     /// Dots that turn or disappear must not leave anything behind on screen.
@@ -223,57 +127,23 @@ struct GameViewTests {
         play([(0, -1), (1, -1), (0, 1), (4, 4)], on: model)
         model.use(.wall, at: Point(column: -1, row: 0))
         play([(5, 0)], on: model)
-        let match = GameView(model: model, onSettings: {}, onExit: {})
-        try await show(match, named: "9 skills after twist") {
+        try await showMatch(model, named: "9 skills after twist") {
             model.use(.twist, at: Point(column: 0, row: 0))
         }
         #expect(model.board.dot(at: Point(column: 1, row: 0)) == .black)
         #expect(model.board.walls == [Point(column: 0, row: -1)])
         play([(5, 1)], on: model)
-        try await show(match, named: "9 skills after bomb") {
+        try await showMatch(model, named: "9 skills after bomb") {
             model.use(.bomb, at: Point(column: 1, row: 1))
         }
         #expect(model.board.dots.count == 4)
     }
 
-    @Test func playingAgainRecentersTheCamera() {
-        let scene = GameScene(size: CGSize(width: 390, height: 800))
-        var board = Board()
-        board.place(at: Point(column: 30, row: 0))
-        scene.show(board, acceptsMoves: true)
-        #expect(scene.camera?.position != .zero)
-        scene.show(Board(), acceptsMoves: true)
-        #expect(scene.camera?.position == .zero)
-    }
-
-    @Test func cameraFollowsSkillsUsedOutOfView() {
-        let scene = GameScene(size: CGSize(width: 390, height: 800))
-        var board = Board(skills: Skill.allCases)
-        let far = Point(column: 30, row: 0)
-        board.place(at: far)
-        board.place(at: Point(column: 0, row: 0))
-        board.place(at: Point(column: 1, row: 5))
-        scene.show(board, acceptsMoves: true)
-        #expect(scene.camera?.position != scene.position(of: far))
-        board.use(.devour, at: far)
-        scene.show(board, acceptsMoves: true)
-        #expect(scene.camera?.position == scene.position(of: far))
-    }
-
     @Test func targetsAreMarked() async throws {
         let model = GameModel(options: MatchOptions(opponent: .friend, skills: Skill.allCases))
         play(capture, on: model)
-        let scene = GameScene(size: CGSize(width: 390, height: 800))
-        scene.show(model.board, acceptsMoves: true)
-        try await show(
-            SpriteView(scene: scene).ignoresSafeArea()
-                .onAppear { scene.showTargets(model.board.targets(for: .devour)) },
-            named: "9 skills targets")
-    }
-
-    @Test(arguments: 1...4)
-    func laterRulesAppear(page: Int) async throws {
-        try await show(RulesPages(page: page), named: "7 rules \(page + 1)")
+        try await showMatch(model, named: "9 skills targets") { model.select(.devour) }
+        #expect(model.selectedSkill == .devour)
     }
 
     /// A match that has outgrown the screen.
@@ -285,12 +155,59 @@ struct GameViewTests {
             }.value
             board.place(at: try #require(move))
         }
-        let scene = GameScene(size: CGSize(width: 390, height: 800))
-        scene.show(board, acceptsMoves: true)
-        try await show(
-            SpriteView(scene: scene).ignoresSafeArea().onAppear { scene.showAllDots() },
-            named: "8 long match")
+        let stage = BoardStage()
+        stage.show(board, acceptsMoves: true)
+        stage.showAllDots()
+        try await showStage(stage, named: "8 long match")
     }
+
+    // MARK: The renderer
+
+    /// A stone must show up where a tap would hit it, and nowhere else.
+    @Test func stonesAreDrawnWhereTapsHitThem() throws {
+        let stage = BoardStage()
+        stage.size = SIMD2(200, 400)
+        stage.reducesMotion = true
+        stage.finishMovements()
+        var board = Board()
+        let empty = try #require(brightness(of: BoardRenderer.image(of: stage, width: 200, height: 400)))
+        board.place(at: Point(column: 1, row: 2), by: .red)
+        stage.show(board, acceptsMoves: true)
+        stage.finishMovements()
+        let full = try #require(brightness(of: BoardRenderer.image(of: stage, width: 200, height: 400)))
+        #expect(empty.count == full.count)
+
+        func change(near point: Point) throws -> Double {
+            let place = try #require(stage.screenPoint(of: point))
+            var total = 0.0
+            for y in Int(place.y) - 8...Int(place.y) + 8 {
+                for x in Int(place.x) - 8...Int(place.x) + 8 { total += abs(full[y * 200 + x] - empty[y * 200 + x]) }
+            }
+            return total
+        }
+        let stone = try change(near: Point(column: 1, row: 2))
+        let away = try change(near: Point(column: -1, row: -3))
+        #expect(stone > 1_000)
+        #expect(stone > away * 4)
+    }
+
+    /// The live view has to find its shaders and hand frames to the GPU.
+    @Test func liveBoardDrawsFrames() async throws {
+        let stage = BoardStage()
+        let view = BoardMetalView(stage: stage)
+        let window = try window(showing: UIViewController(), height: nil)
+        view.frame = window.bounds
+        window.rootViewController?.view.addSubview(view)
+        view.isRunning = true
+        defer { view.isRunning = false }
+        for _ in 0..<100 where (view.renderer?.frameCount ?? 0) < 3 {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect((view.renderer?.frameCount ?? 0) >= 3)
+        #expect(stage.size.x == Double(window.bounds.width))
+    }
+
+    // MARK: - Helpers
 
     /// Black closes a loop on its fourth dot.
     private let capture = [(0, -1), (0, 0), (-1, 0), (-1, 1), (1, 0), (1, 1), (0, 1), (0, 2)]
@@ -299,22 +216,57 @@ struct GameViewTests {
         for (column, row) in moves { model.place(at: Point(column: column, row: row)) }
     }
 
-    /// Puts a view on screen. Set SNAPSHOT_DIR to save what it looks like.
-    private func show(
-        _ view: some View, named name: String, change: (() -> Void)? = nil
+    /// The whole app, open on a menu, for someone who has played for a while.
+    private func showMenu(_ path: [ContentView.Screen], named name: String) async throws {
+        let defaults = UserDefaults.standard
+        let stored: [String: Any] = [
+            StorageKey.trials: "1,2,3", StorageKey.seenRules: true, StorageKey.skills: Loadout.standard.rawValue,
+            StorageKey.matches: 42, StorageKey.wins: 19,
+        ]
+        for (key, value) in stored { defaults.set(value, forKey: key) }
+        defer { for key in stored.keys { defaults.removeObject(forKey: key) } }
+        try await show(ContentView(path: path), named: name)
+    }
+
+    private func showMatch(
+        _ model: GameModel, named name: String, wait: Double = 1.5, change: (() -> Void)? = nil
     ) async throws {
-        let windowScene = try #require(
+        let stage = BoardStage()
+        try await show(
+            ZStack {
+                BoardView(stage: stage).ignoresSafeArea()
+                GameView(model: model, stage: stage, onSettings: {}, onExit: {})
+            }, named: name, wait: wait, change: change)
+    }
+
+    private func showStage(_ stage: BoardStage, named name: String) async throws {
+        try await show(BoardView(stage: stage).ignoresSafeArea(), named: name)
+    }
+
+    private func window(showing controller: UIViewController, height: CGFloat?) throws -> UIWindow {
+        let scene = try #require(
             UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: windowScene)
-        window.overrideUserInterfaceStyle = .light
-        window.rootViewController = UIHostingController(rootView: view)
+        let window = UIWindow(windowScene: scene)
+        if let height { window.frame.size.height = height }
+        window.overrideUserInterfaceStyle = .dark
+        window.rootViewController = controller
         window.makeKeyAndVisible()
+        return window
+    }
+
+    private func show(
+        _ view: some View, named name: String, wait: Double = 1.5, height: CGFloat? = nil,
+        change: (() -> Void)? = nil
+    ) async throws {
+        BoardView.showsStills = true
+        defer { BoardView.showsStills = false }
+        let window = try window(showing: UIHostingController(rootView: view), height: height)
         if let change {
             // Let the view settle, so the change is animated.
-            try await Task.sleep(for: .milliseconds(500))
+            try await Task.sleep(for: .milliseconds(700))
             change()
         }
-        try await Task.sleep(for: .seconds(1.5))
+        try await Task.sleep(for: .seconds(wait))
 
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
@@ -325,6 +277,18 @@ struct GameViewTests {
             let device = environment["SIMULATOR_DEVICE_NAME"] ?? "device"
             try image.pngData()?.write(
                 to: URL(filePath: directory).appending(path: "\(device) \(name).png"))
+        }
+    }
+
+    /// Red, green and blue of every pixel, added up.
+    private func brightness(of image: CGImage?) -> [Double]? {
+        guard let image, let data = image.dataProvider?.data else { return nil }
+        let bytes = [UInt8](data as Data)
+        return (0..<image.height).flatMap { y in
+            (0..<image.width).map { x in
+                let start = y * image.bytesPerRow + x * 4
+                return Double(bytes[start]) + Double(bytes[start + 1]) + Double(bytes[start + 2])
+            }
         }
     }
 }

@@ -28,7 +28,7 @@ nonisolated enum LoopFinder {
         for start in (reach * width + reach + 1)..<((reach + 1) * width) {
             guard let startCost = costs[start] else { continue }
             if let path = path(from: start, costs: costs, limit: (best?.cost ?? .max) - startCost) {
-                let missing = Set(path).filter { costs[$0] == 1 }
+                let missing = Set(path).filter { costs[$0] == 1 }.sorted()
                 if missing.count < best?.cost ?? .max {
                     best = (missing.count, missing.map { cells[$0] })
                 }
