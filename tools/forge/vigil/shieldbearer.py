@@ -2,7 +2,7 @@
 import numpy as np
 from kit import *
 from armour import *
-import cloth
+import cloth, stature
 
 deg = np.degrees
 
@@ -72,6 +72,17 @@ def ragged(seed, n, deep):
 def torn(form, cut, hold=.45):
     """The torn hem moves only the rows below `hold`; above it they stay level, so what is stitched there stays whole."""
     return lambda u, v: form(u, np.where(v < .25, mix(np.minimum(cut(u), hold - .04), hold, v / .25), mix(hold, 1, (v - .25) / .75)))
+def big_folds(crests, depth, top=.92):
+    """A few deep folds that fall from the shoulders, lean a little and open towards the hem. crests: (place, width, share)."""
+    def h(u, v):
+        t = 1 - v; out = 0
+        for c, w, k in crests: x = (u - c - .05 * (c - .5) * t) / (w * (.75 + .5 * t)); out = out + k * np.exp(-np.abs(x) ** 1.7)
+        return depth * smooth(1 - top, .85, t) * out
+    return h
+def worn(p, u, v, m, h):
+    """Dust on the crests, and a pale fringe where the hem tore."""
+    top = h(u, v) / max(h(np.linspace(0, 1, 60), np.zeros(60)).max(), 1e-6)
+    m['fade'] = np.maximum(.75 * smooth(.25, .95, top), smooth(.030, .006, m['b'] + .012 * (fbm(m['base'], 60, 2, 3) - .5)))
 TORN = [0, .09, .25]  # the rows of the game mesh that carry the tears
 
 def hem(p, u, v, P, e, m):
@@ -120,7 +131,9 @@ def cape():
     form, cut = sheet(G), ragged(21, 9, .42)
     def skin(P):
         t = smooth(1.40, 1.22, P[:, 2]); b = smooth(1.18, .98, P[:, 2]); return {'chest': 1 - t, 'cape.1': t * (1 - b), 'cape.2': t * b}
-    yield Part('cape', torn(form, cut), 20, TORN + [.4, .55, .7, .85, 1], 'wool', skin, rim=(.004,) * 4, detail=lambda p, u, v, P, e, m: hem(p, u, v, P, e, m) + sign(p, P, V(0, 0, 1.225), .088, m, .013), density=.72, lining=.005, look={'mud': .5, 'apart': 1, 'tone': (.026, .026, .030)}, flip=False)
+    big = big_folds(((.24, .11, 1), (.76, .13, .85)), .045)
+    def detail(p, u, v, P, e, m): worn(p, u, v, m, big); return hem(p, u, v, P, e, m) + sign(p, P, V(0, 0, 1.225), .088, m, .013)
+    yield Part('cape', raised(torn(form, cut), big), 22, TORN + [.4, .55, .7, .85, 1], 'wool', skin, rim=(.004,) * 4, detail=detail, density=.72, lining=.005, look={'mud': .5, 'apart': 1, 'tone': (.026, .026, .030)}, flip=False)
 
 def scarf():
     """Cloth wound round the throat, over the gorget and the straps."""
@@ -188,7 +201,7 @@ def shield(H=1.17, half=.322):
 def parts():
     out = []
     for g in (helm(), gorget(), cuirass(), faulds(), belt(), tassets(), mail(.745), coat(), tabard(), scarf(), cape(), pauldron(1.15), arm(), gauntlet(), leg(), sword(), shield()): out += list(g)
-    return out
+    return stature.apply(out)
 
 # ---------------------------------------------------------------- performance
 

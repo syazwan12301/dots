@@ -128,7 +128,7 @@ struct BoardCameraTests {
 
     @Test func winningCirclesTheLoopInTheUpperPart() {
         var camera = camera()
-        camera.orbit([SIMD2(10, 3), SIMD2(12, 5)], margin: 190)
+        camera.orbit([SIMD2(10, 3), SIMD2(12, 5)])
         for _ in 0..<60 { camera.advance(by: 0.05) }
         let yaw = camera.pose.yaw
         camera.advance(by: 1)
@@ -143,6 +143,58 @@ struct BoardCameraTests {
         #expect(camera.pose == BoardCamera.Pose())
     }
 
+    @Test(arguments: [SIMD2(375.0, 667.0), SIMD2(402, 874), SIMD2(834, 1194), SIMD2(1194, 834)])
+    func theLastRingFillsMostOfTheWidth(size: SIMD2<Double>) {
+        for reach in [1.0, 2, 4, 6] {
+            var camera = camera(size.x, size.y)
+            camera.orbit([SIMD2(5 - reach, -3), SIMD2(5 + reach, -3), SIMD2(5, -3 - reach), SIMD2(5, -3 + reach)])
+            camera.settle()
+            let sight = camera.settledSight(at: camera.pose)
+            let places = [SIMD2(5 - reach, -3 + reach), SIMD2(5 + reach, -3 + reach), SIMD2(5, -3 - reach)].map { sight.screen($0) }
+            let width = (places[1].x - places[0].x) / size.x
+            // Between the fighters' feet, so less than what they take up themselves.
+            #expect(width > (reach == 1 ? 0.4 : 0.5) && width < 0.8, "\(reach): \(width)")
+            let middle = (places[0].y + places[2].y) / 2 / size.y
+            #expect(abs(middle - 0.32) < 0.06)
+        }
+    }
+
+    @Test func aBiggerCapturePushesInFurther() {
+        func closeness(_ prisoners: Int, at time: Double) -> Double {
+            var camera = camera()
+            let distance = camera.steadySight.distance
+            camera.lean(towards: .zero, prisoners: prisoners)
+            camera.advance(by: time)
+            return 1 - camera.steadySight.distance / distance
+        }
+        // It holds for 0.4 seconds.
+        for time in [0.33, 0.5, 0.71] {
+            #expect(abs(closeness(1, at: time) - 0.085) < 0.001)
+            #expect(abs(closeness(4, at: time) - 0.13) < 0.001)
+            #expect(abs(closeness(9, at: time) - 0.13) < 0.001)
+        }
+        #expect(closeness(4, at: 1.2) < 0.1)
+        #expect(closeness(4, at: 2) == 0)
+    }
+
+    @Test func fingersStopWhereFightersGetTooSmall() {
+        func step(_ camera: BoardCamera) -> Double { camera.size.y / (2 * Sight.lens * camera.steadySight.distance) }
+        var phone = camera(402, 874)
+        phone.pinch(by: 0.01, about: SIMD2(201, 437))
+        #expect(abs(step(phone) - 24) < 0.1)
+        // Showing everyone goes further, and the next pinch doesn't jump back.
+        phone.frame([SIMD2(-12, -14), SIMD2(12, 14)], margin: 190)
+        phone.settle()
+        let far = step(phone)
+        #expect(far < 20 && far > 15.9)
+        phone.pinch(by: 1.05, about: SIMD2(201, 437))
+        #expect(step(phone) > far && step(phone) < far * 1.1)
+        // A tablet and an unfolded phone open closer than a phone.
+        for size in [SIMD2(834.0, 1194.0), SIMD2(1194, 834), SIMD2(620, 880)] {
+            #expect(abs(step(camera(size.x, size.y)) - 92) < 0.1)
+        }
+    }
+
     /// Where a matrix puts a spot, after the division by w.
     private func project(_ matrix: Matrix4, _ spot: SIMD3<Double>) -> SIMD3<Double> {
         let point = matrix * SIMD4(SIMD3<Float>(spot), 1)
@@ -151,7 +203,7 @@ struct BoardCameraTests {
 
     @Test func theMatrixPutsThingsWhereTheRaysGo() {
         var camera = camera()
-        camera.orbit([SIMD2(4, 3), SIMD2(6, 5)], margin: 190)
+        camera.orbit([SIMD2(4, 3), SIMD2(6, 5)])
         for _ in 0..<30 { camera.advance(by: 0.1) }
         let sight = camera.sight
         for (spot, height) in [(SIMD2(4.0, 3.0), 0.0), (SIMD2(6, 5), 1.1), (SIMD2(1, -2), 0.5)] {
@@ -207,7 +259,7 @@ struct BoardCameraTests {
             #expect(shadow.sees(SIMD3(floor.x, 0, floor.y), radius: 0))
         }
         // Leaning in still counts.
-        camera.lean(towards: .zero)
+        camera.lean(towards: .zero, prisoners: 1)
         camera.advance(by: 0.4)
         #expect(camera.steadySight.distance < steady.distance)
     }
@@ -239,13 +291,13 @@ struct BoardCameraTests {
         camera.look(at: SIMD2(9, 9))
         #expect(!camera.isMoving)
         #expect(camera.pose.focus == SIMD2(9, 9))
-        camera.lean(towards: .zero)
+        camera.lean(towards: .zero, prisoners: 1)
         camera.shake()
         camera.release(at: SIMD2(195, 422), velocity: SIMD2(2_000, 0))
         let still = camera.sight
         camera.advance(by: 0.3)
         #expect(camera.sight == still)
-        camera.orbit([.zero], margin: 190)
+        camera.orbit([.zero])
         let yaw = camera.pose.yaw
         camera.advance(by: 1)
         #expect(camera.pose.yaw == yaw)
@@ -567,7 +619,145 @@ struct BoardStageTests {
             fresh.show(board, acceptsMoves: true)
             #expect(fresh.maps.cellA == stage.maps.cellA)
             #expect(fresh.maps.ground == stage.maps.ground)
+            #expect(fresh.maps.links == stage.maps.links)
         }
+    }
+
+    // MARK: Links
+
+    private func links(_ column: Int, _ row: Int, on stage: BoardStage) -> SIMD4<Float> {
+        SIMD4<Float>(stage.maps.links[stage.maps.index(of: Point(column: column, row: row)) ?? 0])
+    }
+
+    private func linkCount(on stage: BoardStage) -> Int {
+        stage.maps.links.reduce(0) { sum, texel in sum + (0..<4).count { texel[$0] != 0 } }
+    }
+
+    private func show(_ dots: [(Int, Int, Player)], walls: [Point] = [], on stage: BoardStage) -> Board {
+        var board = Board()
+        for (column, row, player) in dots { board.place(at: Point(column: column, row: row), by: player) }
+        stage.show(board, acceptsMoves: true)
+        stage.finishMovements()
+        return board
+    }
+
+    @Test func eachPairOfNeighborsHasOneLink() {
+        let stage = makeStage()
+        let around = [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)]
+        for (column, row) in around {
+            _ = show([(0, 0, .black), (column, row, .black), (7, 7, .red)], on: stage)
+            #expect(linkCount(on: stage) == 1, "\(column), \(row)")
+        }
+        // East, south, south-east and south-west, and the Brood counts down.
+        _ = show([(0, 0, .red), (1, 0, .red), (-1, 1, .red)], on: stage)
+        #expect(links(0, 0, on: stage) == SIMD4(-1, 0, 0, -1))
+        // Neither enemies nor anyone two squares away.
+        _ = show([(0, 0, .black), (1, 0, .red), (2, 0, .black)], on: stage)
+        #expect(linkCount(on: stage) == 0)
+    }
+
+    @Test func aLinkGrowsOnceTheFighterHasLanded() {
+        let stage = makeStage()
+        var board = Board()
+        play([(0, 0), (5, 5), (1, 0)], on: &board, stage: stage)
+        stage.advance(by: 0.1)
+        stage.advance(by: 0.1)
+        #expect(links(0, 0, on: stage).x == 0)
+        for _ in 0..<3 { stage.advance(by: 0.1) }
+        #expect(links(0, 0, on: stage).x > 0 && links(0, 0, on: stage).x < 1)
+        #expect(stage.isBusy)
+        stage.finishMovements()
+        #expect(links(0, 0, on: stage).x == 1)
+        // Nothing more to upload once it is there.
+        let revision = stage.maps.revision
+        for _ in 0..<5 { stage.advance(by: 0.1) }
+        #expect(stage.maps.revision == revision)
+    }
+
+    @Test func aClosedRingReplacesItsLinks() {
+        let stage = makeStage()
+        var board = Board()
+        play(Array(capture.prefix(6)), on: &board, stage: stage)
+        stage.finishMovements()
+        #expect(links(0, -1, on: stage) == SIMD4(0, 0, 1, 1))
+        play(Array(capture.dropFirst(6)), on: &board, stage: stage)
+        stage.finishMovements()
+        #expect(ground(0, -1, on: stage).z == 12)
+        // Only those of the Brood outside are left. The prisoner has none.
+        #expect(linkCount(on: stage) == 2)
+        #expect(links(-1, 1, on: stage) == SIMD4(0, 0, -1, 0))
+        #expect(links(1, 1, on: stage) == SIMD4(0, 0, 0, -1))
+    }
+
+    @Test func ghostsLinkAndPrisonersDoNot() {
+        let stage = makeStage()
+        var board = Board(redSkills: [.ghost])
+        play(Array(capture.prefix(7)), on: &board, stage: stage)
+        stage.finishMovements()
+        #expect(links(0, 0, on: stage) == .zero)
+        // Both play somewhere far away, until Red can wake its prisoner.
+        for column in 0..<40 where board.status(of: .ghost) != .ready {
+            play([(-20 + column, -20 - column % 2 * 4)], on: &board, stage: stage)
+        }
+        let isAwake = board.use(.ghost, at: Point(column: 0, row: 0))
+        #expect(isAwake)
+        stage.show(board, acceptsMoves: true)
+        stage.finishMovements()
+        // To its two neighbors outside the ring.
+        #expect(links(0, 0, on: stage) == SIMD4(0, 0, -1, -1))
+    }
+
+    @Test func linksOfAFullFieldAreCheap() {
+        let stage = makeStage()
+        var board = Board()
+        // Four in a row for each side, so that nobody is captured.
+        for row in 0..<20 {
+            for column in 0..<20 where (column, row) != (10, 10) {
+                board.place(at: Point(column: column - 10, row: row - 10), by: column % 8 < 4 ? .black : .red)
+            }
+        }
+        stage.show(board, acceptsMoves: true)
+        stage.focus(on: Point(column: 0, row: 0))
+        stage.finishMovements()
+        #expect(linkCount(on: stage) > 1_000)
+        let revision = stage.maps.revision
+        let time = ContinuousClock().measure {
+            board.place(at: Point(column: 0, row: 0), by: .black)
+            stage.show(board, acceptsMoves: true)
+        }
+        #expect(time < .milliseconds(100), "\(time)")
+        stage.finishMovements()
+        // Only the rows next to the new fighter go to the GPU.
+        #expect(stage.maps.linkRows.count { $0 > revision } <= 2)
+    }
+
+    // MARK: What the shader hears
+
+    @Test func theShaderHearsOfACapture() {
+        let stage = makeStage()
+        var board = Board()
+        func capture() -> SIMD4<Float> { stage.uniforms(width: 390, height: 844, quality: 2, seed: 0).capture }
+        play(Array(self.capture.prefix(6)), on: &board, stage: stage)
+        #expect(capture().w < 0)
+        play([(0, 1)], on: &board, stage: stage)
+        #expect(capture().w < 0)
+        for _ in 0..<5 { stage.advance(by: 0.1) }
+        let ring = capture()
+        #expect(abs(ring.x) < 0.01 && abs(ring.y) < 0.01 && abs(ring.z - 1) < 0.01)
+        // The first prisoner turns to stone 0.41 s after the move.
+        #expect(abs(ring.w - 0.11) < 0.02)
+        for _ in 0..<25 { stage.advance(by: 0.1) }
+        #expect(capture().w < 0)
+    }
+
+    @Test func farAwayTheFieldLooksLikeAMap() {
+        let stage = makeStage(width: 402, height: 874)
+        func mapLook() -> Float { stage.uniforms(width: 402, height: 874, quality: 2, seed: 0).hero.z }
+        #expect(mapLook() == 0)
+        stage.pinch(by: 0.01, about: SIMD2(201, 437))
+        #expect(mapLook() == 1)
+        stage.pinch(by: 31.0 / 24, about: SIMD2(201, 437))
+        #expect(abs(mapLook() - 0.5) < 0.05)
     }
 
     // MARK: Camera
@@ -881,7 +1071,7 @@ struct BoardStageTests {
     }
 
     @Test func uniformsMatchTheLayoutOfTheShader() {
-        #expect(MemoryLayout<BoardUniforms>.stride == 22 * 16)
+        #expect(MemoryLayout<BoardUniforms>.stride == 23 * 16)
         #expect(MemoryLayout<BoardUniforms>.offset(of: \.lens) == 64)
         #expect(MemoryLayout<BoardUniforms>.offset(of: \.viewProjection) == 80)
         #expect(MemoryLayout<BoardUniforms>.offset(of: \.time) == 208)

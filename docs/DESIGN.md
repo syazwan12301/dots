@@ -181,6 +181,10 @@ round the camera up to date. Everything is `RGBA16Float`, read without filtering
 | `CELL_A` | kind: 0 empty, 1 Onyx, 2 Ember, 3 wall | presence 0…1 (appearing, vanishing) | captured 0…1 | ghost 0…1 |
 | `CELL_B` | bounty 0…1 | flash: 1 at impact, decays to 0 | target mark: 0 none, 0.5 small, 1 large | pressed 0…1: the slab under the finger |
 | `GROUND` | Onyx patch code | Ember patch code | link bits | reveal 0…1 of the newest capture here |
+| `LINKS` | link to the east | south | south-east | south-west |
+
+`LINKS`: two free neighbors of one side, where no closed ring runs already. From 0 to 1 for the Vigil and from 0 to -1 for the Brood,
+fading in and out. Only the ground pass has it.
 
 A texel of `CELL_A` and `CELL_B` is one square, from n − 0.5 to n + 0.5 around its middle.
 
@@ -205,8 +209,9 @@ and 16, 32, 64, 128 for Ember. These come from `CaptureOutline`.
 | `mood` | xyz key light tint, w fog density multiplier |
 | `mood2` | xyz sky tint, w ember or ash in the air 0…1 |
 | `sun` | xyz direction to the key light, w intensity |
-| `hero` | x 0 (board) … 1 (title scene), y share of the Trials beaten 0…1, zw spare |
+| `hero` | x 0 (board) … 1 (title scene), y share of the Trials beaten 0…1, z map look 0…1 (from 34 down to 28 points a step), w spare |
 | `access` | x increase contrast 0/1, y differentiate without colour 0/1, z dim flashing lights 0/1, w spare |
+| `capture` | xy middle of the newest ring, z distance to its furthest fighter, w seconds since its first prisoner turned to stone (0 to 2, negative = none) |
 
 
 ## Swift side

@@ -507,6 +507,7 @@ private final class MapTextures {
     let cellA: any MTLTexture
     let cellB: any MTLTexture
     let ground: any MTLTexture
+    let links: any MTLTexture
     /// The state of the maps this holds.
     private var revision = 0
 
@@ -517,10 +518,12 @@ private final class MapTextures {
         descriptor.storageMode = .shared
         guard let cellA = device.makeTexture(descriptor: descriptor),
               let cellB = device.makeTexture(descriptor: descriptor),
-              let ground = device.makeTexture(descriptor: descriptor) else { return nil }
+              let ground = device.makeTexture(descriptor: descriptor),
+              let links = device.makeTexture(descriptor: descriptor) else { return nil }
         self.cellA = cellA
         self.cellB = cellB
         self.ground = ground
+        self.links = links
     }
 
     /// Copies the rows that changed since this was last updated.
@@ -529,6 +532,7 @@ private final class MapTextures {
         copy(maps.cellA, to: cellA, rows: maps.cellRows)
         copy(maps.cellB, to: cellB, rows: maps.cellRows)
         copy(maps.ground, to: ground, rows: maps.groundRows)
+        copy(maps.links, to: links, rows: maps.linkRows)
         revision = maps.revision
     }
 
@@ -776,6 +780,7 @@ private struct FrameWork {
         encoder.setRenderPipelineState(pipelines.ground)
         bind(library.ground, to: encoder, at: 4)
         bind(library.mud, to: encoder, at: 7)
+        encoder.setFragmentTexture(maps.links, index: 11)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
         encoder.setDepthStencilState(pipelines.seeThrough)
         encoder.setRenderPipelineState(pipelines.sky)

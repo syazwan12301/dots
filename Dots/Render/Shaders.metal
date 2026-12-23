@@ -237,7 +237,8 @@ fragment float4 groundFragment(
     GroundStage in [[stage_in]], SURFACE_BINDINGS,
     texture2d<float> mudColor [[texture(7)]],
     texture2d<float> mudNormal [[texture(8)]],
-    texture2d<float> mudOrm [[texture(9)]])
+    texture2d<float> mudOrm [[texture(9)]],
+    texture2d<float> linkMap [[texture(11)]])
 {
     GroundPoint p;
     p.clip = in.position;

@@ -3,7 +3,7 @@ import numpy as np
 from kit import *
 from armour import *
 from shieldbearer import torn, TORN, coat, tabard, scarf, legs_solid, ragged, hem, sign, breeze, larger, STAND
-import cloth
+import cloth, stature
 
 deg = np.degrees
 POLE = V(-1.1, 0, .84)
@@ -97,7 +97,7 @@ def parts():
     out = []
     small = {'pauldron': .98}
     for g in (hat(), coat_of_plates(), belt(1.045), mail(.80), coat(), tabard(), mantle(), pauldron(small['pauldron'], flange=.006), arm(), gauntlet(), leg(), halberd()): out += list(g)
-    return [p for p in out if p.name not in ('tabardback',)]
+    return stature.apply([p for p in out if p.name != 'tabardback'])
 
 # ---------------------------------------------------------------- performance
 

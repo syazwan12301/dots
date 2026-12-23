@@ -4,9 +4,10 @@ import numpy as np
 from sculpt import *
 
 
-def finish(m, seed=1, clean=None, veins=None, crackle=1.0, scale=1.0):
+def finish(m, seed=1, clean=None, veins=None, crackle=1.0, scale=1.0, light=1.0):
     """Refines the mesh, carves the small forms and paints. clean(p): 0–1, where the hide stays smoother (belly, inside of limbs);
-    veins(p): where thin burning cracks spread by themselves (what the game's camera sees: back and shoulders); scale: size of the small forms."""
+    veins(p): where thin burning cracks spread by themselves (what the game's camera sees: back and shoulders); scale: size of the small forms;
+    light: how pale the bone is."""
     hot, pale = m.pop('hot'), m.pop('pale'); m = refine(m); v, f = m['v'], m['f']
     S = Smoother(len(v), f); n = normals(v, f)
     v = S(v, 1)
@@ -60,11 +61,13 @@ def finish(m, seed=1, clean=None, veins=None, crackle=1.0, scale=1.0):
     bonec = mix(bonec, [.50, .43, .32], .9 * smoothstep(.0, .85, tip + .15 * tone))
     bonec = mix(bonec, [.085, .058, .038], (.45 + 1.2 * tone) * (1 - tip))
     bonec = mix(bonec, [.026, .019, .015], np.maximum(.95 * smoothstep(.18, .62, base), np.maximum(low * .95, np.maximum(seam * .8, pit * .5))))
-    toothc = mix(np.tile([.50, .42, .29], (len(v), 1)), [.16, .085, .045], .9 * smoothstep(.2, .7, base) + .5 * low)
+    bonec = np.clip(bonec * (1 + (light - 1) * (1 - .8 * smoothstep(.18, .62, base))[:, None]), 0, .55)
+    toothc = mix(np.tile([.40, .325, .215], (len(v), 1)), [.16, .085, .045], .9 * smoothstep(.2, .7, base) + .5 * low)
     col = hidec * hide[:, None] + bonec * bone_only[:, None] + toothc * tooth[:, None] + np.array([.030, .010, .007]) * inner[:, None]
     # heat: the fissures' own depth, then the finest cracks near them
     h = np.maximum(m['heat'], 0); h = S(h, 2) * np.where(inner > .2, 1.1, .75)
     thin = 1 - smoothstep(.0002, .0036, e1 + .0018 * fbm_at(w, 90, seed + 5, 2))
+    crust = np.clip(.16 + .84 * np.maximum(c2, c1), 0, 1); h = np.where(inner > .2, h * np.maximum(crust, smoothstep(.62, .95, h)), h)      # inside, too, only cracks burn; the deepest places burn whole
     ember = thin * np.maximum(smoothstep(.40, .90, halo + .25 * patch) * .70, vein * smoothstep(.02, .32, patch + .25 * halo) * .60) + c2 * tough * smoothstep(.62, 1.0, halo) * .35
     h = np.clip(np.maximum(h, hide * ember) * (1 + .8 * fbm_at(w, 38, seed + 81, 3)), 0, 1)
     h = np.maximum(h, .05 * halo ** 2 * hide)

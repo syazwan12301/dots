@@ -39,7 +39,7 @@ def limbs(s, sd):
     # shoulder blade stands above the spine
     top = np.array((.050 * sd, -.030 + (.012 if sd < 0 else 0), .645 + (.012 if sd < 0 else 0)))
     s.sweep([top, (top + S) / 2 + (.018 * sd, 0, .010), S], [.024, .032, .026], .45, (1, 0, .3), k=.012)
-    s.sweep([top + (0, .012, .004), (top + S) / 2 + (.032 * sd, .004, .010), S + (.022 * sd, 0, .01)], [.006, .006, .010], k=.007, mat=HIDE)      # its ridge
+    s.sweep([top + (0, .012, .004), (top + S) / 2 + (.032 * sd, .004, .010), S + (.022 * sd, 0, .01)], [.010, .009, .010], k=.006, mat=BONE, rough=.003, freq=60)      # its ridge
     m([top + (0, .018, -.01), (top + S) / 2 + (.026 * sd, .022, .0), S + (.016 * sd, .010, -.01)], [.012, .022, .010], .6, (1, 0, 0))
     m([top + (0, -.016, -.01), (top + S) / 2 + (.026 * sd, -.022, .0), S + (.012 * sd, -.016, -.01)], [.012, .022, .010], .6, (1, 0, 0))
     u, l, p = Frame(S, E, sd), Frame(E, W, sd), Frame(W, B, sd, (0, -1, 1))
@@ -131,12 +131,12 @@ def spines(s):
         s.sweep([q - (0, .008, .003), q + d * .009 + (0, .006, 0)], [.0125, .0085], .9, (1, 0, 0), k=.006, mat=HIDE, rough=.0015)
         s.sweep([q + (.002, 0, 0), q + (.026, .004, -.010)], [.0075, .0040], .8, d, k=.005, mirror=True)
         h = (.026 + .045 * t) * rng.uniform(.75, 1.2); lean = rng.normal(0, .18)
-        s.sweep([q, q + d * h * .55 + (lean * h * .5, .012, 0), q + d * h + (lean * h, .030 + .25 * h, 0)], [.0110, .0075, .0008], .5, (1, 0, 0), k=.005, mat=BONE if i % 3 == 1 else HIDE, p=1.7, rough=.002, freq=60)
+        s.sweep([q, q + d * h * .55 + (lean * h * .5, .012, 0), q + d * h + (lean * h, .030 + .25 * h, 0)], [.0110, .0075, .0008], .5, (1, 0, 0), k=.005, mat=BONE, p=1.7, rough=.002, freq=60)
     # quills: a mane swept back from the shoulders
     for i in range(26):
         sd = 1 if i % 2 else -1; t = (i // 2) / 12; q = np.array(((.014 + .058 * t + rng.normal(0, .004)) * sd, -.095 + .105 * t + rng.normal(0, .012), .66 - .05 * t))
         q, n = (x[0] for x in s.snap(q)); ln = rng.uniform(.105, .175) * (1.1 - .45 * t); d = n * .55 + np.array((.30 * sd, .85, .55)); d /= np.linalg.norm(d)
-        s.horn([q - d * .010, q + d * ln * .5 + n * .010, q + d * ln + (0, 0, .012)], [.0098, .0078, .0006], rings=0, ring=0, k=.004, mat=BONE if i % 4 == 0 else HIDE)
+        s.horn([q - d * .010, q + d * ln * .5 + n * .010, q + d * ln + (0, 0, .012)], [.0098, .0078, .0006], rings=0, ring=0, k=.004, mat=BONE if i % 2 == 0 else HIDE)
     # tail: bare bones ending in a hooked blade
     c = curve(TAIL, 13); s.sweep(c, [.030, .021, .0165, .0135, .011, .0085], k=.012)
     d = np.gradient(c, axis=0); d /= np.linalg.norm(d, axis=1, keepdims=True)
@@ -243,4 +243,4 @@ def clips(rig, arm):
 
 if __name__ == '__main__':
     import detail
-    detail.main(build, scale=.62, seed=4, clean=lambda p: .5 * smoothstep(.45, .38, p[:, 2]), veins=lambda p: smoothstep(.36, .50, p[:, 2]) * smoothstep(-.25, -.15, p[:, 1]) * 1.15)
+    detail.main(build, scale=.62, seed=4, light=2.3, clean=lambda p: .5 * smoothstep(.45, .38, p[:, 2]), veins=lambda p: smoothstep(.36, .50, p[:, 2]) * smoothstep(-.25, -.15, p[:, 1]) * 1.15)

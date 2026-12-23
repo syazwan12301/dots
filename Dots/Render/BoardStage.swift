@@ -110,9 +110,12 @@ final class BoardStage {
     @ObservationIgnored private var dressing: (key: DressingKey, props: [PlacedUnit])?
     @ObservationIgnored private var ground: [Point: Ground] = [:]
     @ObservationIgnored private var movingGround: Set<Point> = []
+    @ObservationIgnored private var links: [Point: Links] = [:]
+    @ObservationIgnored private var movingLinks: Set<Point> = []
     @ObservationIgnored private var hasSmallTargets = false
     @ObservationIgnored private var press: Press?
     @ObservationIgnored private var pulse: Pulse?
+    @ObservationIgnored private var newRing: NewRing?
     @ObservationIgnored private var turningBox: Point?
     @ObservationIgnored private var bombedBox: Point?
     @ObservationIgnored private var twist: Twist?
@@ -124,6 +127,7 @@ final class BoardStage {
     @ObservationIgnored private var heroMove: Crossfade<HeroFrame>?
 
     private static let pulseTime = 1.6
+    private static let newRingTime = 2.0
 
     init() {}
 
@@ -131,8 +135,8 @@ final class BoardStage {
     var isBusy: Bool {
         if darkness > 0 || showsHero != isHero || heroMove != nil || lightMove != nil { return true }
         if showsHero { return false }
-        return !movingPieces.isEmpty || !movingGround.isEmpty || camera.isMoving
-            || twist != nil || press != nil || pulse != nil || orbitStart != nil
+        return !movingPieces.isEmpty || !movingGround.isEmpty || !movingLinks.isEmpty || camera.isMoving
+            || twist != nil || press != nil || pulse != nil || newRing != nil || orbitStart != nil
     }
 
     // MARK: - Showing the board
@@ -165,10 +169,12 @@ final class BoardStage {
         let outlines = board.captures.map(CaptureOutline.init)
         let changed = updatePieces(isAnimated: isAnimated, prisoners: prisoners)
         updateGround(isAnimated: isAnimated, delay: hit, outlines: outlines)
+        updateLinks(isAnimated: isAnimated, changed: changed, delay: hit, outlines: outlines)
         updatePoses(isAnimated: isAnimated, prisoners: prisoners, delay: hit, outlines: outlines)
 
         if isNewMatch {
             pulse = nil
+            newRing = nil
             orbitStart = nil
             camera.look(at: .zero, zoom: 1)
             return
@@ -179,7 +185,8 @@ final class BoardStage {
             if let bounds = old.bounds { frame(bounds) }
         }
         if isAnimated, !isUndo {
-            react(to: gained, changed: changed, isMove: board.lastMove != old.lastMove, delay: hit)
+            react(
+                to: gained, prisoners: prisoners.count, changed: changed, isMove: board.lastMove != old.lastMove, delay: hit)
         }
 
         if board.isFinished {
@@ -278,17 +285,26 @@ final class BoardStage {
     private func startOrbit() {
         orbitStart = nil
         guard let capture = board.captures.last(where: { $0.player == board.winner }) else { return }
-        camera.orbit(capture.region.map(\.spot), margin: controlsHeight)
+        camera.orbit(Self.ring(of: capture))
+    }
+
+    /// Where the fighters around a capture stand.
+    private static func ring(of capture: Capture) -> [SIMD2<Double>] {
+        CaptureOutline(capture).lines.flatMap { [$0.start.spot, $0.end.spot] }
     }
 
     /// Light and camera work for what just happened.
-    private func react(to gained: [Capture], changed: Set<Point>, isMove: Bool, delay: Double) {
+    private func react(to gained: [Capture], prisoners: Int, changed: Set<Point>, isMove: Bool, delay: Double) {
         if let capture = gained.last {
             let middle = Self.middle(of: capture.region)
             let origin = isMove ? board.lastMove?.spot : nil
             pulse = Pulse(
                 center: origin ?? middle, start: clock + delay, kind: capture.player == .black ? .onyx : .ember)
-            camera.lean(towards: middle, after: delay)
+            camera.lean(towards: middle, prisoners: prisoners, after: delay)
+            if let first = BoardTiming.capture(stones: prisoners).dims.first, prisoners > 0 {
+                let reach = Self.ring(of: capture).map { (($0 - middle) * ($0 - middle)).sum().squareRoot() }.max() ?? 1
+                newRing = NewRing(center: middle, radius: reach, start: clock + first)
+            }
         } else if let bombedBox {
             pulse = Pulse(center: bombedBox.spot, start: clock, kind: .bomb)
         } else if turningBox == nil, !isMove, !changed.isEmpty {
@@ -497,6 +513,37 @@ final class BoardStage {
         maps.set(ground: area.texel(at: clock), at: point)
     }
 
+    // MARK: - Links
+
+    /// Joins neighbors of the same side that could be part of the same ring. Where a ring
+    /// is closed, its own line shows instead.
+    private func updateLinks(isAnimated: Bool, changed: Set<Point>, delay: Double, outlines: [CaptureOutline]) {
+        var wanted: [Point: Links.Shape] = [:]
+        for player in [Player.black, .red] {
+            var free = Set(board.dots.keys.filter { board.isActive($0, for: player) })
+            free.subtract(board.land(of: player))
+            let lines = zip(board.captures, outlines).filter { $0.0.player == player }.map(\.1.lines)
+            for point in free {
+                for (index, other) in point.linked.enumerated() where free.contains(other) {
+                    if lines.contains(where: { $0.contains(CaptureOutline.Line(start: point, end: other)) }) { continue }
+                    wanted[point, default: Links.Shape(player: player)].reach[index] = 1
+                }
+            }
+        }
+        for point in Set(wanted.keys).union(links.keys) {
+            let old = links[point]
+            var new = old ?? Links()
+            // New links wait for the fighter to land, and old ones for the ring that replaces them.
+            let landed = clock + (changed.contains(point) || point.linked.contains(where: changed.contains) ? BoardTiming.fall : 0)
+            new.change(to: wanted[point], start: landed, end: clock + delay)
+            if !isAnimated { new.settle() }
+            guard new != old else { continue }
+            links[point] = new
+            movingLinks.insert(point)
+            maps.set(links: new.texel(at: clock), at: point)
+        }
+    }
+
     // MARK: - Maps
 
     private func draw(_ point: Point) {
@@ -525,6 +572,7 @@ final class BoardStage {
         for point in pieces.keys { draw(point) }
         for point in targets { draw(point) }
         for (point, area) in ground { maps.set(ground: area.texel(at: clock), at: point) }
+        for (point, links) in links { maps.set(links: links.texel(at: clock), at: point) }
     }
 
     // MARK: - Time
@@ -546,6 +594,7 @@ final class BoardStage {
             if clock >= move.end { heroMove = nil }
         }
         if let pulse, clock - pulse.start > Self.pulseTime { self.pulse = nil }
+        if let newRing, clock - newRing.start > Self.newRingTime { self.newRing = nil }
         if let twist, clock - twist.start > BoardTiming.twist { self.twist = nil }
 
         for point in movingPieces {
@@ -573,6 +622,16 @@ final class BoardStage {
                 }
             }
             maps.set(ground: area.texel(at: clock), at: point)
+        }
+        for point in movingLinks {
+            guard let all = links[point] else {
+                movingLinks.remove(point)
+                continue
+            }
+            maps.set(links: all.texel(at: clock), at: point)
+            guard !all.isMoving(at: clock) else { continue }
+            movingLinks.remove(point)
+            if all.isEmpty { links[point] = nil }
         }
         if let press {
             draw(press.point)
@@ -773,6 +832,14 @@ final class BoardStage {
 
     // MARK: - Uniforms
 
+    /// How much the field looks like a map, from 0 to 1. From far away, simple signs are
+    /// easier to read than fighters.
+    private var mapLook: Double {
+        let sight = steadySight
+        let step = sight.size.y / (2 * sight.lens * sight.distance)
+        return ((34 - step) / 6).clamped(to: 0...1)
+    }
+
     /// The numbers for one frame of the given size in pixels.
     func uniforms(width: Int, height: Int, quality: Int, seed: Float, shadowTexels: Int = 2_048) -> BoardUniforms {
         let sight = sight
@@ -805,6 +872,12 @@ final class BoardStage {
         uniforms.mood = light.sun
         uniforms.mood2 = light.sky
         uniforms.sun = light.direction
+        uniforms.capture = SIMD4(0, 0, 0, -1)
+        if let newRing, clock >= newRing.start {
+            uniforms.capture = SIMD4(
+                Float(newRing.center.x), Float(newRing.center.y), Float(newRing.radius), Float(clock - newRing.start))
+        }
+        uniforms.hero.z = Float(mapLook)
         if showsHero {
             uniforms.hero = SIMD4(1, heroNow.phase, 0, 0)
             // The fire in the mist is the light here.
@@ -835,6 +908,7 @@ nonisolated struct BoardUniforms: Equatable, Sendable {
     var sun = SIMD4<Float>.zero
     var hero = SIMD4<Float>.zero
     var access = SIMD4<Float>.zero
+    var capture = SIMD4<Float>.zero
 }
 
 // MARK: - Parts
@@ -882,6 +956,53 @@ private nonisolated struct Ground: Equatable, Sendable {
     }
 }
 
+/// The lines from a fighter to the neighbors that come after it, so that each pair has one.
+private nonisolated struct Links: Equatable, Sendable {
+    struct Shape: Equatable, Sendable {
+        var player: Player
+        /// 1 for each neighbor in `Point.linked` that it is joined to.
+        var reach = SIMD4<Double>.zero
+    }
+
+    private var player = Player.black
+    private var strengths = [Track](repeating: Track(0), count: 4)
+
+    var isEmpty: Bool { strengths.allSatisfy { $0.target == 0 } }
+
+    /// New links grow from one moment on, and old ones fade from another.
+    mutating func change(to shape: Shape?, start: Double, end: Double) {
+        if let shape, shape.player != player {
+            // Someone else stands here now.
+            self = Links()
+            player = shape.player
+        }
+        for index in strengths.indices {
+            let target = shape?.reach[index] ?? 0
+            strengths[index].go(to: target, at: target > 0 ? start : end, over: target > 0 ? 0.35 : 0.25)
+        }
+    }
+
+    mutating func settle() {
+        for index in strengths.indices { strengths[index].settle() }
+    }
+
+    func isMoving(at time: Double) -> Bool { strengths.contains { $0.isMoving(at: time) } }
+
+    /// Below 0 for the Brood.
+    func texel(at time: Double) -> SIMD4<Float> {
+        var texel = SIMD4<Float>.zero
+        for index in strengths.indices { texel[index] = Float(strengths[index].value(at: time)) }
+        return player == .black ? texel : -texel
+    }
+}
+
+nonisolated extension Point {
+    /// The neighbors to the east, south, south-east and south-west.
+    var linked: [Point] {
+        [(1, 0), (0, 1), (1, 1), (-1, 1)].map { Point(column: column + $0.0, row: row + $0.1) }
+    }
+}
+
 private nonisolated extension [Point: Ground.Shape] {
     /// Adds a piece of a `CaptureOutline`: a whole square, or a triangle whose right
     /// angle comes second.
@@ -926,11 +1047,13 @@ nonisolated struct BoardMaps: Sendable {
     private(set) var cellA = [Texel](repeating: .zero, count: side * side)
     private(set) var cellB = [Texel](repeating: .zero, count: side * side)
     private(set) var ground = [Texel](repeating: .zero, count: side * side)
+    private(set) var links = [Texel](repeating: .zero, count: side * side)
     /// Counts changes. Each row remembers the count when it last changed, so every
     /// reader can tell which rows are new to it.
     private(set) var revision = 1
     private(set) var cellRows = [Int](repeating: 1, count: side)
     private(set) var groundRows = [Int](repeating: 1, count: side)
+    private(set) var linkRows = [Int](repeating: 1, count: side)
     private(set) var center = Point(column: 0, row: 0)
 
     /// The texel for a point, or nil if it is too far from the camera to be in the maps.
@@ -962,6 +1085,15 @@ nonisolated struct BoardMaps: Sendable {
         groundRows[index / Self.side] = revision
     }
 
+    mutating func set(links value: SIMD4<Float>, at point: Point) {
+        guard let index = index(of: point) else { return }
+        let value = Texel(value)
+        guard links[index] != value else { return }
+        links[index] = value
+        revision += 1
+        linkRows[index / Self.side] = revision
+    }
+
     /// Clears the maps and covers a new area if the camera has moved far enough.
     /// Returns whether everything has to be drawn again.
     mutating func recenter(on focus: SIMD2<Double>) -> Bool {
@@ -972,9 +1104,11 @@ nonisolated struct BoardMaps: Sendable {
         cellA = [Texel](repeating: .zero, count: cellA.count)
         cellB = cellA
         ground = cellA
+        links = cellA
         revision += 1
         cellRows = [Int](repeating: revision, count: Self.side)
         groundRows = cellRows
+        linkRows = cellRows
         return true
     }
 }
@@ -1007,6 +1141,15 @@ private nonisolated struct Pulse: Sendable {
     let center: SIMD2<Double>
     let start: Double
     let kind: Kind
+}
+
+/// A ring that has just closed. The world around it goes dark for a moment.
+private nonisolated struct NewRing: Sendable {
+    let center: SIMD2<Double>
+    /// To the fighter furthest away.
+    let radius: Double
+    /// When the first prisoner turns to stone.
+    let start: Double
 }
 
 /// A 3×3 box on its way through a quarter turn.

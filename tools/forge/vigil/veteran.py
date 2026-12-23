@@ -2,8 +2,8 @@
 import numpy as np
 from kit import *
 from armour import *
-from shieldbearer import torn, TORN, tabard, sword, ragged, hem, sign, breeze, larger, legs_solid, STAND, SWORD
-import cloth
+from shieldbearer import torn, big_folds, worn, TORN, tabard, sword, ragged, hem, sign, breeze, larger, legs_solid, STAND, SWORD
+import cloth, stature
 
 deg = np.degrees
 BLADE = 1.16
@@ -59,8 +59,9 @@ def cloak():
     def skin(P):
         x, y, z = P.T; s = smooth(.10, .30, x); arm = .45 * s * smooth(1.18, 1.38, z); top = smooth(1.42, 1.24, z) * (1 - arm); a, b = smooth(1.15, .92, z), smooth(.74, .50, z); k = smooth(.95, .75, z)
         return {'chest': 1 - top - arm, 'upper_arm.L': arm, 'cloak.1': top * (1 - s) * (1 - a), 'cloak.2': top * (1 - s) * a * (1 - b), 'cloak.3': top * (1 - s) * a * b, 'drape.1': top * s * (1 - k), 'drape.2': top * s * k}
-    def d(p, u, v, P, e, m): return hem(p, u, v, P, e, m) + sign(p, P * np.where(P[..., 1:2] > .08, 1, 9), V(.075, 0, 1.10), .125, m, .017)
-    yield Part('cloak', raised(torn(form, cut), lambda u, v: .009 * smooth(.45, .8, v)), 34, TORN + [.36, .46, .56, .66, .76, .86, .94, 1], 'wool', skin, rim=(.004, .004, .005, .004), detail=d, density=.66, lining=.006, look={'mud': 1.5, 'apart': 1, 'tone': (.030, .027, .029)}, flip=False)
+    big = big_folds(((.20, .085, .9), (.47, .10, 1), (.76, .085, .8)), .090)
+    def d(p, u, v, P, e, m): worn(p, u, v, m, big); return hem(p, u, v, P, e, m) + sign(p, P * np.where(P[..., 1:2] > .08, 1, 9), V(.075, 0, 1.10), .125, m, .017)
+    yield Part('cloak', raised(torn(form, cut), lambda u, v: .020 * smooth(.45, .75, v) * smooth(1, .93, v) + big(u, v)), 40, TORN + [.36, .46, .56, .66, .76, .86, .94, 1], 'wool', skin, rim=(.004, .004, .005, .004), detail=d, density=.66, lining=.006, look={'mud': 1.5, 'apart': 1, 'tone': (.036, .032, .033)}, flip=False)
     c = V(-.045, -.195, 1.415); n = unit(V(-.2, -1, .35)); g = unit(np.cross(n, V(0, 0, 1))); k = np.cross(n, g)
     def clasp(u, v): q = u * 2 * np.pi; r = .034 * (1 - v); return c + g * (np.cos(q) * r)[..., None] + k * (np.sin(q) * r)[..., None] + n * (.010 * np.sqrt(np.clip(1 - (1 - v) ** 2, 0, 1)))[..., None]
     def cd(p, u, v, P, e, m): m['bronze'] = smooth(.55, .5, v); return .002 * m['bronze'] + .003 * bump(v - .30, .12)
@@ -76,7 +77,7 @@ def parts():
     out = []
     for g in (helm(), cuirass(), faulds(), belt(), baldric(), tassets(.70), mail(.665), tabard(), pauldron(1.24, flange=.046, border=.013), arm(), gauntlet(), leg(), cloak(),
               sword(BLADE, .060, .185, .32, rows=(0, .12, .3, .5, .7, .88, .96, 1)), lugs()): out += list(g)
-    return [p for p in out if p.name not in ('tabardback', 'sidetasset')]
+    return stature.apply([p for p in out if p.name not in ('tabardback', 'sidetasset')])
 
 # ---------------------------------------------------------------- performance
 

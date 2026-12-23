@@ -173,6 +173,7 @@ class Part:
         self.us = np.linspace(0, 1, us + 1) if np.isscalar(us) else np.asarray(us, float)
         self.vs = np.linspace(0, 1, vs + 1) if np.isscalar(vs) else np.asarray(vs, float)
         self.detail, self.density, self.mirror, self.lining = detail, density, mirror, lining
+        self.warp = lambda P: P  # set by stature.py: from the shape as modelled to its final place
         self.round, self.roll, self.cut, self.flip, self.look = round, roll, cut, flip, look or {}
         self.seed = seed if seed is not None else sum(ord(c) * (i + 3) for i, c in enumerate(name)) % 9973
         g = np.linspace(0, 1, 41); U, W = np.meshgrid(g, g); P = form(U, W)
@@ -184,9 +185,8 @@ class Part:
     def surface(self, a, b):
         """Points at metric positions a (across) and b (up) that may run past the edge into the rim."""
         u, v = np.clip(a / self.Lu, 0, 1), np.clip(b / self.Lv, 0, 1); h = 2e-3
-        P = self.form(u, v)
-        du = self.form(np.clip(u + h, 0, 1), v) - self.form(np.clip(u - h, 0, 1), v)
-        dv = self.form(u, np.clip(v + h, 0, 1)) - self.form(u, np.clip(v - h, 0, 1))
+        F = lambda s, t: self.warp(self.form(s, t)); P = F(u, v)
+        du = F(np.clip(u + h, 0, 1), v) - F(np.clip(u - h, 0, 1), v); dv = F(u, np.clip(v + h, 0, 1)) - F(u, np.clip(v - h, 0, 1))
         N = unit(np.cross(du, dv)) * (-1 if self.flip else 1)
         return u, v, P, N
 
@@ -215,7 +215,7 @@ class Part:
         h = -past + (self.roll * .7 * ((e < 1e-6) & (past <= 0)) if self.roll else 0)
         P = P + N * h[..., None]
         s = np.stack([(A + self.rim[0]) / self.width, (B + self.rim[2]) / self.height], -1)
-        return P, s
+        return P, s, self.form(np.clip(A / self.Lu, 0, 1), np.clip(B / self.Lv, 0, 1))
 
     @property
     def width(self): return self.Lu + self.rim[0] + self.rim[1]
@@ -226,9 +226,9 @@ class Part:
         """The detailed surface on a w by h grid of texel centres, with the masks the paint needs."""
         a = (np.arange(w) + .5) / w * self.width - self.rim[0]; b = (np.arange(h) + .5) / h * self.height - self.rim[2]
         A, B = np.meshgrid(a, b); u, v, P, N = self.surface(A, B); e, past = self.edges(A, B)
-        m = {'e': e, 'past': past, 'a': A, 'b': B, 'u': u, 'v': v, 'base': P, 'N0': N}
+        m = {'e': e, 'past': past, 'a': A, 'b': B, 'u': u, 'v': v, 'base': self.form(u, v), 'N0': N}
         H = self.turn(e, past)
-        if self.detail is not None: H = H + self.detail(self, u, v, P, e, m)
+        if self.detail is not None: H = H + self.detail(self, u, v, m['base'], e, m)
         return P + N * H[..., None], H, m
 
 def normals(P, flip):
@@ -278,7 +278,7 @@ def assemble(parts, side=1024):
     linings are extra triangles over the same texels, listed after `own`, the ones that are baked."""
     Vs, Ts, UVs, Ws, own, tag = [], [], [], [], [], []; n = 0
     for k, p in enumerate(parts):
-        P, s = p.low(); x, y, w, h, turned = p.box; r, c = P.shape[:2]
+        P, s, raw = p.low(); x, y, w, h, turned = p.box; r, c = P.shape[:2]
         # Texel rows run upwards here; the picture is flipped once, when it is saved.
         if turned: uv = np.stack([(x + s[..., 1] * h) / side, (y + s[..., 0] * w) / side], -1)
         else: uv = np.stack([(x + s[..., 0] * w) / side, (y + s[..., 1] * h) / side], -1)
@@ -292,7 +292,7 @@ def assemble(parts, side=1024):
         def add(pv, t, right, mine):
             nonlocal n
             Vs.append(pv); Ts.append(t + n); UVs.append(puv[t]); own.append(np.full(len(t), mine)); tag.append(np.full(len(t), k))
-            m = pv * V(-1, 1, 1) if right else pv
+            m = raw.reshape(-1, 3)  # weights are worked out on the shape as modelled
             ws = p.skin(m) if callable(p.skin) else {p.skin: np.ones(len(pv))}
             Ws.append((n, len(pv), {b.replace('.L', '.R') if right else b: x for b, x in ws.items()})); n += len(pv)
         lin = None

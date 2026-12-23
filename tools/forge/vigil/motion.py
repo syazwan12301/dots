@@ -11,6 +11,7 @@ import numpy as np
 sys.path.insert(1, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 import rig
 from kit import V, unit
+import stature
 from armour import SHOULDER, ELBOW, WRIST, HIP, KNEE, ANKLE, hand_frame, grip_point
 
 FPS = 30
@@ -29,6 +30,10 @@ class Rig:
         b = {**BONES, **extra}
         for k in [k for k in b if k.endswith('.L')]:
             p, h, t = b[k]; f = V(-1, 1, 1); b[k[:-1] + 'R'] = (p[:-1] + 'R' if p and p.endswith('.L') else p, h * f, t * f)
+        for k in b:
+            if k not in grips and k.split('.')[0] not in ('rag', 'root') and not k.endswith('.R'):
+                p, h, t = b[k]; low = 'hand' if k.startswith('forearm') else k; b[k] = (p, stature.joint(k, h), stature.joint(low, t))
+        for k in [k for k in b if k.endswith('.L')]: p, h, t = b[k]; q = b[k[:-1] + 'R']; b[k[:-1] + 'R'] = (q[0], h * V(-1, 1, 1), t * V(-1, 1, 1))
         self.names = []
         while len(self.names) < len(b): self.names += [k for k in b if k not in self.names and (b[k][0] is None or b[k][0] in self.names)]
         self.parent = {k: b[k][0] for k in b}; self.head = {k: b[k][1] for k in b}; self.tail = {k: b[k][2] for k in b}
@@ -42,7 +47,7 @@ class Rig:
         def follow(k, own=None):
             p = self.parent[k]; base, spot = (T[p], T[p] @ self.head[k] + S[p]) if p else (np.eye(3), self.head[k])
             if k in self.grips:
-                g = np.asarray(pose[k], float); T[k] = rig._turn(g[3:]); S[k] = g[:3] - T[k] @ self.grips[k][0]; return
+                g = np.array(pose[k], float); g[2] += stature.LIFT * (1 if k == 'weapon' else np.clip((g[2] - .83) / .12, 0, 1)); T[k] = rig._turn(g[3:]); S[k] = g[:3] - T[k] @ self.grips[k][0]; return
             T[k] = base @ rig._turn(pose.get(k, (0, 0, 0))) if own is None else own; S[k] = spot + pose.get('move:' + k, np.zeros(3)) - T[k] @ self.head[k]
         for k in self.names: follow(k)
         at = lambda k, x: T[k] @ x + S[k]
@@ -55,7 +60,7 @@ class Rig:
             for k, p, q, r0, r1 in ((up, a, j, self.head[up], self.head[lo]), (lo, j, e, self.head[lo], self.tail[lo])):
                 z0, z1 = unit(r1 - r0), unit(q - p); own = rig._between(T[k] @ z0, z1) @ T[k]; T[k] = own; S[k] = p - own @ self.head[k]
         for s in 'LR':
-            k = 'foot.' + s; goal = np.asarray(pose.get('at:' + k, self.head[k]), float); hint = pose.get('knee.' + s, (.28 if s == 'L' else -.28, -1, 0))
+            k = 'foot.' + s; goal = np.asarray(pose.get('at:' + k, self.head[k]), float) + V(0, 0, (self.head[k][2] - ANKLE[2]) * ('at:' + k in pose)); hint = pose.get('knee.' + s, (.28 if s == 'L' else -.28, -1, 0))
             a, j, e = reach('thigh.' + s, 'shin.' + s, k, goal, hint); aim('thigh.' + s, 'shin.' + s, a, j, e, hint)
             T[k] = rig._turn(pose.get(k, (0, 0, 0))); S[k] = e - T[k] @ self.head[k]
         for k, (what, along, sense) in self.holds.items():

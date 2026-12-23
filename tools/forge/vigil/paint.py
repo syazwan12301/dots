@@ -63,11 +63,11 @@ def metal(tone, P, m, up, curv, ao, s, k, dirt=0.0):
     edge = smooth(.16, .70, np.clip(curv, 0, 2) + (n2 - .5) * .5)
     c = tone * (.94 + .45 * (n1 - .5) + .40 * (n2 - .5) + .25 * (streak - .5))[..., None]
     c = mix(c, np.minimum(tone * 1.5, .86), (edge * .85)[..., None]); c = mix(c, SOOT * 2.0, (grime * .82)[..., None])
-    rough = .38 + .34 * (n2 - .5) + .20 * (n1 - .5) + .16 * (n3 - .5); rough = mix(rough, .25, edge * .7); rough = mix(rough, .80, grime)
+    rough = .47 + .22 * (n2 - .5) + .14 * (n1 - .5) + .08 * (n3 - .5); rough = mix(rough, .37, edge * .7); rough = mix(rough, .80, grime)
     metalness = 1 - .45 * grime
     rust = smooth(.61, .75, n2 * .5 + n1 * .3 + streak * .2 + grime * .18 - edge * .3) * k
     c = mix(c, RUST * (.6 + 1.0 * n3)[..., None], (rust * .72)[..., None]); rough = mix(rough, .9, rust); metalness = metalness * (1 - .85 * rust)
-    if 'cut' in m: c = mix(c, np.minimum(tone * 1.4, .85), (m['cut'] * .6)[..., None]); rough = mix(rough, .3, m['cut'] * .6)
+    if 'cut' in m: c = mix(c, np.minimum(tone * 1.4, .85), (m['cut'] * .6)[..., None]); rough = mix(rough, .4, m['cut'] * .6)
     return c, rough, metalness
 
 def paint(p, P, N, curv, ao, m):
@@ -79,7 +79,7 @@ def paint(p, P, N, curv, ao, m):
         c, r, k = metal(V(*p.look.get('tone', STEEL)), P, m, up, curv, ao, s, p.look.get('rust', .7), low + p.look.get('dirt', 0))
     elif p.mat == 'mail':
         g = m['ring']; c, r, k = metal(STEEL * .74, P, {}, up, curv * .3, np.clip(ao * (.35 + .75 * g), 0, 1), s, .8)
-        c = c * (.12 + .95 * smooth(.15, .85, g))[..., None]; r = mix(.8, .42, g); k = k * smooth(.1, .4, g)
+        c = c * (.12 + .95 * smooth(.15, .85, g))[..., None]; r = mix(.85, .54, g); k = k * smooth(.1, .4, g)
     elif p.mat == 'leather':
         t = V(*p.look.get('tone', (.082, .046, .026)))
         c = t * mix(1, picture('brown_leather_Diffuse', m['a'], m['b'], .22), .7) * (.6 + .8 * n)[..., None]
@@ -89,6 +89,7 @@ def paint(p, P, N, curv, ao, m):
         c = t * mix(1, picture('rough_linen_Diffuse', m['a'], m['b'], .16), .6) * (.55 + .9 * n)[..., None]
         fade = smooth(.0, .9, curv * .8 + (n - .45)); c = mix(c, t * 2.3 + V(.010, .009, .007), (fade * .55)[..., None])
         r = .90 + .1 * (f - .5); k = np.zeros(shape)
+        if 'fade' in m: c = mix(c, t * 2.7 + V(.022, .020, .018), (np.clip(m['fade'], 0, 1) * (.55 + .5 * n))[..., None])  # sun and dust on the crests of folds and the frayed hem
     elif p.mat == 'wood':
         t = V(*p.look.get('tone', (.075, .050, .031)))
         c = t * mix(1, picture('dark_wood_Diffuse', m['b'], m['a'], .55), .9) * (.7 + .6 * n)[..., None]
@@ -110,6 +111,6 @@ def paint(p, P, N, curv, ao, m):
     if p.mat == 'steel' and p.skin != 'weapon': c = c * mix(.62, 1, smooth(.35, 1.25, P[..., 2]))[..., None]
     # Creases hold dirt; the road climbs up from the feet.
     c = c * mix(1, .55, smooth(.1, 1, -curv))[..., None]
-    mud = smooth(.22, -.02, P[..., 2] + (n - .5) * .34 + (f - .5) * .12) * p.look.get('mud', 1) + .22 * smooth(.62, .8, n) * smooth(.7, .2, P[..., 2])
+    mud = smooth(.44, .02, P[..., 2] + (n - .5) * .34 + (f - .5) * .12) * p.look.get('mud', 1) + .22 * smooth(.62, .8, n) * smooth(.7, .2, P[..., 2])
     c = mix(c, MUD * (.55 + .9 * f)[..., None], (np.clip(mud, 0, 1) * .85)[..., None]); r = mix(r, .88, np.clip(mud, 0, 1)); k = k * (1 - .9 * np.clip(mud, 0, 1))
     return np.clip(c, 0, 1), np.clip(r, .12, 1), np.clip(k, 0, 1)

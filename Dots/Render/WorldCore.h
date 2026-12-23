@@ -28,14 +28,16 @@ using namespace metal;
     sampler surfaceSampler
 #define SURFACE_PASS WORLD_PASS, colorMap, normalMap, ormMap, surfaceSampler
 #define GROUND_ARGS \
-    SURFACE_ARGS, texture2d<float> mudColor, texture2d<float> mudNormal, texture2d<float> mudOrm
-#define GROUND_PASS SURFACE_PASS, mudColor, mudNormal, mudOrm
+    SURFACE_ARGS, texture2d<float> mudColor, texture2d<float> mudNormal, texture2d<float> mudOrm, \
+    texture2d<float> linkMap
+#define GROUND_PASS SURFACE_PASS, mudColor, mudNormal, mudOrm, linkMap
 #define SKIN_ARGS WORLD_ARGS, texture2d<float> skinMap
 #define SKIN_PASS WORLD_PASS, skinMap
 
 #define CELL_A(cell) cellA.read(uint2((cell) & 127))
 #define CELL_B(cell) cellB.read(uint2((cell) & 127))
 #define GROUND(cell) groundMap.read(uint2((cell) & 127))
+#define LINKS(cell) linkMap.read(uint2((cell) & 127))
 #define SKIN(texel) skinMap.read(uint2(texel))
 #define SAMPLE(name, uv) name.sample(surfaceSampler, uv)
 #define SHADOW(p) shadowMap.sample_compare(shadowSampler, (p).xy, (p).z, level(0))
@@ -76,6 +78,7 @@ precision highp sampler2DShadow;
 #define CELL_A(cell) texelFetch(cellA, (cell) & 127, 0)
 #define CELL_B(cell) texelFetch(cellB, (cell) & 127, 0)
 #define GROUND(cell) texelFetch(groundMap, (cell) & 127, 0)
+#define LINKS(cell) texelFetch(linkMap, (cell) & 127, 0)
 #define SKIN(texel) texelFetch(skinMap, texel, 0)
 #define SAMPLE(name, uv) texture(name, uv)
 #define SHADOW(p) texture(shadowMap, p)
@@ -100,6 +103,7 @@ struct BoardUniforms {
     float4 sun;
     float4 hero;
     float4 access;
+    float4 capture;
 };
 
 #ifndef __METAL_VERSION__
@@ -115,6 +119,7 @@ uniform sampler2D ormMap;
 uniform sampler2D mudColor;
 uniform sampler2D mudNormal;
 uniform sampler2D mudOrm;
+uniform sampler2D linkMap;
 uniform sampler2D skinMap;
 #endif
 
@@ -304,6 +309,16 @@ FN float3 skyLight(float3 d, float blur, WORLD_ARGS) {
     return mix(below, color, smoothstep(-0.25 * blur - 0.02, 0.30 * blur + 0.02, d.y));
 }
 
+// While a ring closes, the rest of the board falls dark and grey for half a second.
+FN float3 hushed(float3 color, float2 at, WORLD_ARGS) {
+    float age = U.capture.w;
+    if (age < 0.0 || age > 1.1) { return color; }
+    float held = smoothstep(0.0, 0.12, age) * (1.0 - smoothstep(0.5, 1.1, age));
+    float outside = held * smoothstep(U.capture.z + 0.5, U.capture.z + 1.7, length(at - U.capture.xy));
+    float grey = dot(color, float3(0.25, 0.65, 0.10));
+    return mix(color, mix(color, float3(grey), 0.6) * 0.4, outside);
+}
+
 FN float3 addAir(float3 color, float3 world, WORLD_ARGS) {
     float3 ro = eye(WORLD_PASS);
     float3 to = world - ro;
@@ -323,14 +338,15 @@ FN float3 addAir(float3 color, float3 world, WORLD_ARGS) {
     float haze = 1.0 - exp(-far * mix(0.050, 0.011, U.hero.x) * thick);
     // On the title screen the giant stands dark before the fire, with its feet lost in the glow.
     float above = U.hero.x * smoothstep(0.1, 2.6, world.y);
-    float below = U.hero.x * (1.0 - smoothstep(0.0, 1.6, world.y)) * smoothstep(9.0, 30.0, distance2) * mix(0.55, 1.0, bank);
+    float below = U.hero.x * (1.0 - smoothstep(0.0, 4.2, world.y)) * smoothstep(9.0, 30.0, distance2) * mix(0.55, 1.0, bank);
     color = mix(color, mist * (1.0 - 0.85 * above), clamp(low + haze + below * 0.9, 0.0, 0.985));
 
     // The edges of the view sink into still darkness.
     float2 place = abs(screenPlace(world, WORLD_PASS)) * float2(0.88, 0.93);
     place *= place;
     float edge = sqrt(sqrt(place.x * place.x + place.y * place.y)) + 0.16 * (noise2(world.xz * 0.35) - 0.5);
-    return mix(color, mist * 0.20, clamp(smoothstep(0.70, 1.16, edge) * 0.90, 0.0, 1.0) * (1.0 - 0.8 * U.hero.x));
+    color = mix(color, mist * 0.20, clamp(smoothstep(0.70, 1.16, edge) * 0.90, 0.0, 1.0) * (1.0 - 0.8 * U.hero.x));
+    return hushed(color, world.xz, WORLD_PASS);
 }
 
 FN float3 shadeSky(float2 pixel, WORLD_ARGS) {
@@ -398,6 +414,13 @@ FN float3 nearbyLight(float3 p, float3 n, int2 own, OUT(float) open, WORLD_ARGS)
             if (kind == 3) { continue; }
             float living = a.y * (1.0 - a.z);
             float flash = CELL_B(cell).y * (1.0 - 0.65 * U.access.z);
+            if (a.z > 0.0 && p.y > 0.02) {
+                // Taken ground shines up at whoever stands round it, in the light of its new owner.
+                float3 to = float3(flat2.x, 0.05 - p.y, flat2.y);
+                float squared = dot(to, to);
+                float facing = clamp(dot(n, to) / sqrt(squared + 0.001) + 0.15, 0.0, 1.0);
+                light += (kind == 2 ? CORONA * 0.75 : EMBER * 0.55) * a.y * a.z * (1.0 - a.w) * window * facing / (squared + 0.35);
+            }
             if (kind == 2) {
                 float3 to = float3(flat2.x, 0.55 - p.y, flat2.y);
                 float squared = dot(to, to);
@@ -407,7 +430,7 @@ FN float3 nearbyLight(float3 p, float3 n, int2 own, OUT(float) open, WORLD_ARGS)
             } else {
                 // The ring lies on the ground: its light hugs the feet.
                 float gap = abs(away - 0.41);
-                light += CORONA * living * window * (0.34 + 3.0 * flash) * exp(-gap * 6.0) * exp(-max(p.y, 0.0) * 3.5) * (1.0 - 0.4 * n.y * step(0.05, p.y));
+                light += CORONA * living * window * (0.34 + 1.4 * flash) * exp(-gap * 6.0) * exp(-max(p.y, 0.0) * 3.5) * (1.0 - 0.4 * n.y * step(0.05, p.y));
             }
         }
     }
@@ -606,9 +629,9 @@ FN float4 shadeUnit(UnitPoint p, SURFACE_ARGS) {
     float living = 1.0 - stone;
     float3 front = float3(0.0);
     if (p.state.x > 0.001 && p.state.x < 0.999) {
-        float away = (p.local.y - height) / 0.035;
+        float away = (p.local.y - height) / 0.010;
         // Whoever closed the ring lends the light.
-        front = (isVigil ? molten(0.95) : CORONA * 2.4) * exp(-away * away);
+        front = (isVigil ? molten(0.95) : CORONA * 2.4) * exp(-away * away) * smoothstep(0.30, 0.62, noise3(p.local * 21.0));
     }
 
     float facing = clamp(dot(s.normal, v), 0.0, 1.0);
@@ -616,7 +639,7 @@ FN float4 shadeUnit(UnitPoint p, SURFACE_ARGS) {
     if (isVigil) {
         // Steel keeps the pale light of the ring round its feet. The title screen has no ring, only the fire ahead.
         float up = clamp(0.35 - 0.65 * s.normal.y, 0.0, 1.0) * exp(-max(p.local.y, 0.0) * 2.6) * (1.0 - U.hero.x);
-        s.emission += CORONA * living * (0.04 + 0.60 * color.rgb) * up * (0.55 + 0.9 * p.look.w + 5.0 * flash);
+        s.emission += CORONA * living * (0.04 + 0.60 * color.rgb) * up * (0.55 + 0.9 * p.look.w + 2.0 * flash);
         s.emission += CORONA * living * color.a * (0.9 + 1.4 * p.look.w);
         s.emission += mix(U.mood2.xyz * 0.16, float3(1.0, 0.33, 0.085) * 1.7, U.hero.x) * living * rim * rim * rim * orm.x;
     } else {
@@ -624,7 +647,9 @@ FN float4 shadeUnit(UnitPoint p, SURFACE_ARGS) {
         float breath = 0.88 + 0.12 * sin(U.time.x * 1.7 + p.look.y * 40.0) * still;
         float heat = color.a * (0.62 + 0.55 * flow) * breath * (1.0 + 0.18 * p.look.w + 0.8 * flash);
         s.emission += molten(heat) * 2.9 * living;
-        s.emission += EMBER * living * rim * rim * rim * 0.12 * orm.x;
+        // A dark hide on dark mud needs an edge: firelight from the side the sun doesn't reach.
+        float lee = clamp(0.60 - dot(s.normal, U.sun.xyz), 0.0, 1.0) * (1.0 - U.hero.x);
+        s.emission += float3(1.0, 0.36, 0.11) * living * rim * rim * rim * (0.08 + 0.95 * lee) * (0.4 + 0.6 * orm.x);
     }
 
     if (stone > 0.0) {
@@ -634,6 +659,7 @@ FN float4 shadeUnit(UnitPoint p, SURFACE_ARGS) {
         float3 rock = float3(0.128, 0.127, 0.125) * (0.62 + 0.9 * clamp(shade * 2.2, 0.0, 0.8)) * (0.72 + 0.56 * worn);
         float dust = smoothstep(0.35, 0.95, s.normal.y + 0.35 * (grain - 0.5));
         rock = mix(rock, float3(0.185, 0.180, 0.170), dust * 0.55);
+        if (p.state.x < 0.999) { rock += 0.16 * worn * exp(-max(height - p.local.y, 0.0) * 16.0); }
         s.albedo = mix(s.albedo, rock, stone);
         s.rough = mix(s.rough, 0.93, stone);
         s.metal *= living;
@@ -649,8 +675,11 @@ FN float4 shadeUnit(UnitPoint p, SURFACE_ARGS) {
     // A capture flares in a monster's cracks and along its edge. Its hide stays dark, also beside burning neighbours.
     float3 glow = p.glow * (isVigil ? 1.0 : 0.55 / (1.0 + 2.5 * flash));
     float3 lit = lightSurface(s, p.world, shadow, glow, WORLD_PASS) + front;
-    lit += (isVigil ? CORONA * (0.10 + 0.9 * rim * rim) : EMBER * 2.4 * rim * rim * rim) * flash * flash * living;
+    lit += (isVigil ? CORONA * 0.7 * rim * rim : EMBER * 2.4 * rim * rim * rim) * flash * flash * living;
     lit = mix(lit, float3(0.36, 0.35, 0.33), U.access.x * stone * smoothstep(0.62, 0.82, rim));
+
+    // Seen from far off, the dead step back.
+    lit *= 1.0 - 0.60 * U.hero.z * stone;
 
     // Arriving and leaving: the body gathers from sparks, or falls to them.
     float cover = p.state.w >= 0.999 ? 1.0 : unitCoverage(p);
@@ -796,6 +825,15 @@ FN GroundPoint placeGround(int vertexIndex, WORLD_ARGS) {
     return point;
 }
 
+// One link between neighbours, for each force: a smooth line, or a jagged seam with breaks.
+FN void addLink(float strength, float away, float crooked, float whole, float width, INOUT(float) vigil, INOUT(float) brood) {
+    if (strength > 0.0) {
+        vigil = max(vigil, strength * hairline(away, 0.010, width));
+    } else if (strength < 0.0) {
+        brood = max(brood, -strength * whole * hairline(abs(away - crooked), 0.013, width));
+    }
+}
+
 FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
     float3 ro = eye(WORLD_PASS);
     float3 to = p.world - ro;
@@ -861,8 +899,14 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
     s.rough = mix(slabOrm.y, mudSurface.y, cover);
     s.occlusion = mix(slabOrm.x, mudSurface.x, cover);
     s.metal = 0.0;
-    s.front = 0.0;
+    // Enough light in the shadows to see where dark hide ends.
+    s.front = 0.42;
     s.emission = float3(0.0);
+
+    // From far off the ground steps back, so that the signs on it carry the game.
+    float map = U.hero.z;
+    s.albedo = mix(s.albedo, float3(0.066, 0.062, 0.058), 0.65 * map);
+    slope *= 1.0 - 0.6 * map;
 
     // The grid must read through the mud: pale ash lies along every joint, over a shadowed groove.
     float joint = min(toJoint.x, toJoint.y);
@@ -870,7 +914,7 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
     float seam = max(hairline(toJoint.x, 0.010, width), hairline(toJoint.y, 0.010, width));
     float bold = 1.0 + U.access.x;
     s.albedo *= 1.0 - 0.42 * groove;
-    s.albedo = mix(s.albedo, float3(0.215, 0.200, 0.180) * bold, clamp(seam * (0.35 + 0.55 * middle2) * bold, 0.0, 1.0));
+    s.albedo = mix(s.albedo, float3(0.215, 0.200, 0.180) * bold, clamp(seam * (0.35 + 0.55 * middle2) * bold * (1.0 - 0.5 * map), 0.0, 1.0));
 
     // Water stands in the low places and holds the sky.
     float wetness = smoothstep(0.52, 0.80, noise2(spot * 0.33 + 21.0) * 0.70 + noise2(spot * 1.3 + 5.0) * 0.30) * (1.0 - vigil) * (1.0 - brood);
@@ -902,7 +946,7 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
 
     if (vigil > 0.0) {
         // Mended: pale, whole stone.
-        s.albedo = mix(s.albedo, s.albedo * 1.45 + 0.030, vigil);
+        s.albedo = mix(s.albedo, min(s.albedo * 1.9 + float3(0.125, 0.120, 0.108), float3(0.60)), vigil);
         s.rough = mix(s.rough, 0.55, vigil * (1.0 - stud));
     }
 
@@ -922,25 +966,35 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
     float turnAngle = ATAN2(local.y, local.x);
     // Glows drawn for one square end before the next one begins.
     float inside2 = smoothstep(0.50, 0.41, max(off.x, off.y));
+    float linked = 0.0;
+    if (living > 0.0 && kind < 3 && middleAway < 0.5) {
+        for (int i = 0; i < 9; i++) {
+            float4 other = CELL_A(int2(cell) + int2(i % 3 - 1, i / 3 - 1));
+            if (i != 4 && int(other.x + 0.5) == kind) { linked = max(linked, other.y * max(1.0 - other.z, other.w)); }
+        }
+    }
+    // Whoever stands alone is quieter than a chain.
+    float loud = living * mix(0.60, 1.0, linked) * (1.0 - map);
     if (kind == 1 && living > 0.0) {
         float ring = hairline(abs(middleAway - 0.400), 0.0095, width);
         float around = 0.86 + 0.40 * sin(turnAngle + 2.4);
-        s.emission += GILT * ring * living * around * (1.75 + 5.0 * b.y);
-        haze += GILT * living * inside2 * 0.13 * exp(-abs(middleAway - 0.400) * 20.0);
+        s.emission += GILT * ring * loud * around * (1.75 + 5.0 * b.y);
+        haze += GILT * loud * inside2 * 0.13 * exp(-abs(middleAway - 0.400) * 20.0);
     }
     if (kind == 2 && living > 0.0) {
-        // The ground splits under a monster's weight: no two breaks alike, and dimmer than the monster.
+        // Scorched ground in a broken crown of fire: as large as a soldier's ring, never as smooth.
         float2 lot = hash2(cell + 3.3);
-        float arms = 3.0 + floor(lot.x * 3.99);
-        float bend = 0.13 * (noise2(local * 5.0 + cell * 3.0) - 0.5) + 0.06 * (noise2(local * 15.0 + cell) - 0.5);
-        float round2 = fract(turnAngle * 0.1591549 + lot.y + bend) * arms;
-        float arm = floor(round2);
-        float spoke = abs(round2 - arm - 0.5) / arms * 6.2831853 * middleAway;
-        float span = 0.20 + 0.28 * hash1(cell * 1.7 + arm * 5.1);
-        float thin = 0.017 * smoothstep(span, 0.05, middleAway) + 0.0005;
-        float crack = smoothstep(thin + width, thin * 0.3, spoke) * smoothstep(span, span * 0.6, middleAway);
-        s.albedo *= 1.0 - 0.60 * living * smoothstep(0.50, 0.12, middleAway);
-        s.emission += molten(0.20 + 0.55 * smoothstep(span, 0.04, middleAway)) * crack * living * (0.75 + 2.0 * b.y);
+        float pieces = lot.x < 0.5 ? 4.0 : 5.0;
+        float round2 = fract(turnAngle * 0.1591549 + lot.y) * pieces;
+        float piece = floor(round2);
+        float along = round2 - piece;
+        float tooth = abs(fract(along * 2.5 + hash1(cell + piece)) * 2.0 - 1.0);
+        float radius = 0.375 + 0.055 * tooth + 0.022 * (hash1(cell * 1.7 + piece * 5.1) - 0.5);
+        float taper = smoothstep(0.03, 0.22, along) * smoothstep(0.90, 0.66, along);
+        float crown = hairline(abs(middleAway - radius), 0.0165 * taper + 0.0005, width) * step(0.02, taper);
+        s.albedo *= 1.0 - 0.78 * living * smoothstep(0.47, 0.34, middleAway) * (1.0 - brood);
+        s.emission += molten(0.92) * crown * loud * (1.25 + 2.2 * b.y);
+        haze += EMBER * loud * inside2 * 0.16 * exp(-abs(middleAway - 0.40) * 18.0);
     }
 
     if (brood > 0.0) {
@@ -977,13 +1031,11 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
         s.emission += fire * brood;
     }
     if (vigil > 0.0) {
-        // Light runs in the cut lines: the joints, and a small ring round each stud.
-        float carved = max(hairline(toJoint.x, 0.008, width), hairline(toJoint.y, 0.008, width));
-        float arc = hairline(abs(studAway - 0.105), 0.006, width) * 0.8;
-        carved *= step(0.105, studAway);
-        float run = 0.55 + 0.45 * sin((spot.x + spot.y) * 1.6 - U.time.x * 0.7 * (1.0 - U.time.z));
-        s.emission += GILT * max(carved, arc) * vigil * (0.55 + 0.50 * run);
-        haze += CORONA * (0.018 + 0.060 * exp(-joint * 11.0)) * vigil;
+        // White gold fills the cut lines: the joints, and a small ring round each stud. It never moves.
+        float carved = max(hairline(toJoint.x, 0.011, width), hairline(toJoint.y, 0.011, width)) * step(0.105, studAway);
+        float arc = hairline(abs(studAway - 0.105), 0.008, width);
+        s.emission += float3(1.0, 0.76, 0.47) * max(carved, arc) * vigil * 1.55;
+        haze += CORONA * (0.012 + 0.070 * exp(-joint * 13.0)) * vigil;
     }
 
     float3 color = lightSurface(s, p.world, shadow, local2, WORLD_PASS);
@@ -1013,15 +1065,45 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
         color = mix(color, color * 0.35 + sky * (1.0 - 0.55 * U.hero.x), water * (1.0 - smoothstep(0.06, 0.22, width)));
     }
 
+    // Links between living neighbours, from the edge of one sign to the next: chains and gaps at a glance.
+    int2 corner2 = int2(floor(spot));
+    float2 f = spot - floor(spot);
+    float4 here = LINKS(corner2);
+    float4 below2 = LINKS(corner2 + int2(0, 1));
+    float4 right2 = LINKS(corner2 + int2(1, 0));
+    float smoothLink = 0.0;
+    float brokenLink = 0.0;
+    float crooked = 0.055 * (noise2(spot * 11.0) - 0.4);
+    float whole = smoothstep(0.30, 0.42, noise2(spot * 6.0 + 40.0));
+    addLink(here.x, f.y, crooked, whole, width, smoothLink, brokenLink);
+    addLink(below2.x, 1.0 - f.y, crooked, whole, width, smoothLink, brokenLink);
+    addLink(here.y, f.x, crooked, whole, width, smoothLink, brokenLink);
+    addLink(right2.y, 1.0 - f.x, crooked, whole, width, smoothLink, brokenLink);
+    addLink(here.z, abs(f.x - f.y) * 0.7071, crooked, whole, width, smoothLink, brokenLink);
+    addLink(right2.w, abs(1.0 - f.x - f.y) * 0.7071, crooked, whole, width, smoothLink, brokenLink);
+    float between = smoothstep(0.395, 0.415, middleAway);
+    color = mix(color, GILT * 0.95, smoothLink * between);
+    color = mix(color, molten(0.80) * 0.62, brokenLink * between);
+
+    if (map > 0.0 && living > 0.0) {
+        // Seen from far off: a pale disc with a dark heart, or a burning one with a bite out of it.
+        float disc = clamp((0.43 - middleAway) / width + 0.5, 0.0, 1.0) * living * map;
+        float heart = clamp((0.17 - middleAway) / width + 0.5, 0.0, 1.0);
+        float bite = clamp((local.y * 0.80 - abs(local.x) - 0.02) / width + 0.5, 0.0, 1.0);
+        float3 sign2 = kind == 1 ? mix(float3(0.62, 0.55, 0.42), float3(0.02), heart) : mix(float3(0.92, 0.20, 0.030), float3(0.012), bite);
+        // The stone still shows through, so the sign lies on the ground instead of the screen.
+        color = mix(color, sign2 * (0.62 + 1.9 * dot(slab.rgb, float3(0.333))), disc);
+    }
+
     // Borders: a clean line of light, or a molten seam that wanders and breathes.
-    float wire = hairline(ground.border.x, 0.020, width);
+    float wire = hairline(ground.border.x, 0.032, width);
     color = mix(color, GILT * 2.7, wire);
     haze += GILT * (0.17 * exp(-ground.border.x * 15.0) + 0.030 * exp(-ground.border.x * 4.5));
     float wander = noise2(spot * 9.0 + U.time.x * 0.15 * (1.0 - U.time.z));
     float molt = hairline(ground.border.y, 0.020 + 0.022 * wander, width);
     color = mix(color, molten(0.74 + 0.35 * wander) * 1.4, molt);
     haze += EMBER * (0.30 * exp(-ground.border.y * 13.0) + 0.05 * exp(-ground.border.y * 4.5));
-    color += CORONA * 1.3 * ground.front.x + molten(0.95) * 0.9 * ground.front.y;
+    color += CORONA * 1.3 * ground.front.x + molten(0.90) * 0.40 * ground.front.y;
 
     if (b.x > 0.0) {
         // Bounty: a gold sigil, two rings with teeth between them, slowly turning.
@@ -1068,14 +1150,16 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
         float3 tint = U.pulse.w < 0.5 ? CORONA : (U.pulse.w < 2.5 ? EMBER * 1.5 : CORONA * 0.7);
         float age = U.pulse.z;
         float2 away = spot - U.pulse.xy;
-        color += tint * ripple * ripple * 0.42 * (1.0 - 0.65 * U.access.z);
+        // What travels is dust and lifted ash, in the day's own light.
+        float dust = ripple * (0.35 + 0.9 * noise2(spot * 2.6 + age * 1.5)) * smoothstep(0.3, 0.8, noise2(spot * 0.9));
+        color = mix(color, U.mood2.xyz * 0.20 + sunColor(WORLD_PASS) * 0.050, clamp(dust * 0.75, 0.0, 0.6));
         // Reduce Motion: no travel, only this light, fading more slowly.
         float fade = exp(-age * mix(7.0, 3.5, U.time.z));
         fade *= mix(1.0, 0.35 * smoothstep(0.0, 0.15, age), U.access.z);
         color += tint * fade * 0.8 / (1.0 + 3.0 * dot(away, away));
     }
     float buried = mix(1.0, 0.03, pit);
-    return addAir(color * buried, p.world, WORLD_PASS) + haze * buried;
+    return addAir(color * buried, p.world, WORLD_PASS) + hushed(haze * buried, p.world.xz, WORLD_PASS);
 }
 
 // MARK: - Ash, embers and sparks

@@ -60,7 +60,7 @@ struct FirstMatchView: View {
         .onChange(of: match, initial: true) { showBoard() }
         .onChange(of: match.center) {
             // Everything happens within two squares of here. A tablet can go closer than a phone.
-            if let center = match.center { stage.focus(on: center, zoom: isWide ? 0.7 : 0.96) }
+            if let center = match.center { stage.focus(on: center, zoom: isWide ? 1 : 0.96) }
         }
         .task(id: match.step) { await speak() }
         .task(id: Beat(match: match, isPaused: isPaused)) { await wait() }

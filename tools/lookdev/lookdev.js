@@ -139,7 +139,30 @@ function buildMaps(state) {
       else cellB[at + { bounty: 0, flash: 1, mark: 2, press: 3 }[name]] = value;
     }
   }
-  return { cellA, cellB, ground, stones };
+  return { cellA, cellB, ground, links: linkUp(cellA, ground), stones };
+}
+
+/// Links from each living fighter to its neighbours east, south, south-east and south-west:
+/// above zero for the Vigil, below for the Brood. A closed ring's own border stands in for its links.
+function linkUp(cellA, ground) {
+  const links = new Float32Array(MAP * MAP * 4);
+  const living = (x, y) => {
+    const at = wrap(x, y);
+    const taken = cellA[at + 2] > 0 && !cellA[at + 3];
+    return cellA[at] === 1 || cellA[at] === 2 ? (taken ? 0 : cellA[at]) : 0;
+  };
+  for (let y = 0; y < MAP; y++) for (let x = 0; x < MAP; x++) {
+    const kind = living(x, y);
+    if (!kind) continue;
+    [[1, 0], [0, 1], [1, 1], [-1, 1]].forEach(([i, j], slot) => {
+      if (living(x + i, y + j) !== kind) return;
+      // Two straight steps say as much as the diagonal beside them.
+      if (i && j && (living(x + i, y) === kind || living(x, y + j) === kind)) return;
+      if (ground[wrap(x, y) + 2] & (1 << (slot + (kind === 2 ? 4 : 0)))) return;
+      links[wrap(x, y) + slot] = kind === 1 ? 1 : -1;
+    });
+  }
+  return links;
 }
 
 // MARK: Matrices, column by column, clip space as Metal has it (z 0…1)
@@ -204,6 +227,7 @@ function buildUniforms(state, width, height) {
     sun: [...toSun, sun[3] ?? 3],
     hero: state.hero ?? [0, 0, 0, 0],
     access: state.access ?? [0, 0, 0, 0],
+    capture: state.capture ?? [0, 0, 0, -1],
   };
 }
 
@@ -375,7 +399,8 @@ async function placeUnits(gl, state, maps) {
     const made = await model(gl, u.name);
     if (!made) continue;
     const pose = row(made.about, u.clip ?? 'idle', u.time ?? 1);
-    add(u.name, [u.at[0], u.at[2] ?? 0, u.at[1], ((u.turn ?? 0) * Math.PI) / 180, pose, pose, 1, u.scale ?? 1, 0, 0, 0, 1, u.force, u.seed ?? 0.4, 0, u.linked ?? 0]);
+    const held = u.held ? row(made.about, u.held.clip, u.held.time) : pose;
+    add(u.name, [u.at[0], u.at[2] ?? 0, u.at[1], ((u.turn ?? 0) * Math.PI) / 180, pose, held, 1 - (u.held?.weight ?? 0), u.scale ?? 1, 0, 0, 0, 1, u.force, u.seed ?? 0.4, 0, u.linked ?? 0]);
   }
   const out = [];
   for (const [name, values] of groups) {
@@ -542,7 +567,7 @@ export async function render(canvas, state, source) {
   if (!kit || kit.source !== source || kit.width !== width || kit.height !== height) kit = setUp(gl, source, width, height);
 
   const maps = buildMaps(state);
-  const cells = [maps.cellA, maps.cellB, maps.ground].map((data) => plainTexture(gl, MAP, MAP, data));
+  const cells = [maps.cellA, maps.cellB, maps.ground, maps.links].map((data) => plainTexture(gl, MAP, MAP, data));
   // `crop` draws a part of a larger picture: [x, y] of its corner and the whole size.
   const whole = state.crop?.whole ?? [width, height];
   const uniforms = buildUniforms(state, whole[0], whole[1]);
@@ -593,7 +618,7 @@ export async function render(canvas, state, source) {
   gl.viewport(-at[0], height + at[1] - whole[1], whole[0], whole[1]);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   drawUnits(kit.unit, true);
-  use(kit.ground, { shadowMap: kit.shadow, ...maps3(ground), mudColor: mud.color, mudNormal: mud.normal, mudOrm: mud.orm });
+  use(kit.ground, { shadowMap: kit.shadow, ...maps3(ground), mudColor: mud.color, mudNormal: mud.normal, mudOrm: mud.orm, linkMap: cells[3] });
   gl.enable(gl.SCISSOR_TEST);
   // In bands, so that a slow software renderer never looks like a hung one.
   for (let y = 0; y < height; y += 256) {
