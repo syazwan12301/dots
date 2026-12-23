@@ -207,7 +207,7 @@ def skeleton(rig):
 def clips(rig, arm):
     q = JOINTS; T = np.pi * 2
     # The skull is held up a little, jaws apart, so teeth and fire show from the hill the game is seen from.
-    lift = {'neck': (-6, 0, 0), 'head': (-9, 0, 0), 'jaw': (5, 0, 0)}
+    lift = {'move:hips': (0, .015, 0), 'neck': (-6, 0, 0), 'head': (-9, 0, 0), 'jaw': (5, 0, 0)}
     def with_lift(f): return lambda t: {**f(t), **{n: np.add(f(t).get(n, (0, 0, 0)), v) for n, v in lift.items()}}
     c = lambda a, name, sec, keys, loop=False, layer=lambda t: {}: rig.clip(a, name, sec, keys, loop=loop, layer=with_lift(layer))
     where = {'hand.L': 'wrist.L', 'hand.R': 'wrist.R', 'foot.L': 'hock.L', 'foot.R': 'hock.R'}
@@ -227,7 +227,7 @@ def clips(rig, arm):
     air = P(tuck(.52, .22), move=(0, .22, .52), hips=(-16, 0, 0), spine=(-6, 0, 0), chest=(-4, 0, 0), neck=(-8, 0, 0), head=(-12, 0, 0), jaw=(10, 0, 0), tail__1=(22, 0, 0), tail__2=(18, 0, 0))
     hit = P(move=(0, .015, -.040), hips=(5, 0, 0), chest=(9, 0, 0), neck=(6, 0, 0), head=(-10, 0, 0), jaw=(8, 0, 0), tail__1=(-20, 0, 0), tail__2=(-14, 0, 0))
     sink = P(move=(0, .010, -.085), hips=(2, 0, 0), spine=(5, 0, 0), chest=(8, 0, 0), neck=(-8, 0, 0), head=(-14, 0, 0), jaw=(-8, 0, 0), tail__1=(-28, 0, 0), tail__2=(-22, 0, 0))
-    brace = P(move=(0, .012, -.070), hips=(-4, 0, 0), spine=(3, 0, 0), chest=(7, 0, 0), neck=(-14, 0, 0), head=(-8, 0, 0), jaw=(7, 0, 0), tail__1=(-14, 0, 8), tail__2=(-20, 0, 6))
+    brace = P(move=(0, .004, -.070), hips=(-4, 0, 0), spine=(3, 0, 0), chest=(7, 0, 0), neck=(-14, 0, 0), head=(-8, 0, 0), jaw=(7, 0, 0), tail__1=(10, 0, 12), tail__2=(16, 0, 14))
     coil = P(move=(0, .040, -.070), hips=(-6, 0, 0), spine=(4, 0, 4), chest=(4, 0, 6), neck=(-20, 0, 10), head=(6, 0, 8), jaw=(-6, 0, 0), tail__1=(-12, 0, 0), tail__2=(-12, 0, 0))
     snap = P(paws(handR=(.03, -.13, .05)), move=(0, -.095, -.030), hips=(4, 0, 0), spine=(-3, 0, 0), chest=(4, 0, -6), neck=(16, 0, -8), head=(-22, 0, -8), jaw=(16, 0, 0), tail__1=(18, 0, 0), tail__2=(16, 0, 0))
     bite = P(paws(handR=(.03, -.13, .0)), move=(0, -.090, -.045), hips=(5, 0, 0), chest=(6, 0, -8), neck=(18, 0, -14), head=(-14, 6, -16), jaw=(-19, 0, 0), tail__1=(10, 0, 0), tail__2=(12, 0, 0))
