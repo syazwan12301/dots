@@ -646,6 +646,8 @@ FN float4 shadeUnit(UnitPoint p, SURFACE_ARGS) {
         float flow = noise3(p.local * 6.0 + float3(0.0, -U.time.x * 0.35 * still, p.look.y * 17.0));
         float breath = 0.88 + 0.12 * sin(U.time.x * 1.7 + p.look.y * 40.0) * still;
         float heat = color.a * (0.62 + 0.55 * flow) * breath * (1.0 + 0.18 * p.look.w + 0.8 * flash);
+        // The title's giant is seen so large that his throat needs shades, not one white patch.
+        heat *= 1.0 - U.hero.x * 0.42 * smoothstep(0.45, 1.0, heat);
         s.emission += molten(heat) * 2.9 * living;
         // A dark hide on dark mud needs an edge: firelight from the side the sun doesn't reach.
         float lee = clamp(0.60 - dot(s.normal, U.sun.xyz), 0.0, 1.0) * (1.0 - U.hero.x);

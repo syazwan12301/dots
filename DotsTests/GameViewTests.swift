@@ -226,7 +226,7 @@ struct GameViewTests {
         var surfaces = ["ground": library.ground, "mud": library.mud]
         surfaces["wall"] = library.assets[.wall(0)]?.surface
         surfaces["prop"] = library.assets[.prop(0)]?.surface
-        for model in UnitModel.fighters {
+        for model in UnitModel.figures {
             let asset = library.assets[model]
             #expect(asset?.skin != nil && library.standIns[model] == nil, "no \(model)")
             surfaces["\(model)"] = asset?.surface

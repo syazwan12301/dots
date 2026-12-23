@@ -44,7 +44,7 @@ nonisolated struct UnitLibrary {
         mud = loader.surface("mud")
         sky = loader.texture("sky") ?? loader.plainSky
 
-        for model in UnitModel.fighters {
+        for model in UnitModel.figures {
             guard let name = model.fileName else { continue }
             add(model, name, loader, loader.surface(name))
         }

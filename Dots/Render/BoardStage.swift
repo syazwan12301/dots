@@ -834,13 +834,10 @@ final class BoardStage {
         let head = SIMD3(0.0, 10, -27)
         let sight = steadySight
         let across = (Double(heroNow.giant) * 2 - 1) * sight.lens * sight.size.x / sight.size.y * sight.depth(of: head)
-        var monster = Piece(kind: .fighter(.red), model: .brute, seed: 0.2, turn: -6 * .pi / 180)
+        var monster = Piece(kind: .fighter(.red), model: .giant, seed: 0.2, turn: -6 * .pi / 180)
             // Something this big moves slowly.
-            .unit(at: SIMD2(sight.position.x + across, head.z), time: clock * 0.4, isStill: reducesMotion, clips: clips(of: .brute))
-        monster.instance.place.y = -5.3
-        // He leans in, so that his eyes and his mouth show.
-        monster.instance.pose.y = Float(clips(of: .brute)[.arrive].row(at: 0.45, loops: false))
-        monster.instance.pose.z = 0.2
+            .unit(at: SIMD2(sight.position.x + across, head.z), time: clock * 0.4, isStill: reducesMotion, clips: clips(of: .giant))
+        monster.instance.place.y = -5.7
         monster.instance.pose.w = 17
         return [soldier, monster]
     }

@@ -29,22 +29,17 @@
    "time": 1
   },
   {
-   "name": "brute",
+   "name": "giant",
    "at": [
-    1.25,
+    1.3,
     -27,
-    -5.3
+    -5.7
    ],
    "turn": -6,
    "scale": 17,
    "force": 2,
    "clip": "idle",
    "time": 1,
-   "held": {
-    "clip": "arrive",
-    "time": 0.45,
-    "weight": 0.8
-   },
    "linked": 1
   }
  ],

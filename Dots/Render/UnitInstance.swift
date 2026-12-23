@@ -6,6 +6,8 @@ nonisolated enum UnitModel: Hashable, Sendable {
     case shieldbearer, halberdier, veteran
     // The Brood
     case ravener, brute, maw
+    /// Stands in the title scene only. It has no clip but its idle.
+    case giant
     /// Models of which there can be several, counted from 0.
     case wall(Int)
     case prop(Int)
@@ -13,6 +15,8 @@ nonisolated enum UnitModel: Hashable, Sendable {
     static let vigil: [UnitModel] = [.shieldbearer, .halberdier, .veteran]
     static let brood: [UnitModel] = [.ravener, .brute, .maw]
     static let fighters = vigil + brood
+    /// Everything with bones and files of its own name.
+    static let figures = fighters + [giant]
 
     static func fighters(of player: Player) -> [UnitModel] { player == .black ? vigil : brood }
 
@@ -24,10 +28,11 @@ nonisolated enum UnitModel: Hashable, Sendable {
             guard let standIn = side.first(where: loaded.contains) else { continue }
             for model in side where !loaded.contains(model) { standIns[model] = standIn }
         }
+        if !loaded.contains(.giant) { standIns[.giant] = brood.first(where: loaded.contains) }
         return standIns
     }
 
-    /// Fighters have bones and clips. Walls and props stand still.
+    /// Fighters and the giant have bones and clips. Walls and props stand still.
     var isFighter: Bool {
         switch self {
         case .wall, .prop: false
@@ -44,6 +49,7 @@ nonisolated enum UnitModel: Hashable, Sendable {
         case .ravener: "ravener"
         case .brute: "brute"
         case .maw: "maw"
+        case .giant: "giant"
         case .wall, .prop: nil
         }
     }

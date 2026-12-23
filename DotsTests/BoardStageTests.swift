@@ -993,7 +993,7 @@ struct BoardStageTests {
         stage.isHero = true
         for _ in 0..<8 { stage.advance(by: 0.1) }
         let units = stage.units()
-        #expect(units.map(\.model) == [.veteran, .brute])
+        #expect(units.map(\.model) == [.veteran, .giant])
         #expect(isClose(way(units.first?.instance), SIMD2(0, -1)))
         #expect(units.last?.instance.place.z == -27)
     }
@@ -1006,12 +1006,12 @@ struct BoardStageTests {
         stage.isHero = true
         stage.hero = HeroFrame(center: SIMD2(across, 0.45), radius: 0.12, phase: 0)
         stage.advance(by: 0.1)
-        let giant = try #require(stage.units().last { $0.model == .brute }?.instance)
+        let giant = try #require(stage.units().last { $0.model == .giant }?.instance)
         let place = stage.steadySight.screen(SIMD2(Double(giant.place.x), Double(giant.place.z)), height: 10) / size
         #expect(abs(place.x - Double(across < 0.5 ? across + 0.2 : across - 0.2)) < 0.01)
         // The top edge cuts the horns off.
         #expect(place.y > -0.1 && place.y < 0.1)
-        #expect(giant.pose.w == 17 && giant.pose.z == 0.2)
+        #expect(giant.pose.w == 17 && giant.pose.z == 1)
     }
 
     @Test func theGiantCrossesOverSmoothly() {
@@ -1131,12 +1131,14 @@ struct UnitFileTests {
     }
 
     @Test func anotherOfItsSideStandsInForAMissingFighter() {
-        #expect(UnitModel.standIns(among: Set(UnitModel.fighters)).isEmpty)
+        #expect(UnitModel.standIns(among: Set(UnitModel.figures)).isEmpty)
         #expect(UnitModel.standIns(among: [.halberdier, .brute, .wall(0)]) == [
-            .shieldbearer: .halberdier, .veteran: .halberdier, .ravener: .brute, .maw: .brute,
+            .shieldbearer: .halberdier, .veteran: .halberdier, .ravener: .brute, .maw: .brute, .giant: .brute,
         ])
         // Never one of the other side.
-        #expect(UnitModel.standIns(among: [.maw]) == [.ravener: .maw, .brute: .maw])
+        #expect(UnitModel.standIns(among: [.maw]) == [.ravener: .maw, .brute: .maw, .giant: .maw])
+        // The giant never fights.
+        #expect(!UnitModel.fighters.contains(.giant))
     }
 
     @Test func readsAModel() throws {
