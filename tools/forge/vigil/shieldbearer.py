@@ -42,7 +42,7 @@ def helm():
                 c = 17 + 9.5 * k + 4.7 * (j % 2); hole = np.clip(1 - ((a - c) / 2.1) ** 2 - ((z - zz + .0004 * (a - 17)) / .0052) ** 2, 0, 1) ** .4
                 m['dark'] = np.maximum(m['dark'], smooth(.1, .5, hole)); H = H - .008 * hole
         return H + groove(e - .012, .002, .0015)
-    yield plate('visor', v, 18, 7, 'head', vis, border=(.007, None), rim=(.005,) * 4, density=1.45, look={'mud': 0, 'rust': .4})
+    yield plate('visor', v, 18, 7, 'head', vis, border=(.007, None), rim=(.010,) * 4, density=1.45, look={'mud': 0, 'dirt': .10, 'rust': .4})
     n = V(1, 0, 0); c = V(.1440, -.028, 1.605)
     def disc(u, v):
         q = u * 2 * np.pi; r = .025 * (1 - v); return c + np.stack([.012 * np.sqrt(np.clip(1 - (1 - v) ** 2, 0, 1)) + 0 * q, np.cos(q) * r, np.sin(q) * r], -1)
@@ -69,6 +69,11 @@ def ragged(seed, n, deep):
         return x + .10 * deep * (fbm(np.stack([u * 40, 0 * u, 0 * u + seed], -1), 1, 3, seed) - .2)
     return cut
 
+def torn(form, cut, hold=.45):
+    """The torn hem moves only the rows below `hold`; above it they stay level, so what is stitched there stays whole."""
+    return lambda u, v: form(u, np.where(v < .25, mix(np.minimum(cut(u), hold - .04), hold, v / .25), mix(hold, 1, (v - .25) / .75)))
+TORN = [0, .09, .25]  # the rows of the game mesh that carry the tears
+
 def hem(p, u, v, P, e, m):
     """Heavy wool: a stitched edge where it isn't torn, fine wrinkles across the folds."""
     return .0045 * (fbm(P * V(1, 1, .45), 34, 3, p.seed) - .5) + .0016 * bump(e - .010, .003) * (v > .3)
@@ -83,7 +88,7 @@ def coat():
     grid = base + n * ((np.sin(ph) * .5 + .42) * mix(.014, .075, v ** .8))[..., None] + tn * (np.cos(ph) * mix(.006, .022, v))[..., None]
     G = cloth.drape('coat', grid, np.where(v < .02, 1.0, 0), legs_solid(), frames=55, soften=(.8, 1.4), bend=1.6, mass=.5)[::-1]
     form, cut = sheet(G), ragged(3, 17, .30)
-    yield Part('coat', lambda u, v: form(u, mix(cut(u), 1, v)), 40, 5, 'wool', skirt_skin, rim=(.004, .004, .004, 0), detail=hem, density=.58, lining=.005, look={'mud': 1.3}, flip=False)
+    yield Part('coat', torn(form, cut), 40, TORN + [.5, .75, 1], 'wool', skirt_skin, rim=(.004, .004, .004, 0), detail=hem, density=.58, lining=.005, look={'mud': 1.3, 'apart': 1}, flip=False)
 
 def tabard():
     """A strip of the company's cloth over the faulds, front and back, tucked under the belt."""
@@ -97,7 +102,7 @@ def tabard():
         form, cut = sheet(G), ragged(8 + s, 6, .26); skin = skirt_skin
         def d2(p, u, v, P, e, m):
             m['face'] = np.zeros_like(u); return hem(p, u, v, P, e, m) + .0014 * bump(e - .020, .004)
-        yield Part(name, lambda u, v, form=form, cut=cut: form(u, mix(cut(u), 1, v)), 6, 7, 'wool', skin, rim=(.004,) * 3 + (0,), detail=d2, density=.85, lining=.005, look={'mud': 1.1, 'tone': (.030, .033, .042)}, flip=False)
+        yield Part(name, torn(form, cut), 8, TORN + [.42, .6, .8, 1], 'wool', skin, rim=(.004,) * 3 + (0,), detail=d2, density=.85, lining=.005, look={'mud': 1.1, 'apart': 1, 'tone': (.030, .033, .042)}, flip=False)
 
 def sign(p, P, c, r, m, w=.011):
     """The Vigil's broken ring, stitched in pale thread, half worn off."""
@@ -115,7 +120,7 @@ def cape():
     form, cut = sheet(G), ragged(21, 9, .42)
     def skin(P):
         t = smooth(1.40, 1.22, P[:, 2]); b = smooth(1.18, .98, P[:, 2]); return {'chest': 1 - t, 'cape.1': t * (1 - b), 'cape.2': t * b}
-    yield Part('cape', lambda u, v: form(u, mix(cut(u), 1, v)), 20, 7, 'wool', skin, rim=(.004,) * 4, detail=lambda p, u, v, P, e, m: hem(p, u, v, P, e, m) + sign(p, P, V(0, 0, 1.17), .092, m), density=.72, lining=.005, look={'mud': .5, 'tone': (.026, .026, .030)}, flip=False)
+    yield Part('cape', torn(form, cut), 20, TORN + [.4, .55, .7, .85, 1], 'wool', skin, rim=(.004,) * 4, detail=lambda p, u, v, P, e, m: hem(p, u, v, P, e, m) + sign(p, P, V(0, 0, 1.225), .088, m, .013), density=.72, lining=.005, look={'mud': .5, 'apart': 1, 'tone': (.026, .026, .030)}, flip=False)
 
 def scarf():
     """Cloth wound round the throat, over the gorget and the straps."""
@@ -124,7 +129,7 @@ def scarf():
         c = np.stack([np.sin(q) * r[0], -np.cos(q) * r[1] - .012, 1.425 + .012 * np.cos(q * 1) - .028 * np.cos(q) ** 3], -1); o = np.stack([np.sin(q), -np.cos(q), 0 * q], -1)
         return c + o * (np.cos(t) * w * .8)[..., None] + V(0, 0, 1) * (np.sin(t) * w * 1.05)[..., None]
     def wraps(p, u, v, P, e, m): return .010 * np.abs(np.sin(v * np.pi * 5 + 1.2 * np.sin(u * 13) + u * 4)) ** .6 + .006 * (fbm(P, 30, 3, 5) - .5)
-    yield Part('scarf', f, 18, 6, 'wool', 'chest', rim=(0,) * 4, detail=wraps, density=.8, look={'mud': 0, 'tone': (.026, .024, .024)})
+    yield Part('scarf', f, 18, 6, 'wool', 'chest', rim=(0,) * 4, detail=wraps, density=.8, look={'mud': 0, 'apart': 1, 'tone': (.026, .024, .024)})
 
 # ---------------------------------------------------------------- arms: built upright, +z up the blade, edge towards -y
 
@@ -171,13 +176,13 @@ def shield(H=1.17, half=.322):
         for t in (62, 105, 150, 195, 240, 285, 330, 15): pts.append(p.form(np.array(.5 + .165 * np.sin(np.radians(t)) / (2 * w(.655))), np.array(.655 + .165 * np.cos(np.radians(t)) / H)))
         return H_ - .0045 * cut * (1 - .7 * ring) - .002 * bump(np.abs(R - .165) - .0195, .003) * (1 - rimw) + rivets(m, P, pts, .0075, .0042, 'steel')
     yield Part('shield', outer, 10, [0, .04, .12, .25, .4, .55, .7, .85, 1], 'wood', 'shield', rim=(.011,) * 4, round=.004, detail=d, density=.92, look={'mud': .9}, flip=None)
-    inner = lambda u, v: outer(u, v) + V(0, .013, 0)
+    inner = lambda u, v: outer(u, v) + V(0, .010, 0)
     def b(p, u, v, P, e, m):
         x, z = P[..., 0] - o[0], P[..., 2]; m['steel'] = smooth(.018, .016, e); plank = np.abs(((x + .5) / .082) % 1 - .5); s = 0
         for zz, t in ((.70, .3), (.95, -.2)): q = smooth(.021, .018, np.abs(z - zz - t * x)); m['hide'] = np.maximum(m.get('hide', 0), q); s = s + .004 * q
         bar = smooth(.030, .027, np.abs(z - .45)) + smooth(.030, .027, np.abs(z - 1.08)); return s + .006 * bar - .0022 * smooth(.47, .495, plank) + .003 * m['steel']
     yield Part('shieldback', inner, 8, [0, .04, .12, .25, .5, .75, 1], 'wood', 'shield', rim=(0,) * 4, detail=b, density=.36, flip=True)
-    h = tube([o + V(-.055, .024, .840), o + V(-.045, .040, .840), o + V(0, .050, .840), o + V(.045, .040, .840), o + V(.055, .024, .840)], [.011, .012, .013, .012, .011], up=(0, 0, 1))
+    h = tube([o + V(-.085, .010, .840), o + V(-.075, .070, .840), o + V(0, .092, .840), o + V(.075, .070, .840), o + V(.085, .010, .840)], [.011, .012, .013, .012, .011], up=(0, 0, 1))
     yield Part('handle', h, 5, 4, 'leather', 'shield', rim=(0,) * 4)
 
 def parts():
@@ -193,9 +198,9 @@ def breeze(k):
 
 def rig():
     from motion import Rig
-    return Rig(extra={'cape.1': ('chest', V(0, .14, 1.42), V(0, .20, 1.14)), 'cape.2': ('cape.1', V(0, .20, 1.14), V(0, .23, .84)), 'weapon': ('root', SWORD, SWORD + V(0, 0, .9)), 'shield': ('root', SHIELD + V(0, .05, .840), SHIELD + V(0, .05, 1.12))},
+    return Rig(extra={'cape.1': ('chest', V(0, .14, 1.42), V(0, .20, 1.14)), 'cape.2': ('cape.1', V(0, .20, 1.14), V(0, .23, .84)), 'weapon': ('root', SWORD, SWORD + V(0, 0, .9)), 'shield': ('root', SHIELD + V(0, .092, .840), SHIELD + V(0, .092, 1.12))},
                holds={'hand.R': ('weapon', 0, 1), 'hand.L': ('shield', 0, 1)},
-               grips={'weapon': (SWORD, V(0, 0, 1)), 'shield': (SHIELD + V(0, .05, .840), V(-1, 0, 0))},
+               grips={'weapon': (SWORD, V(0, 0, 1)), 'shield': (SHIELD + V(0, .092, .840), V(-1, 0, 0))},
                swing={'skirt.F': (1.9, .32, None), 'skirt.B': (1.7, .30, None), 'cape.1': (1.6, .34, breeze(.012)), 'cape.2': (1.3, .26, breeze(.035))})
 
 STAND = {'hips': (3, 0, -20), 'move:hips': (0, .005, -.040), 'spine': (3, 0, 5), 'chest': (4, 0, 7), 'neck': (2, 0, 3), 'head': (3, 0, 6), 'clavicle.L': (0, 0, 0), 'clavicle.R': (0, 0, 0),

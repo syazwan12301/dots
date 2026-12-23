@@ -10,8 +10,7 @@ struct HomeView: View {
     }
 
     let layout: MenuLayout
-    /// Nil until it is known whether a match was left unfinished.
-    let lead: Lead?
+    let lead: Lead
     /// The lord to meet next, or nil once all are beaten.
     let nextTrial: Trial?
     let onLead: () -> Void
@@ -47,8 +46,8 @@ struct HomeView: View {
             .padding(.top, 10)
             footer
         }
-        .padding(.horizontal, 24)
-        .frame(maxWidth: 480)
+        .padding(.horizontal, layout.margin)
+        .frame(maxWidth: layout.isRoomy ? 580 : 480)
         .frame(maxWidth: .infinity)
     }
 
@@ -64,13 +63,11 @@ struct HomeView: View {
         }
         .buttonStyle(LitLineButtonStyle())
         .keyboardShortcut(.defaultAction)
-        .opacity(lead == nil ? 0 : 1)
-        .animation(.easeOut(duration: 0.3), value: lead == nil)
-        .disabled(lead == nil)
+        .animation(.easeOut(duration: 0.3), value: lead)
     }
 
     @ViewBuilder private var places: some View {
-        if let lead, lead != .trials { place("Trials", .trials) }
+        if lead != .trials { place("Trials", .trials) }
         place("Duel", .setup(.friend))
         place("Practice", .setup(.computer))
     }
@@ -98,7 +95,7 @@ struct HomeView: View {
         switch lead {
         case .firstLight: "First Light"
         case .resume: "Continue"
-        case .trials, nil: "Trials"
+        case .trials: "Trials"
         }
     }
 
@@ -108,7 +105,7 @@ struct HomeView: View {
         case .resume(let options):
             if let trial = options.trial { return "Against \(trial.keeper)" }
             return options.opponent == .friend ? "Your duel" : "Your practice match"
-        case .trials, nil:
+        case .trials:
             guard let nextTrial else { return "All nine lords are stone" }
             return "\(nextTrial.keeper) waits"
         }

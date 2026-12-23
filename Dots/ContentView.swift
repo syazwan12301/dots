@@ -37,52 +37,50 @@ struct ContentView: View {
     @State private var path: [Screen]
     /// The same, for menus opened during a match.
     @State private var cover: [Screen] = []
-    @State private var chosenTrial = 1
+    @State private var chosenTrial: Int
     /// The skill open in Skills. The scene can act it out from here.
     @State private var chosenSkill = Skill.clone
-    /// False until the unfinished match, if any, has been read.
-    @State private var isLoaded = false
     @State private var firstPlayer = Player.black
 
     init(path: [Screen] = []) {
         _path = State(initialValue: path)
+        // Already right in the first frame, instead of moving there from the first lord.
+        let progress = TrialProgress(rawValue: UserDefaults.standard.string(forKey: StorageKey.trials) ?? "")
+        _chosenTrial = State(initialValue: progress.next?.id ?? 1)
     }
 
     private var isPlaying: Bool { match != nil || isLearning }
     private var isPaused: Bool { !cover.isEmpty || scenePhase != .active }
 
     var body: some View {
-        GeometryReader { proxy in
-            ZStack {
-                BoardView(stage: stage)
-                    .ignoresSafeArea()
-                    .accessibilityHidden(!isPlaying || !cover.isEmpty)
-                    .accessibilitySortPriority(-1)
-                if isPlaying {
-                    play
-                        .accessibilityHidden(!cover.isEmpty)
-                    if let screen = cover.last {
-                        menu(screen, size: proxy.size, isOverMatch: true)
+        ZStack {
+            BoardView(stage: stage)
+                .ignoresSafeArea()
+                .accessibilityHidden(!isPlaying || !cover.isEmpty)
+                .accessibilitySortPriority(-1)
+            InterfaceFrame { size in
+                ZStack {
+                    if isPlaying {
+                        play
+                            .accessibilityHidden(!cover.isEmpty)
+                        if let screen = cover.last {
+                            menu(screen, size: size, isOverMatch: true)
+                        }
+                    } else if let screen = path.last {
+                        menu(screen, size: size, isOverMatch: false)
+                    } else {
+                        home(size: size)
                     }
-                } else if let screen = path.last {
-                    menu(screen, size: proxy.size, isOverMatch: false)
-                } else {
-                    home(size: proxy.size)
                 }
+                .id(legibilityWeight)
+                .onChange(of: scene(size: size), initial: true) { _, scene in show(scene) }
             }
-            .frame(width: proxy.size.width, height: proxy.size.height)
             .dynamicTypeSize(...DynamicTypeSize.accessibility3)
-            .id(legibilityWeight)
-            .onChange(of: scene(in: proxy), initial: true) { _, scene in show(scene) }
         }
         .background(Theme.void)
         .statusBarHidden()
         .preferredColorScheme(.dark)
-        .task {
-            chosenTrial = progress.next?.id ?? 1
-            await store.load()
-            isLoaded = true
-        }
+        .task { await store.load() }
         .onChange(of: scenePhase, initial: true) {
             if scenePhase == .active {
                 Feedback.shared.updateMusic()
@@ -122,7 +120,7 @@ struct ContentView: View {
 
     private func home(size: CGSize) -> some View {
         HomeView(
-            layout: MenuLayout(size: size), lead: isLoaded ? lead : nil, nextTrial: progress.next,
+            layout: MenuLayout(size: size), lead: lead, nextTrial: progress.next,
             onLead: followLead, onOpen: open)
             .transition(.interface)
     }
@@ -194,10 +192,10 @@ struct ContentView: View {
         }
     }
 
-    private func scene(in proxy: GeometryProxy) -> Scene {
+    private func scene(size: CGSize) -> Scene {
         let trial = path.last == .trials ? Trial.all.first { $0.id == chosenTrial } : nil
         return Scene(
-            hero: MenuLayout(size: proxy.size).hero(
+            hero: MenuLayout(size: size).hero(
                 for: place(of: path.last),
                 phase: Double(progress.beaten.count) / Double(Trial.all.count)),
             mood: trial?.mood ?? .standard, isMenu: !isPlaying)
@@ -213,6 +211,7 @@ struct ContentView: View {
 
     // MARK: - Moving around
 
+    /// Doesn't wait for the unfinished match to be read. Continue takes the line over by then.
     private var lead: HomeView.Lead {
         if let saved = store.saved { return .resume(saved.options) }
         return hasSeenRules || matches > 0 || !progress.beaten.isEmpty ? .trials : .firstLight

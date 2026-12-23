@@ -2,7 +2,7 @@
 import numpy as np
 from kit import *
 from armour import *
-from shieldbearer import tabard, sword, ragged, hem, sign, breeze, larger, legs_solid, STAND, SWORD
+from shieldbearer import torn, TORN, tabard, sword, ragged, hem, sign, breeze, larger, legs_solid, STAND, SWORD
 import cloth
 
 deg = np.degrees
@@ -13,26 +13,26 @@ def helm():
     rim = curve([0, 60, 110, 180], [1.606, 1.600, 1.560, 1.520])
     def f(u, v):
         q = np.radians(mix(-180, 180, u)); a = v * np.pi / 2; r = np.cos(a) ** .80; z0 = rim(np.abs(deg(q))); s, c = np.sin(q), np.cos(q)
-        z = z0 + (1.852 - z0) * np.sin(a) ** 1.12; x = .117 * spow(s, .94) * r; back = .070 * np.sin(a) ** 2.2
-        ridge = .016 * np.exp(-(x / .014) ** 2) * smooth(.02, .3, v) * smooth(1, .9, v); d = np.where(c > 0, .166, .146) * c * r
+        z = z0 + (1.835 - z0) * np.sin(a) ** 1.12; x = .117 * spow(s, .94) * r; back = .070 * np.sin(a) ** 2.2
+        ridge = .024 * np.exp(-(x / .014) ** 2) * smooth(.02, .3, v) * smooth(1, .9, v); d = np.where(c > 0, .166, .146) * c * r
         return np.stack([x, -.045 - d * (1 + ridge * 3) + back, z + ridge * .5], -1)
     def d(p, u, v, P, e, m):
         q = np.abs(u - .5) * 360; band = smooth(.032, .029, e); m['bronze'] = band; H = .0024 * band
-        for a in (24, 48, 132, 156): H = H + .0026 * bump((q - a) * np.cos(v * np.pi / 2) / 5, .8) * smooth(.12, .22, v) * smooth(.85, .7, v)
+        for a in (24, 48, 132, 156): H = H + .0050 * bump((q - a) * np.cos(v * np.pi / 2) / 5, .8) * smooth(.12, .22, v) * smooth(.85, .7, v)
         n = np.arange(14) / 14 + 1 / 28; dent = -.010 * np.clip(1 - np.linalg.norm(P - V(.075, -.12, 1.71), axis=-1) / .045, 0, 1) ** 2
         return H + dent + rivets(m, P, along(p, n, np.full(14, .055)), .005, .003, 'steel')
-    yield plate('helm', larger(f), 20, [0, .07, .18, .32, .48, .64, .80, .91, 1], 'head', d, rim=(0, 0, .006, 0), density=1.3, look={'mud': 0, 'rust': .5})
+    yield plate('helm', larger(f, k=1.09), 20, [0, .07, .18, .32, .48, .64, .80, .91, 1], 'head', d, rim=(0, 0, .006, 0), density=1.3, look={'mud': 0, 'rust': .5})
     top = lambda q: 1.632 - .006 * smooth(40, 100, np.abs(deg(q))); low = lambda q: 1.462 + .045 * smooth(10, 100, np.abs(deg(q)))
     v = torso(curve([1.45, 1.53, 1.58, 1.64], [.100, .121, .127, .126]), curve([1.45, 1.53, 1.58, 1.64], [.135, .160, .172, .172]), lambda z: .1 + 0 * z, lambda z: -.045 + 0 * z, (-104, 104), (low, top),
               keel=curve([1.45, 1.500, 1.545, 1.595, 1.64], [.050, .128, .118, .044, .012]), kw=.50, p=.96)
     def vis(p, u, w, P, e, m):
-        a = np.abs((u - .5) * 208); z = 1.50 + (P[..., 2] - 1.50) / 1.14; line = 1.605 - .012 * smooth(14, 60, a)
+        a = np.abs((u - .5) * 208); z = 1.50 + (P[..., 2] - 1.50) / 1.09; line = 1.605 - .012 * smooth(14, 60, a)
         slit = smooth(.0095, .0076, np.abs(z - line)) * smooth(7, 10, a) * smooth(60, 55, a); m['dark'] = slit; H = .0068 * bump(np.abs(z - line) - .0145, .0045) * smooth(4, 9, a) * smooth(70, 60, a) - .013 * slit
         for k in range(6):
-            c = 15 + 6.2 * k; s = smooth(1.6, .9, np.abs(a - c)) * smooth(1.512 - .001 * k, 1.516, z) * smooth(1.566 - .002 * k, 1.560, z); m['dark'] = np.maximum(m['dark'], s); H = H - .008 * s
+            c = 15 + 6.2 * k; s = smooth(1.6, .9, np.abs(a - c)) * smooth(1.512 - .001 * k, 1.516, z) * smooth(1.566 - .002 * k, 1.553 - .002 * k, z); m['dark'] = np.maximum(m['dark'], s); H = H - .008 * s
         return H + groove(e - .012, .002, .0015)
-    yield plate('visor', larger(v), 20, 8, 'head', vis, border=(.007, None), rim=(.005,) * 4, density=1.4, look={'mud': 0, 'rust': .4})
-    c = V(.1450, -.028, 1.606)
+    yield plate('visor', larger(v, k=1.09), 20, 8, 'head', vis, border=(.007, None), rim=(.010,) * 4, density=1.4, look={'mud': 0, 'dirt': .10, 'rust': .4})
+    c = V(.1390, -.030, 1.602)
     def disc(u, v): q = u * 2 * np.pi; r = .027 * (1 - v); return c + np.stack([.014 * np.sqrt(np.clip(1 - (1 - v) ** 2, 0, 1)) + 0 * q, np.cos(q) * r, np.sin(q) * r], -1)
     def boss(p, u, v, P, e, m): m['bronze'] = 0 * u + 1; return .003 * np.abs(np.sin(u * np.pi * 5)) * (v < .6)
     yield Part('pivot', disc, 8, [0, .5, 1], 'steel', 'head', rim=(0, 0, .006, 0), detail=boss, mirror=True)
@@ -59,8 +59,8 @@ def cloak():
     def skin(P):
         x, y, z = P.T; s = smooth(.10, .30, x); arm = .45 * s * smooth(1.18, 1.38, z); top = smooth(1.42, 1.24, z) * (1 - arm); a, b = smooth(1.15, .92, z), smooth(.74, .50, z); k = smooth(.95, .75, z)
         return {'chest': 1 - top - arm, 'upper_arm.L': arm, 'cloak.1': top * (1 - s) * (1 - a), 'cloak.2': top * (1 - s) * a * (1 - b), 'cloak.3': top * (1 - s) * a * b, 'drape.1': top * s * (1 - k), 'drape.2': top * s * k}
-    def d(p, u, v, P, e, m): return hem(p, u, v, P, e, m) + sign(p, P * np.where(P[..., 1:2] > .08, 1, 9), V(-.02, 0, 1.08), .120, m, .014)
-    yield Part('cloak', lambda u, v: form(u, mix(cut(u), 1, v)), 34, 13, 'wool', skin, rim=(.004, .004, .005, .004), detail=d, density=.66, lining=.006, look={'mud': 1.5, 'tone': (.030, .027, .029)}, flip=False)
+    def d(p, u, v, P, e, m): return hem(p, u, v, P, e, m) + sign(p, P * np.where(P[..., 1:2] > .08, 1, 9), V(.075, 0, 1.10), .125, m, .017)
+    yield Part('cloak', raised(torn(form, cut), lambda u, v: .009 * smooth(.45, .8, v)), 34, TORN + [.36, .46, .56, .66, .76, .86, .94, 1], 'wool', skin, rim=(.004, .004, .005, .004), detail=d, density=.66, lining=.006, look={'mud': 1.5, 'apart': 1, 'tone': (.030, .027, .029)}, flip=False)
     c = V(-.045, -.195, 1.415); n = unit(V(-.2, -1, .35)); g = unit(np.cross(n, V(0, 0, 1))); k = np.cross(n, g)
     def clasp(u, v): q = u * 2 * np.pi; r = .034 * (1 - v); return c + g * (np.cos(q) * r)[..., None] + k * (np.sin(q) * r)[..., None] + n * (.010 * np.sqrt(np.clip(1 - (1 - v) ** 2, 0, 1)))[..., None]
     def cd(p, u, v, P, e, m): m['bronze'] = smooth(.55, .5, v); return .002 * m['bronze'] + .003 * bump(v - .30, .12)
@@ -75,7 +75,7 @@ def lugs(z=.285):
 def parts():
     out = []
     for g in (helm(), cuirass(), faulds(), belt(), baldric(), tassets(.70), mail(.665), tabard(), pauldron(1.24, flange=.046, border=.013), arm(), gauntlet(), leg(), cloak(),
-              sword(BLADE, .050, .185, .32, rows=(0, .12, .3, .5, .7, .88, .96, 1)), lugs()): out += list(g)
+              sword(BLADE, .060, .185, .32, rows=(0, .12, .3, .5, .7, .88, .96, 1)), lugs()): out += list(g)
     return [p for p in out if p.name not in ('tabardback', 'sidetasset')]
 
 # ---------------------------------------------------------------- performance
@@ -107,7 +107,7 @@ def clips(R):
     # Off the shoulder and across the body: a bar between the line and what is coming.
     lift = p(S, {'move:hips': (0, .02, -.03), 'weapon': (-.16, -.36, 1.28, -24, -14, 0)})
     bar = p(S, {'hips': (13, 0, 12), 'move:hips': (0, -.045, -.165), 'spine': (8, 0, 2), 'chest': (10, 0, 2), 'neck': (0, 0, -4), 'head': (-12, 0, -8), 'at:foot.L': (.205, -.165, .085), 'at:foot.R': (-.215, .205, .085),
-                'weapon': (.030, -.410, .960, 4, -35, 0), 'elbow.R': (-1, .1, -.3), 'elbow.L': (1, .4, -.5)})
+                'weapon': (.060, -.385, .960, 0, -24, 0), 'elbow.R': (-1, .1, -.3), 'elbow.L': (1, .4, -.5)})
     brace = R.clip('brace', .4, [(0, S), (.12, lift, 'out'), (.28, bar, 'in'), (.40, p(bar, {'move:hips': (0, -.040, -.172)}), 'out')])
     wind = p(S, {'hips': (-6, 0, -20), 'move:hips': (0, .06, -.03), 'spine': (-6, 0, -6), 'chest': (-10, 0, -8), 'head': (4, 0, 24), 'weapon': (-.130, -.060, 1.735, -62, -10, 0), 'elbow.R': (-1, -.2, .1), 'elbow.L': (1, -.5, .1)})
     hit = p(S, {'hips': (22, 0, 6), 'move:hips': (0, -.10, -.145), 'spine': (14, 0, 6), 'chest': (17, 0, 6), 'neck': (-4, 0, -4), 'head': (-18, 0, -6), 'weapon': (-.030, -.560, 1.010, 84, 4, 0), 'elbow.R': (-1, .3, -.3), 'elbow.L': (1, .3, -.3)})

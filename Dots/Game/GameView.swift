@@ -17,6 +17,7 @@ struct GameView: View {
     }
 
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.interfaceScale) private var scale
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @AppStorage(StorageKey.matches) private var matches = 0
     @AppStorage(StorageKey.wins) private var wins = 0
@@ -37,9 +38,9 @@ struct GameView: View {
         layers
             .onAppear(perform: appear)
             .onDisappear(perform: disappear)
-            .onChange(of: verticalSizeClass, initial: true) {
-                // Room for the scores above and the seals below.
-                stage.controlsHeight = isShort ? 140 : 190
+            // Room for the scores above and the seals below.
+            .onChange(of: isShort ? 140 : 190 * max(1, scale), initial: true) { _, height in
+                stage.controlsHeight = height
             }
             .onChange(of: isCovered, initial: true) {
                 model.isPaused = isCovered
@@ -149,10 +150,10 @@ struct GameView: View {
         }
         .padding(.top, 6)
         .padding(.bottom, isShort ? 4 : 12)
-        .frame(maxWidth: 640)
+        .frame(maxWidth: 640 * max(1, scale))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .scrim(.top, height: isShort ? 150 : 230)
-        .scrim(.bottom, height: isShort ? 170 : explained == nil ? 270 : 500)
+        .scrim(.top, height: isShort ? 150 : 230 * max(1, scale))
+        .scrim(.bottom, height: isShort ? 170 : (explained == nil ? 270 : 500) * max(1, scale))
         .background {
             if isFrenzy {
                 TurnHeat(clock: model.clock, color: Theme.color(for: model.board.current))
@@ -241,7 +242,7 @@ struct GameView: View {
         }
     }
 
-    private var sealSize: CGFloat { isShort ? 54 : 68 }
+    private var sealSize: CGFloat { (isShort ? 54 : 68) * scale }
 
     /// Taking a move back is for Practice only.
     private var canEverUndo: Bool {

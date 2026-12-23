@@ -27,8 +27,9 @@ def fresh():
 
 def turn(img, p): return img.swapaxes(0, 1) if p.box[4] else img
 
-def occlusion(parts, surf, side, reach=.22, samples=24, step=2):
-    """Ambient occlusion of the whole figure at rest, one value per texel (rows run up)."""
+def occlusion(parts, surf, side, reach=.08, samples=24, step=2):
+    """Occlusion at rest, one value per texel (rows run up). It reaches only 8 cm, and loose cloth is lit apart from the
+    armour: what touches at rest moves away in a pose, and must not leave its shadow behind."""
     fresh(); s = cycles(samples); s.world = bpy.data.worlds.new('w'); s.world.light_settings.distance = reach
     Vs, Fs, U, Vm, Fm = [], [], [], [], []; n = nm = 0
     for p, P in zip(parts, surf):
@@ -38,7 +39,7 @@ def occlusion(parts, surf, side, reach=.22, samples=24, step=2):
         if p.flip: q = q[:, ::-1]
         su, sv = np.meshgrid((c + .5) / w0, (r + .5) / h0)
         uv = np.stack([x + sv * h, y + su * w] if t else [x + su * w, y + sv * h], -1).reshape(-1, 2) / side
-        g = G.reshape(-1, 3); Vs.append(g); Fs.append(q + n); U.append(uv[q]); n += len(g)
+        g = G.reshape(-1, 3) + V(4 * p.look.get('apart', 0), 0, 0); Vs.append(g); Fs.append(q + n); U.append(uv[q]); n += len(g)
         if p.mirror: Vm.append(g * V(-1, 1, 1)); Fm.append(q[:, ::-1] + nm); nm += len(g)
     ob = mesh('high', np.concatenate(Vs), np.concatenate(Fs), np.concatenate(U))
     if Vm: mesh('other', np.concatenate(Vm), np.concatenate(Fm))

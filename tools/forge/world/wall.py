@@ -91,5 +91,5 @@ if __name__ == "__main__":
         sys.exit()
     low = stone.shell(high, name, 3400)
     bake.unwrap([low], margin=0.003, angle=60)
-    bake.bake([low], name, high=high, size=512 if draft else 1024, cage=0.025, rays=0.06, occlusion=8 if draft else 32)
+    stone.bake_maps([low], name, high, 512 if draft else 1024, 0.025, 0.06)
     export.export_prop([low], f"{HERE}/../../../Dots/Models/{name}.unit", lods=[(3400, 100_000), (1300, 200), (420, 80)])

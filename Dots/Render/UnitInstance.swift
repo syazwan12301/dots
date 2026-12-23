@@ -16,6 +16,17 @@ nonisolated enum UnitModel: Hashable, Sendable {
 
     static func fighters(of player: Player) -> [UnitModel] { player == .black ? vigil : brood }
 
+    /// Who takes the place of each fighter that couldn't be loaded: another one of its
+    /// side. A fighter that can't be seen would make the game unfair.
+    static func standIns(among loaded: Set<UnitModel>) -> [UnitModel: UnitModel] {
+        var standIns: [UnitModel: UnitModel] = [:]
+        for side in [vigil, brood] {
+            guard let standIn = side.first(where: loaded.contains) else { continue }
+            for model in side where !loaded.contains(model) { standIns[model] = standIn }
+        }
+        return standIns
+    }
+
     /// Fighters have bones and clips. Walls and props stand still.
     var isFighter: Bool {
         switch self {

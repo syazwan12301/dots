@@ -201,12 +201,18 @@ class Sculpt:
         self.hot = []     # (point, reach) where heat leaks into the hide round a fissure
         self.seed = 1
         self.part = 0     # which part of the body is being made; the rig reads it back
+        self.zoom = None  # (centre, factor): everything is made larger about a spot, thickness included
+        self.gain = 1.0   # thickens what follows
         self.base = None  # the shape before the fissures, for the low-poly model
+
+    def placed(self, points):
+        p = np.asarray(points, 'f8').reshape(-1, 3)
+        return p if self.zoom is None else self.zoom[0] + (p - self.zoom[0]) * self.zoom[1]
 
     def sweep(self, points, r, flat=1.0, up=(0, 0, 1), k=0.01, mat=HIDE, op=0, p=2.0, fibres=0, depth=0.0, twist=0.0,
               rings=0.0, ring=0.0, rough=0.0, freq=30, heat=0.0, reach=0.0, n=None, mirror=False, vary=0.0, straight=False):
         """r: half widths along the curve; flat: thickness as a share of the width; up: direction of the thickness."""
-        pts = np.asarray(points, 'f8').reshape(-1, 3)
+        pts = self.placed(points); r = np.asarray(r, 'f8') * self.gain * (self.zoom[1] if self.zoom else 1)
         sides = [1, -1] if mirror else [1]
         for sd in sides:
             q = pts * (sd, 1, 1); rng = np.random.default_rng(self.seed * 7 + (sd < 0)); self.seed += 1
@@ -226,7 +232,7 @@ class Sculpt:
         self.sweep(points, r, flat, up, k, fibres=fibres, depth=depth, mirror=mirror, **a)
 
     def horn(self, points, r, k=0.006, mirror=False, rings=75, ring=0.0035, flat=0.85, mat=BONE, **a):
-        q = np.asarray(points, 'f8'); reach = .30 * np.linalg.norm(np.diff(q, axis=0), axis=1).sum()
+        q = self.placed(points); reach = .30 * np.linalg.norm(np.diff(q, axis=0), axis=1).sum()
         for sd in ([1, -1] if mirror else [1]): self.pale.append((*(q[-1] * (sd, 1, 1)), reach))
         self.sweep(points, r, flat, k=k, mat=mat, rings=rings, ring=ring, mirror=mirror, **a)
 
@@ -235,7 +241,7 @@ class Sculpt:
         self.sweep(points, r, flat, up, k=k, mat=mat, op=1, heat=heat, reach=reach, mirror=mirror, rough=rough, **a)
         if heat and leak:
             for sd in ([1, -1] if mirror else [1]):
-                for q in curve(np.asarray(points, 'f8') * (sd, 1, 1), 16): self.hot.append((*q, leak))
+                for q in curve(self.placed(points) * (sd, 1, 1), 16): self.hot.append((*q, leak))
 
     def snap(self, p, depth=0.0, steps=12):
         """Moves points to the surface (depth: how far below it) and gives the normals there."""

@@ -27,10 +27,13 @@ struct SetupView: View {
             EmptyView()
         } words: {
             VStack(spacing: 14) {
-                VStack(spacing: 0) {
-                    score
-                    HStack(spacing: 8) {
-                        ForEach(presets, id: \.self) { preset($0) }
+                // On a short screen the score is one of the rows, to leave the scene in sight.
+                if !layout.isShort {
+                    VStack(spacing: 0) {
+                        score
+                        HStack(spacing: 8) {
+                            ForEach(presets, id: \.self) { preset($0) }
+                        }
                     }
                 }
                 sides
@@ -48,17 +51,43 @@ struct SetupView: View {
     private var score: some View {
         HStack(spacing: 28) {
             step("Lower", systemImage: "minus", by: -1)
-            VStack(spacing: 0) {
-                Text("First to")
-                    .font(.ui(.subheadline))
-                    .foregroundStyle(Theme.bone.opacity(0.78))
-                Text(target, format: .number)
-                    .font(.engraved(layout.isShort ? 56 : 72 * layout.scale))
-                    .foregroundStyle(Theme.bone)
-                    .contentTransition(.numericText(value: Double(target)))
-                    .animation(.easeOut(duration: 0.25), value: target)
-                    .frame(minWidth: 96)
-            }
+            adjustable(
+                VStack(spacing: 0) {
+                    Text("First to")
+                        .font(.ui(.subheadline))
+                        .foregroundStyle(Theme.bone.opacity(0.78))
+                    number(size: 72 * layout.scale)
+                        .frame(minWidth: 96)
+                })
+            step("Higher", systemImage: "plus", by: 1)
+        }
+    }
+
+    private var scoreRow: some View {
+        HStack(spacing: 0) {
+            Text("First to")
+                .font(.ui(.callout))
+                .foregroundStyle(Theme.bone)
+                .accessibilityHidden(true)
+            Spacer(minLength: 8)
+            step("Lower", systemImage: "minus", by: -1)
+            adjustable(number(size: 30).frame(minWidth: 48))
+            step("Higher", systemImage: "plus", by: 1)
+        }
+        .frame(minHeight: rowHeight)
+        .overlay(alignment: .top) { Hairline() }
+    }
+
+    private func number(size: CGFloat) -> some View {
+        Text(target, format: .number)
+            .font(.engraved(size))
+            .foregroundStyle(Theme.bone)
+            .contentTransition(.numericText(value: Double(target)))
+            .animation(.easeOut(duration: 0.25), value: target)
+    }
+
+    private func adjustable(_ score: some View) -> some View {
+        score
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Score to win")
             .accessibilityValue(Text(target, format: .number))
@@ -69,8 +98,6 @@ struct SetupView: View {
                 @unknown default: break
                 }
             }
-            step("Higher", systemImage: "plus", by: 1)
-        }
     }
 
     private func step(_ title: LocalizedStringKey, systemImage: String, by amount: Int) -> some View {
@@ -86,7 +113,7 @@ struct SetupView: View {
             Feedback.shared.play(.tap)
         } label: {
             Text(value, format: .number)
-                .font(.engraved(18))
+                .font(.engraved(18 * layout.controlScale))
                 .foregroundStyle(value == target ? Theme.corona : Theme.bone.opacity(0.75))
                 .shadow(color: Theme.void, radius: 5)
                 .overlay(alignment: .bottom) {
@@ -95,7 +122,7 @@ struct SetupView: View {
                         .frame(height: value == target ? 1.5 : 0)
                         .offset(y: 2)
                 }
-                .frame(width: 46, height: 46)
+                .frame(width: 46 * layout.controlScale, height: 46 * layout.controlScale)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -155,7 +182,7 @@ struct SetupView: View {
     ) -> some View {
         VStack(spacing: 4) {
             HStack(spacing: 9) {
-                ForceMark(player: player, size: 30)
+                ForceMark(player: player, size: 30 * layout.controlScale)
                 Text(name)
                     .font(.display(23, relativeTo: .title2))
                     .foregroundStyle(Theme.bone)
@@ -170,24 +197,27 @@ struct SetupView: View {
 
     // MARK: - Terms
 
+    private var rowHeight: CGFloat { layout.isShort ? 52 : 58 }
+
     private var terms: some View {
         VStack(spacing: 0) {
+            if layout.isShort { scoreRow }
             ChoiceRow(
                 title: "First move",
                 options: [.init(value: .black, title: blackName), .init(value: .red, title: redName)],
-                selection: $first)
+                minHeight: rowHeight, selection: $first)
             if opponent == .computer {
                 ChoiceRow(
                     title: "Level", detail: levelDetail,
                     options: ComputerPlayer.Level.allCases.map {
                         ChoiceRow<ComputerPlayer.Level>.Option(value: $0, title: $0.title)
                     },
-                    selection: $level)
+                    minHeight: rowHeight, selection: $level)
             }
             ChoiceRow(
                 title: "Pace", detail: isFrenzy ? "2 seconds a move" : "No clock",
                 options: [.init(value: false, title: "Calm"), .init(value: true, title: "Frenzy")],
-                selection: $isFrenzy)
+                minHeight: rowHeight, selection: $isFrenzy)
         }
     }
 

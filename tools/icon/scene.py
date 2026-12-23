@@ -12,12 +12,12 @@ from pathlib import Path
 import bpy
 import numpy as np
 from mathutils import Vector
-from PIL import Image
-from scipy.ndimage import gaussian_filter
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/forge"))
 import unitfile  # noqa: E402
+
+from picture import finish, read, save  # noqa: E402
 
 TEXTURES = ROOT / "assets/textures"
 CORONA, FIRE = (1.0, 0.80, 0.54), (1.0, 0.16, 0.020)
@@ -39,6 +39,7 @@ def fresh(samples):
     scene.cycles.sample_clamp_indirect = 6
     scene.cycles.caustics_reflective = scene.cycles.caustics_refractive = False
     scene.view_layers[0].use_pass_z = True
+    scene.render.film_transparent = True  # the sky is painted in afterwards, behind clean edges
     return scene
 
 
@@ -121,12 +122,17 @@ def soldier(name="shieldbearer", clip="idle", seconds=0.0, place=(0, 0, 0), turn
     return ob
 
 
-def monster(path, place, size, glow, lean=0.0, turn=0.0):
-    """The sculpt, coloured by what the sculptor stored at every point."""
+def monster(path, place, size, glow, lean=0.0, turn=0.0, calm=0.55):
+    """The sculpt, coloured by what the sculptor stored at every point. `calm` cools
+    everything but the face, so the eyes burn brightest."""
     with np.load(path) as data:
         ob = mesh("monster", data["v"], data["f"])
+        x, y, z = np.asarray(data["v"], "f4").T
+        face = np.clip((0.17 - np.abs(x)) / 0.03, 0, 1) * np.clip((-0.17 - y) / 0.03, 0, 1) * np.clip((z - 0.70) / 0.03, 0, 1)
         for name in ("color", "orm", "heat"):
             value = np.asarray(data[name], "f4")
+            if name == "heat":
+                value = value * (calm + (1 - calm) * face)
             if value.ndim == 1:
                 value = np.repeat(value[:, None], 3, 1)
             value = np.concatenate([value, np.ones((len(value), 1), "f4")], 1)
@@ -223,82 +229,21 @@ def take(width, height, scratch):
     bpy.ops.render.render(write_still=True)
 
 
-def read(path):
-    """Linear light and the distance of every pixel, from such a file."""
-    data = Path(path).read_bytes()
-    at, names, types, box = 8, [], [], None
-    while data[at]:
-        end = data.index(0, at)
-        name, at = data[at:end], end + 1
-        at = data.index(0, at) + 1
-        size, at = int.from_bytes(data[at:at + 4], "little"), at + 4
-        value, at = data[at:at + size], at + size
-        if name == b"dataWindow":
-            box = np.frombuffer(value, "<i4")
-        if name == b"channels":
-            k = 0
-            while value[k]:
-                end = value.index(0, k)
-                names.append(value[k:end].decode())
-                types.append(int.from_bytes(value[end + 1:end + 5], "little"))
-                k = end + 17
-    if any(kind != 2 for kind in types):
-        raise ValueError("expected 32-bit floats")
-    width, height = box[2] - box[0] + 1, box[3] - box[1] + 1
-    start = at + 1 + 8 * height
-    rows = np.frombuffer(data, np.uint8, height * (8 + 4 * width * len(names)), start).reshape(height, -1)
-    planes = rows[:, 8:].copy().view("<f4").reshape(height, len(names), width)
-
-    def plane(ending):
-        return planes[:, next(i for i, n in enumerate(names) if n.endswith(ending))]
-
-    light = np.stack([plane(f"Combined.{c}") for c in "RGB"], 2)
-    return light.astype(np.float64), plane("Depth.Z").astype(np.float64)
-
-
-def encode(x):
-    return np.where(x <= 0.0031308, x * 12.92, 1.055 * np.maximum(x, 1e-9) ** (1 / 2.4) - 0.055)
-
-
-def finish(light, distance, mist=0.0, haze=(0.05, 0.03, 0.025), centre=None, exposure=1.0, bloom=0.08, grain=0.012):
-    """Mist, bloom, a filmic curve and grain."""
-    height, width, _ = light.shape
-    y, x = np.mgrid[0:height, 0:width]
-    if mist:
-        thick = 1 - np.exp(-np.minimum(distance, 80) * mist)
-        air = np.ones((height, width, 1)) * np.array(haze)
-        if centre:
-            far = np.hypot((x / width - centre[0]) * width / height, y / height - centre[1])
-            air = air * (0.05 + np.exp(-(far / centre[2]) ** 2) + 0.35 * np.exp(-far / centre[2]))[..., None]
-        light = light * (1 - thick[..., None]) + air * thick[..., None]
-    light = light * exposure
-    glow = sum(
-        share * gaussian_filter(np.minimum(light, 14), (size * height, size * height, 0))
-        for size, share in ((0.004, 0.35), (0.014, 0.30), (0.045, 0.22), (0.13, 0.13)))
-    light = light * (1 - bloom) + glow * bloom
-    edge = np.hypot((x - width / 2) / width, (y - height / 2) / height) / 0.7071
-    light = light * (1 - 0.30 * edge ** 2.4)[..., None]
-    curve = np.clip(light * (2.51 * light + 0.03) / (light * (2.43 * light + 0.59) + 0.14), 0, 1)
-    picture = encode(curve)
-    dust = np.random.default_rng(7).normal(0, grain, (height, width, 1))
-    return np.clip(picture + dust * (0.4 + picture.mean(2, keepdims=True)), 0, 1)
-
-
 def icon(beast, o):
     ground()
-    monster(beast, (o.get("x", 0), o.get("y", 2.6), o.get("z", -3.3)), o.get("size", 6), o.get("glow", 16),
-            lean=o.get("lean", -30), turn=o.get("turn", 0))
-    soldier(clip="idle", turn=o.get("face", 0))
+    monster(beast, (o.get("x", 0), o.get("y", 3.4), o.get("z", -3.85)), o.get("size", 6), o.get("glow", 26),
+            lean=o.get("lean", -12), turn=o.get("turn", 0))
+    soldier(clip="brace" if o.get("brace", 1) else "idle", seconds=o.get("at", 0.4), turn=o.get("face", 0))
     ring(0.44, o.get("ring", 16))
     sky((0.10, 0.13, 0.19), o.get("sky", 0.05))
     # Cold light along the left edges, fire from behind and from the throat.
-    lamp("AREA", (-4.5, 1.5, 5), o.get("cold", 220), (0.60, 0.74, 1.0), 2, (0, 1.5, 1.2))
-    lamp("AREA", (0, 9, 6), o.get("back", 900), (1.0, 0.36, 0.11), 5, (0, 3, 2))
-    lamp("POINT", (0, 1.5, 0.9), o.get("breath", 45), FIRE, 0.4)
-    camera((0, -5.2, o.get("eye", 0.8)), (0, 0, o.get("look", 1.08)), o.get("view", 25))
+    lamp("AREA", (-4.5, 1.5, 5), o.get("cold", 260), (0.60, 0.74, 1.0), 2, (0, 1.5, 1.2))
+    lamp("AREA", (0, 9, 6), o.get("back", 500), (1.0, 0.36, 0.11), 5, (0, 3, 2))
+    lamp("POINT", (0, 1.5, 0.9), o.get("breath", 14), FIRE, 0.4)
+    camera((0, -5.2, o.get("eye", 0.8)), (0, 0, o.get("look", 1.02)), o.get("view", 24.5))
     return dict(
-        mist=o.get("mist", 0.035), haze=(0.62, 0.115, 0.018), centre=(0.5, o.get("sun", 0.36), o.get("wide", 0.30)),
-        exposure=o.get("exposure", 1))
+        mist=o.get("mist", 0.010), sun=(o.get("sunx", 0.5), o.get("suny", 0.25), o.get("sunr", 0.19)),
+        haze=tuple(c * o.get("haze", 1) for c in (0.26, 0.026, 0.005)), power=o.get("sun", 1.5), spread=o.get("spread", 1.7), exposure=o.get("exposure", 1))
 
 
 SCENES = {"icon": icon}
@@ -309,6 +254,6 @@ if __name__ == "__main__":
     options = {k: float(v) for k, v in (a.split("=") for a in sys.argv[7:])}
     fresh(samples)
     look = SCENES[name](beast, options)
-    take(width, height, out + ".exr")
-    light, distance = read(out + ".exr")
-    Image.fromarray((finish(light, distance, **look) * 255 + 0.5).astype(np.uint8)).save(out)
+    if not options.pop("again", 0):  # again=1 only finishes the last render anew
+        take(width, height, out + ".exr")
+    save(finish(*read(out + ".exr"), **look), out)

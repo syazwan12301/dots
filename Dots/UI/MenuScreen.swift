@@ -16,33 +16,43 @@ struct MenuScreen<Trailing: View, Top: View, Words: View, Action: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            MenuHeader(title: title, isWide: layout.isWide, onBack: onBack) { trailing }
             if layout.isWide {
+                header
                 column
                     .frame(width: layout.columnWidth)
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.trailing, 28)
             } else {
-                // Lies on the bright mist, so it gets a shade of its own.
-                top.background {
-                    LinearGradient(
-                        stops: [
-                            .init(color: Theme.void.opacity(reduceTransparency ? 1 : 0.8), location: 0),
-                            .init(color: Theme.void.opacity(reduceTransparency ? 1 : 0.72), location: 0.65),
-                            .init(color: Theme.void.opacity(0), location: 1)
-                        ],
-                        startPoint: .top, endPoint: .bottom)
-                        .padding(.top, -MenuLayout.headerHeight)
-                        .padding(.bottom, -50)
-                        .padding(.horizontal, -layout.size.width)
-                        .ignoresSafeArea()
-                        .allowsHitTesting(false)
+                VStack(spacing: 0) {
+                    header
+                    top
                 }
+                .frame(maxWidth: .infinity)
+                .background { if Top.self != EmptyView.self { upperShade } }
                 column
             }
         }
         .frame(width: layout.size.width, height: layout.size.height)
         .background { if layout.isWide { sideShade } }
+    }
+
+    private var header: some View {
+        MenuHeader(title: title, isWide: layout.isWide, onBack: onBack) { trailing }
+    }
+
+    /// What lies under the title is on the bright mist, so both get a darker shade.
+    private var upperShade: some View {
+        LinearGradient(
+            stops: [
+                .init(color: Theme.void.opacity(reduceTransparency ? 1 : 0.8), location: 0),
+                .init(color: Theme.void.opacity(reduceTransparency ? 1 : 0.66), location: 0.6),
+                .init(color: Theme.void.opacity(0), location: 1)
+            ],
+            startPoint: .top, endPoint: .bottom)
+            .padding(.bottom, -56)
+            .ignoresSafeArea(edges: [.top, .horizontal])
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     /// Scrolls only where the words don't fit, such as with large type on a small screen.
@@ -81,12 +91,13 @@ struct MenuScreen<Trailing: View, Top: View, Words: View, Action: View>: View {
         LinearGradient(
             stops: [
                 .init(color: Theme.void.opacity(0), location: 0),
-                .init(color: Theme.void.opacity(reduceTransparency ? 1 : 0.62), location: 0.2),
-                .init(color: Theme.void.opacity(reduceTransparency ? 1 : 0.88), location: 0.42),
-                .init(color: Theme.void.opacity(0.97), location: 1)
+                .init(color: Theme.void.opacity(reduceTransparency ? 1 : 0.42), location: 0.1),
+                .init(color: Theme.void.opacity(reduceTransparency ? 1 : 0.8), location: 0.2),
+                .init(color: Theme.void.opacity(reduceTransparency ? 1 : 0.95), location: 0.34),
+                .init(color: Theme.void.opacity(0.98), location: 1)
             ],
             startPoint: .top, endPoint: .bottom)
-            .padding(.top, -80)
+            .padding(.top, layout.isShort ? -36 : -80)
             .ignoresSafeArea(edges: [.horizontal, .bottom])
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -112,7 +123,7 @@ private struct ColumnEdges: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .padding(.horizontal, layout.isWide ? 0 : 24)
+            .padding(.horizontal, layout.isWide ? 0 : layout.margin)
             .padding(.bottom, 12)
             .frame(maxWidth: layout.columnWidth)
             .frame(maxWidth: .infinity)

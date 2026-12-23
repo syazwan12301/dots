@@ -67,7 +67,7 @@ struct SkillsView: View {
             Feedback.shared.play(.tap)
         } label: {
             HStack(spacing: 7) {
-                ForceMark(player: player, size: 22, isLit: isSelected)
+                ForceMark(player: player, size: layout.isRoomy ? 28 : 22, isLit: isSelected)
                 Text(name)
             }
         }
@@ -86,7 +86,7 @@ struct SkillsView: View {
 
     @ViewBuilder
     private func socket(_ index: Int) -> some View {
-        let size: CGFloat = 54
+        let size = layout.isShort ? 50 : 54 * layout.controlScale
         if index < loadout.skills.count {
             let skill = loadout.skills[index]
             Button { remove(skill) } label: {
@@ -114,7 +114,7 @@ struct SkillsView: View {
             HStack(alignment: .top, spacing: 0) {
                 ForEach(Skill.allCases.dropFirst(5)) { seal($0) }
             }
-            .padding(.horizontal, 28)
+            .padding(.horizontal, layout.columnWidth / 14)
         }
     }
 
@@ -129,13 +129,13 @@ struct SkillsView: View {
             VStack(spacing: 12) {
                 Seal(
                     skill: skill, look: isTaken ? .lit : .open, color: light,
-                    size: layout.isShort ? 44 : 50, isSelected: isShown)
+                    size: layout.isShort ? 44 : 50 * layout.controlScale, isSelected: isShown)
                 Text(skill.title)
                     .font(.ui(.caption))
                     .foregroundStyle(Theme.bone.opacity(isShown ? 1 : 0.8))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                    .dynamicTypeSize(...(layout.isRoomy ? DynamicTypeSize.xxxLarge : .xLarge))
             }
             // At three the rest step back, but can still be read.
             .opacity(isTaken || isShown || !loadout.isFull ? 1 : 0.6)
@@ -162,7 +162,7 @@ struct SkillsView: View {
                 .lineSpacing(3)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 320)
+                .frame(maxWidth: layout.isRoomy ? 420 : 320)
                 .padding(.top, 6)
             Text("Ready again after \(shown.cooldown) moves")
                 .font(.ui(.subheadline))

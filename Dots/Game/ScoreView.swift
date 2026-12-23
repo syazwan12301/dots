@@ -16,6 +16,7 @@ struct ScoreView: View {
     var delay = 0.0
 
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.interfaceScale) private var scale
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityDifferentiateWithoutColor) private var needsMoreThanColor
 
@@ -55,7 +56,7 @@ struct ScoreView: View {
     private func side(_ player: Player) -> some View {
         let isLit = current == player
         let score = scores[player, default: 0]
-        let mark: CGFloat = isShort ? 32 : 44
+        let mark = (isShort ? 32 : 44) * scale
 
         return HStack(spacing: limit == nil ? 13 : 20) {
             ForceMark(player: player, size: mark, isLit: isLit)
@@ -67,7 +68,7 @@ struct ScoreView: View {
                     }
                 }
                 .padding(.horizontal, limit == nil ? 0 : 5)
-            ScoreNumber(score: score, size: isShort ? 40 : 58, light: Theme.color(for: player), delay: delay)
+            ScoreNumber(score: score, size: (isShort ? 40 : 58) * scale, light: Theme.color(for: player), delay: delay)
                 .opacity(isLit ? 1 : contrast == .increased ? 0.9 : 0.75)
                 .scaleEffect(isLit ? 1 : 0.8, anchor: player == .black ? .leading : .trailing)
         }

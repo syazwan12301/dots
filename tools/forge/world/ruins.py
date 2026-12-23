@@ -235,7 +235,7 @@ if __name__ == "__main__":
         look.at(rest[rest.index("--look") + 1], highs, lows, (3.1, 0, 0.62), 8.6, 78, (1200, 330))
         sys.exit()
     bake.unwrap(lows, margin=0.002, angle=60)
-    bake.bake(lows, "arch", high=highs, size=1024 if "--draft" in rest else 2048, cage=0.02, rays=0.05, occlusion=14)
+    stone.bake_maps(lows, "arch", highs, 1024 if "--draft" in rest else 2048, 0.02, 0.05)
     for low in lows:
         low.location = (0, 0, 0)
         count = ALL[low.name[5:]][1]

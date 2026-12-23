@@ -16,19 +16,23 @@ import texels
 MODELS = os.path.join(HERE, '../../../Dots/Models')
 
 
-def reduce(low, triangles, focus):
-    """Fewer triangles, spent where `focus(points, part)` asks for them."""
-    o = P.mesh('low', low['v'], low['f']); bpy.context.view_layer.objects.active = o
-    g = o.vertex_groups.new(name='keep'); w = np.clip(focus(low['v'], low['part']), 0, 1)
-    for level in range(11):
-        idx = np.nonzero(np.round(w * 10) == level)[0]
-        if len(idx): g.add(idx.tolist(), level / 10, 'REPLACE')
-    for goal, factor in ((60000, 0), (triangles * 1.25, .6), (triangles, 0)):
-        m = o.modifiers.new('fewer', 'DECIMATE'); m.ratio = min(1, goal / len(o.data.polygons))
-        if factor: m.vertex_group = 'keep'; m.invert_vertex_group = True; m.vertex_group_factor = factor
-        m.use_collapse_triangulate = True
-        bpy.ops.object.modifier_apply(modifier=m.name)
-    o.vertex_groups.clear()
+def lens(v, spots, back=False):
+    """Magnifies some places (centre, radius, gain), or undoes that. The reduction then leaves more triangles there."""
+    v = v.astype('f8')
+    for c, r, g in (reversed(spots) if back else spots):
+        t = np.linspace(0, r * (1 + 1e-6), 400); u = t / r; big = t * (1 + g * (1 - u * u * (3 - 2 * u)))
+        d = v - c; l = np.linalg.norm(d, axis=1); far = l >= r
+        n = np.interp(l, big, t) if back else np.interp(l, t, big)
+        v = c + d * np.where(far, 1, n / np.maximum(l, 1e-9))[:, None]
+    return v.astype('f4')
+
+
+def reduce(low, triangles, spots):
+    o = P.mesh('low', lens(low['v'], spots), low['f']); bpy.context.view_layer.objects.active = o
+    m = o.modifiers.new('fewer', 'DECIMATE'); m.ratio = triangles / len(o.data.polygons); m.use_collapse_triangulate = True
+    bpy.ops.object.modifier_apply(modifier=m.name)
+    v = np.empty(len(o.data.vertices) * 3, 'f4'); o.data.vertices.foreach_get('co', v)
+    o.data.vertices.foreach_set('co', lens(v.reshape(-1, 3), spots, back=True).ravel()); o.data.update()
     import bmesh
     b = bmesh.new(); b.from_mesh(o.data); print('low-poly:', len(b.verts), 'corners,', len(b.faces), 'faces,', sum(not e.is_manifold for e in b.edges), 'bad edges', flush=True); b.free()
     return o
@@ -78,11 +82,11 @@ def main():
     M = importlib.import_module(name)
     d = dict(np.load(path)); low = dict(np.load(path.replace('.npz', '-low.npz'))); print('to reduce:', len(low['f']), flush=True)
     rig.reset()
-    o = reduce(low, 8900, M.focus); hug(o, d['v']); o.name = name
+    o = reduce(low, 8900, M.FOCUS); hug(o, d['v']); o.name = name
     bpy.ops.object.shade_smooth()
     arm, right, rigid = M.skeleton(rig); adjust(arm, right); weigh(o, arm, low, rigid, getattr(M, 'SKIP', ()))
     clips = M.clips(rig, arm)
-    bake.unwrap([o], margin=.003, angle=72)
+    bake.unwrap([o], margin=.0018, angle=70)
     os.makedirs(MODELS, exist_ok=True)
     if '--nobake' not in sys.argv: texels.bake(o, d, name, bake.SOURCES, 512 if draft else 1024)
     export.export_unit([o], arm, clips, os.path.join(MODELS, name + '.unit'), sockets=M.SOCKETS)

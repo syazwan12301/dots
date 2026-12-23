@@ -22,8 +22,8 @@ struct TrialsView: View {
             EmptyView()
         } words: {
             VStack(spacing: 10 * layout.scale) {
-                March(progress: progress, selection: $selection, width: layout.columnWidth)
-                    .padding(.horizontal, layout.isWide ? 0 : -24)
+                March(progress: progress, selection: $selection, width: layout.columnWidth, scale: max(1, layout.controlScale))
+                    .padding(.horizontal, layout.isWide ? 0 : -layout.margin)
                 lord
             }
         } action: {

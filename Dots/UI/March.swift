@@ -6,13 +6,23 @@ struct March: View {
     let progress: TrialProgress
     @Binding var selection: Int
     let width: CGFloat
+    /// How large the seals are, compared with a usual iPhone.
+    let scale: CGFloat
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The seal in the middle, which may be on its way to `selection`.
     @State private var position: Int?
 
-    private let seal: CGFloat = 54
-    private let gap: CGFloat = 26
+    init(progress: TrialProgress, selection: Binding<Int>, width: CGFloat, scale: CGFloat) {
+        self.progress = progress
+        self.width = width
+        self.scale = scale
+        _selection = selection
+        _position = State(initialValue: selection.wrappedValue)
+    }
+
+    private var seal: CGFloat { 54 * scale }
+    private var gap: CGFloat { 26 * scale }
 
     var body: some View {
         ScrollView(.horizontal) {
@@ -37,7 +47,6 @@ struct March: View {
             guard position != selection else { return }
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.4)) { position = selection }
         }
-        .onAppear { position = selection }
         .frame(width: width)
         .mask {
             // Both ends of the road are lost in mist.

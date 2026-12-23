@@ -265,10 +265,10 @@ def layout(parts, side=1024, pad=6):
     for _ in range(16):
         k = (lo + hi) / 2
         sz = [(max(int(p.width * k * p.density), 6), max(int(p.height * k * p.density), 6)) for p in parts]
-        r = pack(sz, side, pad)
+        r = pack(sz, side - 8, pad)
         if r: lo, best = k, (sz, r)
         else: hi = k
-    for p, (w, h), (x, y, t) in zip(parts, *best): p.box = (x, y, w, h, t)
+    for p, (w, h), (x, y, t) in zip(parts, *best): p.box = (x + 4, y + 4, w, h, t)  # a margin, so reduced meshes stay inside
     return lo
 
 # ---------------------------------------------------------------- the game mesh
@@ -298,7 +298,7 @@ def assemble(parts, side=1024):
         lin = None
         if p.lining:
             A = s[..., 0] * p.width - p.rim[0]; B = s[..., 1] * p.height - p.rim[2]
-            lin = (P - p.surface(A, B)[3] * p.lining).reshape(-1, 3)
+            past = p.edges(A, B)[1]; lin = (P - p.surface(A, B)[3] * (p.lining * (past <= 0))[..., None]).reshape(-1, 3)
         for right in ((False, True) if p.mirror else (False,)):
             f = V(-1, 1, 1) if right else V(1, 1, 1); o = t[:, ::-1] if right else t
             add(pv * f, o, right, not right)

@@ -41,10 +41,11 @@ struct SkillBar: View {
                         .shadow(color: Theme.void, radius: 4)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
-                        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                        // Never under 12 pt: in Frenzy the name is read at a glance.
+                        .dynamicTypeSize(DynamicTypeSize.large...DynamicTypeSize.accessibility1)
                 }
             }
-            .frame(maxWidth: 84)
+            .frame(maxWidth: max(84, size * 1.24))
             .contentShape(.rect)
         }
         .buttonStyle(SealButtonStyle(

@@ -30,6 +30,23 @@ struct BoardCameraTests {
         #expect(sight.screen(.zero, height: 0.5).y < middle.y)
     }
 
+    /// Otherwise the floor ends in a hard edge.
+    @Test(arguments: [Float(0.06), 0.1, 0.15, 0.25, 0.4], [Float(0.2), 0.5, 0.8])
+    func theFloorReachesTheBottomOfThePicture(radius: Float, height: Float) {
+        let hero = HeroFrame(center: SIMD2(0.5, height), radius: radius, phase: 0)
+        for size in [SIMD2(375.0, 667.0), SIMD2(402, 874), SIMD2(834, 1194), SIMD2(1194, 834)] {
+            let camera = camera(size.x, size.y)
+            for sight in [camera.sight, camera.sight(of: hero)] {
+                for x in [0, size.x / 2, size.x] {
+                    let spot = sight.floor(at: SIMD2(x, size.y))
+                    let clip = sight.viewProjection * SIMD4(Float(spot.x), 0, Float(spot.y), 1)
+                    #expect(clip.z > 0 && clip.z < clip.w)
+                    #expect(abs(clip.y / clip.w + 1) < 0.001)
+                }
+            }
+        }
+    }
+
     @Test func neighborsStayFarEnoughApartToTap() {
         for size in [SIMD2(390.0, 844.0), SIMD2(834, 1194), SIMD2(1194, 834)] {
             let sight = camera(size.x, size.y).sight
@@ -38,10 +55,15 @@ struct BoardCameraTests {
         }
     }
 
-    @Test func aPhoneShowsAboutSixColumns() {
+    @Test(arguments: [SIMD2(375.0, 667.0), SIMD2(390, 844), SIMD2(402, 874), SIMD2(440, 956)])
+    func everyPhoneShowsAboutSixColumns(size: SIMD2<Double>) {
+        let sight = camera(size.x, size.y).sight
+        let columns = sight.floor(at: SIMD2(size.x, size.y / 2)).x - sight.floor(at: SIMD2(0, size.y / 2)).x
+        #expect(columns > 5.9 && columns < 6.4)
+    }
+
+    @Test func aPhoneCanShowALongMatch() {
         let sight = camera().sight
-        let columns = sight.floor(at: SIMD2(390, 422)).x - sight.floor(at: SIMD2(0, 422)).x
-        #expect(columns > 6 && columns < 6.4)
         #expect(abs(sight.distance - 21) < 0.2)
         // Zoomed out all the way, there is room for a long match.
         var far = camera()
@@ -886,6 +908,15 @@ struct UnitFileTests {
         while !data.count.isMultiple(of: 16) { data.append(0) }
         data.append(Data((0..<184).map { UInt8($0) }))
         return data
+    }
+
+    @Test func anotherOfItsSideStandsInForAMissingFighter() {
+        #expect(UnitModel.standIns(among: Set(UnitModel.fighters)).isEmpty)
+        #expect(UnitModel.standIns(among: [.halberdier, .brute, .wall(0)]) == [
+            .shieldbearer: .halberdier, .veteran: .halberdier, .ravener: .brute, .maw: .brute,
+        ])
+        // Never one of the other side.
+        #expect(UnitModel.standIns(among: [.maw]) == [.ravener: .maw, .brute: .maw])
     }
 
     @Test func readsAModel() throws {

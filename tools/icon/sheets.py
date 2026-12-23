@@ -65,7 +65,9 @@ def sigils():
     rows = (row(96, BRONZE, 146, True) + row(60, BONE, 146) + row(44, CORONA, 146)
             + row(44, EMBER, 146) + row(28, CORONA, 146) + row(24, BONE, 146) + row(24, ASH, 146))
     grey = "".join(row(size, color, 146) for size, color in ((44, EMBER), (28, CORONA), (24, BRONZE)))
-    return f'{STYLE}{CAST}{rows}<div style="filter:grayscale(1)">{grey}</div>'
+    black = "".join(row(size, "#000", 146) for size in (44, 24)).replace('filter="url(#cast)"', "")
+    return (f'{STYLE}{CAST}{rows}<div style="filter:grayscale(1)">{grey}</div>'
+            f'<div style="background:#c9ccd2;padding:20px 0 1px">{black}</div>')
 
 
 def crests():

@@ -13,7 +13,7 @@ enum Theme {
     static let bronze = Color("Bronze")
     /// The Vigil's light.
     static let corona = Color(red: 1, green: 0.914, blue: 0.769)
-    /// Ember's light.
+    /// The Brood's light.
     static let ember = Color("Ember")
     static let deepEmber = Color(red: 0.557, green: 0.106, blue: 0.039)
 
@@ -140,10 +140,12 @@ struct IconButton: View {
     let systemImage: String
     let action: () -> Void
 
+    @Environment(\.interfaceScale) private var scale
+
     var body: some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 19, weight: .regular))
+                .font(.system(size: 19 * max(1, scale), weight: .regular))
                 .frame(width: 48, height: 48)
                 .contentShape(.rect)
         }

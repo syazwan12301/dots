@@ -73,7 +73,13 @@ nonisolated struct Sight: Equatable, Sendable {
             && y <= depth * reach.y + radius * (1 + reach.y * reach.y).squareRoot()
     }
 
-    private var near: Double { distance * 0.2 }
+    /// Closer than the floor at the bottom of the picture, or it would end in a hard edge
+    /// when the camera is low.
+    private var near: Double {
+        let down = -ray(through: SIMD2(size.x / 2, size.y)).y
+        return down > 0 ? min(distance * 0.2, position.y / down * 0.8) : distance * 0.02
+    }
+
     private var far: Double { distance * 8 + 60 }
 
     /// Takes the world to Metal's clip space: x and y from -1 to 1, y up, and z from 0,
@@ -233,8 +239,8 @@ nonisolated struct BoardCamera: Sendable {
     var destination: Pose { move?.to ?? pose }
 
     /// Points on screen for one step of the grid in the middle, at the normal zoom.
-    /// A phone shows about six columns, so that fighters are big enough to enjoy.
-    private var stepSize: Double { isWide ? 64 : 63 }
+    /// Every phone shows about six columns, so that fighters are big enough to enjoy.
+    private var stepSize: Double { isWide ? 64 : min(max(63, size.x / 6.2), 72) }
     private var isWide: Bool { min(size.x, size.y) >= 600 }
 
     /// A phone starts closer than the middle of what it can show.

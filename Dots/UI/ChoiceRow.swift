@@ -12,6 +12,7 @@ struct ChoiceRow<Value: Hashable>: View {
     let title: LocalizedStringKey
     var detail: LocalizedStringKey?
     let options: [Option]
+    var minHeight: CGFloat = 58
     @Binding var selection: Value
 
     var body: some View {
@@ -27,8 +28,8 @@ struct ChoiceRow<Value: Hashable>: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, 6)
-        .frame(minHeight: 58)
+        .padding(.vertical, 4)
+        .frame(minHeight: minHeight)
         .overlay(alignment: .top) { Hairline() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(title))

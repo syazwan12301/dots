@@ -146,22 +146,6 @@ def _outline(points):
     return polygon(*points)
 
 
-def beyond(outline, angle, offset, cx=50, cy=50):
-    """The part of a simple shape past a straight cut, `offset` from (cx, cy) along `angle`."""
-    ux, uy = cos(radians(angle)), sin(radians(angle))
-    points = [p for p, _ in outline.loops(0.5)[0]]
-    side = [(x - cx) * ux + (y - cy) * uy - offset for x, y in points]
-    kept = []
-    for i, (x, y) in enumerate(points):
-        (px, py), before, here = points[i - 1], side[i - 1], side[i]
-        if (before < 0) != (here < 0):
-            t = before / (before - here)
-            kept.append((px + (x - px) * t, py + (y - py) * t))
-        if here >= 0:
-            kept.append((x, y))
-    return _outline(kept)
-
-
 def behind(outline, front):
     """What shows of a simple convex shape that stands behind another."""
     back = [p for p, _ in outline.loops(0.25)[0]]
@@ -230,14 +214,6 @@ def lune(cx, cy, r, bx, by, br):
     outline.arc(cx, cy, r, (toward + a) * deg, (toward - a) * deg + 360)
     outline.arc(bx, by, br, (toward + pi + b) * deg, (toward + pi - b) * deg)
     return outline.close()
-
-
-def segment(cx, cy, r, angle, offset):
-    """What is left of a disc beyond a straight cut, `offset` from the centre along `angle`."""
-    half = acos(offset / r) * 180 / pi
-    outline = Outline().move(
-        cx + r * cos(radians(angle - half)), cy + r * sin(radians(angle - half)))
-    return outline.arc(cx, cy, r, angle - half, angle + half).close()
 
 
 def _smooth(points, tangents, outline):

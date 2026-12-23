@@ -230,7 +230,7 @@ def sword(rng):
     place(blade, (-0.1, 0.03, 0.05), (math.radians(-5), math.radians(16), math.radians(52)))
     place(tip, (0, -guard + 0.45, 0))
     place(tip, (0.16, -0.12, 0.012), (0, 0.1, math.radians(-28)))
-    face = stone.material(CACHE, splash=0.015)
+    face = stone.material(CACHE, tone=(0.115, 0.113, 0.112), splash=0.015)
     bits = [stone.rock("prop stone", (0.09, 0.07, 0.06), (-0.17, -0.1, 0.022), (0.2, 0.1, 0.4), face, rng, 0.8, 14, 0.006)]
     return [blade, tip] + bits, "thin"
 
@@ -378,7 +378,7 @@ def arrows(rng):
 
 
 def rubble(rng):
-    face = stone.material(CACHE, splash=0.015)
+    face = stone.material(CACHE, tone=(0.115, 0.113, 0.112), splash=0.015)
     big = [stone.rock("rubble a", (0.22, 0.17, 0.14), (-0.1, 0.05, 0.05), (0.35, -0.2, 0.5), face, rng, 1.2, 30, 0.006, [(1, 0.3, 0.6)]),
            stone.rock("rubble b", (0.16, 0.13, 0.12), (0.12, -0.05, 0.04), (-0.3, 0.3, 1.2), face, rng, 1.2, 26, 0.006, [(-1, 0.2, 0.5)]),
            stone.rock("rubble c", (0.12, 0.1, 0.07), (0.03, 0.19, 0.022), (0.1, 0.25, 2.0), face, rng, 1.0, 20, 0.005)]
@@ -520,7 +520,7 @@ if __name__ == "__main__":
         sys.exit()
     draft = "--draft" in rest
     bake.unwrap(lows, margin=0.002, angle=60)
-    bake.bake(lows, "props", high=highs, size=1024 if draft else 2048, cage=0.012, rays=0.03, occlusion=8 if draft else 14)
+    stone.bake_maps(lows, "props", highs, 1024 if draft else 2048, 0.012, 0.03)
     for low in lows:
         low.location = (0, 0, 0)
         export.export_prop([low], f"{HERE}/../../../Dots/Models/{low.name}.unit", scale=SHRINK)

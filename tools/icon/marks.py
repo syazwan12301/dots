@@ -1,12 +1,12 @@
 """The skill sigils, the crests and the wordmark, as numbers.
 
 A sigil is one solid mass, or several, divided by cuts of the same width, in a box 100
-units wide. A shield stands for one fighter of either side. Nothing is outlined, so all nine keep one weight."""
+units wide. Each has its own silhouette, so it can be told in a glance. Nothing is outlined, so all nine keep one weight."""
 from functools import reduce
 from math import cos, hypot, pi, radians, sin
 
 from geometry import (
-    Outline, behind, beyond, blade, disc, inside, lune, noise, polygon, ring, sweep,
+    Outline, behind, blade, disc, inside, lune, noise, polygon, ring, sweep,
     thinned)
 
 
@@ -34,11 +34,19 @@ def shield(cx, cy, height, width=None):
         cx - w * 0.72, cy + h * 0.62, cx - w * 1.04, cy + h * 0.10, cx - w, cy - h * 0.72).close()
 
 
+def figure(cx, top, height, cut=0.0):
+    """One fighter of either side, cloaked, seen from the front."""
+    k = height / 90
+    head = disc(cx, top + 14 * k, 14 * k)
+    body = Outline().move(0, 30 + cut).curve(14, 30 + cut, 24, 36 + cut, 25, 50 + cut).line(29, 90)
+    body.line(-29, 90).line(-25, 50 + cut).curve(-24, 36 + cut, -14, 30 + cut, 0, 30 + cut).close()
+    return head + body.scaled(k).moved(cx, top)
+
+
 def clone():
-    """Four fighters raised from behind one."""
-    cover = shield(50, 50.5, 69, 57)
-    corners = [(x, y) for x in (22, 78) for y in (23.5, 77)]
-    return shield(50, 50, 54) + joined(behind(shield(x, y, 44, 38), cover) for x, y in corners)
+    """One fighter, and four small ones raised at its corners."""
+    small = [(x, y) for x in (13, 87) for y in (6, 62)]
+    return figure(50, 4, 92, cut=3) + joined(figure(x, y, 32) for x, y in small)
 
 
 def devour():
@@ -47,11 +55,13 @@ def devour():
 
 
 def ghost():
-    """A fighter only half there: solid at the head, gone at the feet."""
-    whole = shield(50, 50, 94, 80)
-    head = beyond(whole, -90, -1)
-    slices = [(7, 17), (24, 31), (38.5, 43)]
-    return head + joined(beyond(beyond(whole, 90, top), -90, -bottom) for top, bottom in slices)
+    """A helm with nobody in it, made of flame."""
+    flame = Outline().move(52, 1).curve(57, 15, 73, 21, 73, 37).curve(79, 32, 82, 26, 81, 17)
+    flame.curve(94, 32, 97, 51, 91, 68).curve(85, 85, 70, 97, 50, 97).curve(30, 97, 15, 85, 9, 68)
+    flame.curve(4, 52, 8, 38, 19, 27).curve(19, 34, 22, 39, 28, 41).curve(28, 25, 48, 21, 52, 1).close()
+    visor = polygon(
+        (55.5, 87), (55.5, 68), (75, 62), (77, 49), (50, 56), (23, 49), (25, 62), (44.5, 68), (44.5, 87))
+    return flame + visor
 
 
 def double():
@@ -94,9 +104,12 @@ def bounty():
 
 
 def suicide():
-    """A fighter letting go of a part of itself."""
-    whole = shield(50, 50, 92)
-    return beyond(whole, 217, -12).moved(-3, -3) + beyond(whole, 37, 12.5).moved(5, 5)
+    """A helm splitting in two, one half falling away."""
+    left = Outline().move(43, 5).curve(23, 8, 12, 24, 12, 46).line(16, 88).line(39, 95).line(39, 61)
+    left.line(21, 55).line(20, 43).line(41, 48).line(50, 37).line(39, 27).line(47, 16).close()
+    right = Outline().move(53, 5).curve(76, 7, 86, 24, 86, 46).line(82, 88).line(56, 95).line(56, 61)
+    right.line(76, 55).line(78, 43).line(48.5, 49).line(57.5, 38).line(46.5, 28).line(54.5, 16).close()
+    return left + right.turned(9, 82, 88).moved(4, 5)
 
 
 SIGILS = {

@@ -48,12 +48,12 @@ def plate(name, form, us, vs, skin, detail=None, edge='roll', rivet=None, border
     return Part(name, form, us, vs, 'steel', skin, detail=d, look=look, **k)
 
 def folds(seed, n, depth, grow=1.4):
-    """Uneven pleats that deepen towards the hem."""
+    """Uneven pleats that deepen towards the hem, and die out at the seam so its two sides meet."""
     r = np.random.default_rng(seed); ph = r.uniform(0, 6.28, 6)
     def h(u, v):
         t = 1 - v; w = u * n + .28 * np.sin(u * 9 + ph[0]) + .16 * np.sin(u * 23 + ph[1] + t * 1.7)
         a = np.abs(((w) % 1) * 2 - 1); b = np.abs(((w * 1.9 + ph[2]) % 1) * 2 - 1)
-        return depth * t ** grow * ((smooth(0, 1, a) - .5) + .35 * (smooth(0, 1, b) - .5) * t)
+        return smooth(0, .05, u) * smooth(1, .95, u) * depth * t ** grow * ((smooth(0, 1, a) - .5) + .35 * (smooth(0, 1, b) - .5) * t)
     return h
 
 def blend(a, b, A, B, lo=.35, hi=.65):
@@ -135,7 +135,7 @@ def mail(hem=.70):
     shirt = torso(wide(W, -.012), wide(F, -.014), wide(B, -.012), C, (-180, 180), (1.10, 1.44))
     yield Part('shirt', shirt, 12, 4, 'mail', trunk_skin, rim=(0,) * 4, density=.28)
     sk = raised(torso(wide(W, -.006), wide(F, -.006), wide(B, -.004), C, (-180, 180), (lambda q: hem + .012 * np.sin(q * 7), .955)), folds(5, 13, .022))
-    yield Part('mailskirt', sk, 26, 3, 'mail', skirt_skin, rim=(0, 0, .005, 0), density=.75)
+    yield Part('mailskirt', sk, 26, 3, 'mail', skirt_skin, rim=(0, 0, .005, 0), density=.75, lining=.006)
     sl = limb(SHOULDER + V(-.03, 0, .03), ELBOW, (0, -1, 0), [.080, .072, .060, .056], [.085, .074, .062, .056], [.070, .062, .055, .052], t=(0, 1.05))
     yield Part('sleeve', sl, 8, 4, 'mail', blend('upper_arm.L', 'forearm.L', SHOULDER, ELBOW, .86, 1.04), rim=(0,) * 4, mirror=True, density=.5)
 
@@ -201,7 +201,7 @@ def gauntlet():
     cu = tube([V(.004, 0, -.105), V(.002, 0, -.060), V(0, 0, -.018), V(0, 0, .016)], [V(.060, .062), V(.047, .050), V(.037, .043), V(.036, .046)], up=(0, 1, 0))
     def cuffd(p, u, v, P, e, m):
         return .003 * np.abs(np.sin(u * np.pi * 7)) ** 6 * smooth(.62, .4, v) * smooth(.05, .16, v) + trim(m, e, .008, None) * (v < .5) + .002 * bump(v - .72, .03)
-    yield Part('cuff', put(cu), 10, 3, 'steel', 'hand.L', rim=(0, 0, .005, 0), detail=cuffd, mirror=True, density=1.1)
+    yield Part('cuff', put(cu), 10, 3, 'steel', 'hand.L', rim=(0, 0, .005, 0), detail=cuffd, mirror=True, density=1.1, lining=.006)
     def back(u, v):
         q = np.radians(mix(-108, 108, u)); w = curve([0, .5, 1], [.044, .050, .051])(v); z = mix(-.004, .100, v)
         return np.stack([.004 + (.027 + .006 * np.sin(np.pi * v) + .004 * smooth(.75, 1, v)) * spow(np.cos(q), .8), w * spow(np.sin(q), .9), z], -1)
@@ -226,7 +226,7 @@ def gauntlet():
 # ---------------------------------------------------------------- legs
 
 def leg():
-    f = limb(HIP + V(.01, 0, 0), KNEE, (0, -1, 0), [.100, .092, .072, .062], [.100, .092, .072, .060], [.092, .084, .070, .060], t=(.05, 1.05))
+    f = limb(HIP + V(.01, 0, 0), KNEE, (0, -1, 0), [.100, .092, .072, .062], [.100, .092, .072, .060], [.092, .084, .070, .060], t=(-.18, 1.05))
     yield Part('thigh', f, 8, 3, 'wool', blend('thigh.L', 'shin.L', HIP, KNEE, .88, 1.05), rim=(0,) * 4, mirror=True, density=.2, detail=lambda p, u, v, P, e, m: .006 * np.sin(v * 26 + 3 * np.sin(u * 6.28)))
     f = limb(HIP + V(.01, 0, 0), KNEE, (.25, -1, 0), [.112, .106, .092, .076], [.10, .09, .08, .07], [.106, .100, .088, .074], t=(.28, .93), th=(-128, 128), keel=.006)
     yield plate('cuisse', f, 9, 4, 'thigh.L', lambda p, u, v, P, e, m: .003 * bump(v - .80, .02) + groove((v - .84) * p.Lv, .002), border=(.008, None), mirror=True, density=.6)
@@ -242,7 +242,7 @@ def leg():
         q = np.abs(np.abs(u - .5) * 2 - .5) * p.Lu / 2; return groove(q, .002, .002) + .0026 * bump(v - .07, .012) + groove((v - .1) * p.Lv, .002)
     yield plate('greave', f, 10, 6, 'shin.L', gr, rim=(0, 0, .005, .005), mirror=True, rivet=([.255, .255, .745, .745], [.25, .75, .25, .75]))
     d = unit(V(.055, -.165, 0)); s = V(-d[1], d[0], 0); O = V(.180, .055, 0)
-    w = curve([-.060, -.050, -.02, .04, .115, .165, .200, .222], [.012, .032, .044, .046, .056, .050, .032, .008]); h = curve([-.060, -.045, .0, .045, .10, .15, .20, .222], [.060, .095, .118, .108, .074, .054, .036, .014])
+    w = curve([-.060, -.050, -.02, .04, .115, .165, .200, .222], [.001, .032, .044, .046, .056, .050, .032, .001]); h = curve([-.060, -.045, .0, .045, .10, .15, .20, .222], [.030, .095, .118, .108, .074, .054, .036, .001])
     def foot(u, v):
         x = mix(-.060, .222, v); q = np.pi * u
         return O + d * x[..., None] + s * (w(x) * spow(np.cos(q), .75))[..., None] + V(0, 0, 1) * (h(x) * (spow(np.sin(q), .62) + .14 * bump(q - np.pi / 2, .25) * (x > .02)))[..., None]

@@ -62,7 +62,8 @@ def read(name):
     return mesh
 
 
-bpy.ops.mesh.primitive_plane_add(size=48)
+# Figures stand in the middle of squares, so the joints lie at half steps.
+bpy.ops.mesh.primitive_plane_add(size=48, location=(0.5, 0.5, 0))
 bpy.context.object.data.materials.append(surface("ground", 6))
 made = {}
 for item in sys.argv[5:]:

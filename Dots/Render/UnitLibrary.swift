@@ -22,10 +22,12 @@ nonisolated struct Surface {
     let orm: any MTLTexture
 }
 
-/// Every model and texture in the app. What is missing or damaged isn't drawn, or gets a
-/// plain color.
+/// Every model and texture in the app. Where one is missing or damaged, another fighter of
+/// the same side stands in, a wall or prop isn't drawn, and a picture is a plain color.
 nonisolated struct UnitLibrary {
     private(set) var assets: [UnitModel: UnitAsset] = [:]
+    /// The fighters that couldn't be loaded, and who is drawn in their place.
+    private(set) var standIns: [UnitModel: UnitModel] = [:]
     let ground: Surface
     let mud: Surface
     /// Clouds all around, for the sky and for what shines.
@@ -45,6 +47,11 @@ nonisolated struct UnitLibrary {
         for model in UnitModel.fighters {
             guard let name = model.fileName else { continue }
             add(model, name, loader, loader.surface(name))
+        }
+        standIns = UnitModel.standIns(among: Set(assets.keys))
+        for (model, standIn) in standIns {
+            assets[model] = assets[standIn]
+            catalog.clips[model] = catalog.clips[standIn]
         }
         for name in loader.names(startingWith: "wall") where add(.wall(catalog.walls), name, loader, loader.surface(name)) {
             catalog.walls += 1

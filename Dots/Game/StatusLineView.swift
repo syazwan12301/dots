@@ -27,6 +27,8 @@ struct StatusLine: View {
 struct SkillNote: View {
     let skill: Skill
 
+    @Environment(\.interfaceScale) private var scale
+
     var body: some View {
         VStack(spacing: 6) {
             Text(skill.title)
@@ -41,7 +43,7 @@ struct SkillNote: View {
         .foregroundStyle(Theme.bone)
         .multilineTextAlignment(.center)
         .shade()
-        .frame(maxWidth: 340)
+        .frame(maxWidth: 340 * max(1, scale))
         .allowsHitTesting(false)
     }
 }

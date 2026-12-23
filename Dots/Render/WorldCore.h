@@ -623,8 +623,8 @@ FN float4 shadeUnit(UnitPoint p, SURFACE_ARGS) {
         float flow = noise3(p.local * 6.0 + float3(0.0, -U.time.x * 0.35 * still, p.look.y * 17.0));
         float breath = 0.88 + 0.12 * sin(U.time.x * 1.7 + p.look.y * 40.0) * still;
         float heat = color.a * (0.62 + 0.55 * flow) * breath * (1.0 + 0.18 * p.look.w + 0.8 * flash);
-        s.emission += molten(heat) * 2.1 * living;
-        s.emission += EMBER * living * rim * rim * rim * 0.05 * orm.x;
+        s.emission += molten(heat) * 2.9 * living;
+        s.emission += EMBER * living * rim * rim * rim * 0.12 * orm.x;
     }
 
     if (stone > 0.0) {
@@ -646,8 +646,10 @@ FN float4 shadeUnit(UnitPoint p, SURFACE_ARGS) {
     }
 
     float shadow = sunShadow(p.world, normalize(p.normal), WORLD_PASS);
-    float3 lit = lightSurface(s, p.world, shadow, p.glow, WORLD_PASS) + front;
-    lit += (isVigil ? CORONA : EMBER * 2.0) * flash * flash * (0.10 + 0.9 * rim * rim) * living;
+    // A capture flares in a monster's cracks and along its edge. Its hide stays dark, also beside burning neighbours.
+    float3 glow = p.glow * (isVigil ? 1.0 : 0.55 / (1.0 + 2.5 * flash));
+    float3 lit = lightSurface(s, p.world, shadow, glow, WORLD_PASS) + front;
+    lit += (isVigil ? CORONA * (0.10 + 0.9 * rim * rim) : EMBER * 2.4 * rim * rim * rim) * flash * flash * living;
     lit = mix(lit, float3(0.36, 0.35, 0.33), U.access.x * stone * smoothstep(0.62, 0.82, rim));
 
     // Arriving and leaving: the body gathers from sparks, or falls to them.
@@ -683,9 +685,12 @@ FN float4 shadeSpectre(UnitPoint p, WORLD_ARGS) {
     float rim = 1.0 - clamp(abs(dot(normalize(p.normal), v)), 0.0, 1.0);
     float rise = U.time.x * 0.9 * (1.0 - U.time.z);
     float lick = noise3(float3(p.local.x * 7.0, p.local.y * 3.2 - rise, p.local.z * 7.0) + p.look.y * 13.0);
-    float3 tint = p.look.x < 1.5 ? float3(1.0, 0.86, 0.62) : float3(1.0, 0.42, 0.14);
-    float light = (0.10 + 1.5 * rim * rim) * (0.25 + 1.3 * smoothstep(0.30, 0.75, lick)) * p.state.y * p.state.w;
-    return float4(tint * light, 0.10 * light);
+    float3 tint = p.look.x < 1.5 ? float3(1.0, 0.52, 0.13) : float3(1.0, 0.27, 0.05);
+    float flame = smoothstep(0.28, 0.72, lick);
+    float light = 0.45 + 1.9 * rim * rim;
+    // Each layer hides part of those behind it, so that armour in many layers can't add up to white.
+    float cover = (0.12 + 0.42 * rim * rim) * (0.12 + 1.15 * flame) * smoothstep(-0.10, 0.30, p.local.y) * p.state.y * p.state.w;
+    return float4(tint * light * cover, cover * 0.45);
 }
 
 // MARK: - Ground
@@ -912,7 +917,8 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
     float4 a = CELL_A(int2(cell));
     float4 b = CELL_B(int2(cell));
     int kind = int(a.x + 0.5);
-    float living = a.y * (1.0 - a.z);
+    // A spectre fights on in its stone body, so its mark on the ground comes back.
+    float living = a.y * max(1.0 - a.z, a.w);
     float turnAngle = ATAN2(local.y, local.x);
     // Glows drawn for one square end before the next one begins.
     float inside2 = smoothstep(0.50, 0.41, max(off.x, off.y));

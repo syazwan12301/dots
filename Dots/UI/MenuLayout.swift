@@ -14,12 +14,23 @@ nonisolated struct MenuLayout: Equatable, Sendable {
     /// The scene on the left and the words on the right, instead of one above the other.
     var isWide: Bool { size.width > size.height * 0.95 }
 
-    /// Too low to give everything a line of its own, such as a small folded phone.
-    var isShort: Bool { !isWide && size.height < 640 }
+    /// Too low to give everything a line of its own, such as an iPhone SE or a small folded phone.
+    var isShort: Bool { !isWide && size.height < 680 }
+
+    /// A tablet, or a window as large as one.
+    var isRoomy: Bool { min(size.width, size.height) >= 700 }
+
+    /// How large controls are, compared with a usual iPhone.
+    var controlScale: CGFloat { isRoomy ? 1.25 : size.width < 340 ? 0.8 : 1 }
+
+    /// Beside a wide safe area, words are far enough from the edge already.
+    var margin: CGFloat { size.width < 340 ? 0 : 24 }
 
     /// The widest the words get.
     var columnWidth: CGFloat {
-        isWide ? min(size.width * 0.42, 460) : min(size.width, 560)
+        isWide
+            ? min(size.width * 0.44, isRoomy ? 560 : 460)
+            : min(size.width, isRoomy ? 680 : 560)
     }
 
     /// How much larger or smaller than on a usual iPhone names and titles are.
@@ -30,11 +41,19 @@ nonisolated struct MenuLayout: Equatable, Sendable {
     }
 
     /// Puts the soldier, and the giant he faces, in the part of the screen without words.
+    ///
+    /// The camera sinks as he moves up the screen, and stops just above the ground. A small
+    /// soldier can't stand higher than about 0.3, and the floor in front of him is cut off,
+    /// which only the dark behind the words hides.
     func hero(for place: Place, phase: Double) -> HeroFrame {
         let (x, y, radius): (Float, Float, Float) = switch (place, isWide) {
+        case (.home, _) where isShort: (0.5, 0.42, 0.11)
         case (.home, _): (0.5, 0.45, 0.12)
+        case (.trials, false) where isShort: (0.5, 0.385, 0.095)
+        case (.setup, false) where isShort: (0.5, 0.3, 0.055)
+        case (.skills, false) where isShort: (0.5, 0.3, 0.05)
         case (.trials, false): (0.5, 0.41, 0.108)
-        case (.setup, false): (0.5, 0.29, 0.07)
+        case (.setup, false): (0.5, 0.3, 0.08)
         case (.skills, false): (0.5, 0.41, 0.07)
         case (.settings, false): (0.82, 0.28, 0.1)
         case (.settings, true): (0.16, 0.6, 0.17)

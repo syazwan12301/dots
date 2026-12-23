@@ -52,14 +52,14 @@ def relief(p, m):
         return (g - 1) * .002
     return 0
 
-STEEL, BRONZE = V(.56, .575, .60), V(.300, .185, .090)
+STEEL, BRONZE = V(.53, .545, .57), V(.300, .185, .090)
 RUST, SOOT, MUD = V(.115, .047, .019), V(.022, .021, .021), V(.036, .029, .023)
 
-def metal(tone, P, m, up, curv, ao, s, k):
+def metal(tone, P, m, up, curv, ao, s, k, dirt=0.0):
     """Old steel: polished where hands and blows rub it, black and brown where water sits."""
     n1, n2, n3 = fbm(P + s, 9, 4, s + 20), fbm(P, 38, 4, s + 21), fbm(P, 140, 2, s + 22)
     streak = fbm(P * V(1, 1, .16) + s, 55, 3, s + 23)  # rain draws dirt down the plates
-    grime = smooth(.48, .92, (1 - ao) * 1.35 + (n1 - .5) * .8 + (streak - .5) * .7 + np.clip(-curv, 0, 1) * 1.1 - .12 * np.clip(up, 0, 1))
+    grime = smooth(.48, .92, np.minimum(1 - ao, .55) * 1.1 + (n1 - .5) * .8 + (streak - .5) * .7 + np.clip(-curv, 0, 1) * 1.1 - .12 * np.clip(up, 0, 1) + dirt)
     edge = smooth(.16, .70, np.clip(curv, 0, 2) + (n2 - .5) * .5)
     c = tone * (.94 + .45 * (n1 - .5) + .40 * (n2 - .5) + .25 * (streak - .5))[..., None]
     c = mix(c, np.minimum(tone * 1.5, .86), (edge * .85)[..., None]); c = mix(c, SOOT * 2.0, (grime * .82)[..., None])
@@ -73,8 +73,10 @@ def metal(tone, P, m, up, curv, ao, s, k):
 def paint(p, P, N, curv, ao, m):
     """Colour (linear), roughness and metalness of every texel of a part."""
     s, up = p.seed, N[..., 2]; n = fbm(P + s, 12, 4, s + 40); f = fbm(P, 60, 3, s + 41); shape = P.shape[:2]
+    # Plate is brightest at the head and shoulders, where the camera looks, and dulls towards the ground.
+    low = .24 * smooth(1.25, .45, P[..., 2]) * (p.skin != 'weapon')
     if p.mat == 'steel':
-        c, r, k = metal(V(*p.look.get('tone', STEEL)), P, m, up, curv, ao, s, p.look.get('rust', .7))
+        c, r, k = metal(V(*p.look.get('tone', STEEL)), P, m, up, curv, ao, s, p.look.get('rust', .7), low + p.look.get('dirt', 0))
     elif p.mat == 'mail':
         g = m['ring']; c, r, k = metal(STEEL * .74, P, {}, up, curv * .3, np.clip(ao * (.35 + .75 * g), 0, 1), s, .8)
         c = c * (.12 + .95 * smooth(.15, .85, g))[..., None]; r = mix(.8, .42, g); k = k * smooth(.1, .4, g)
@@ -105,8 +107,9 @@ def paint(p, P, N, curv, ao, m):
     if 'bronze' in m: lay(m['bronze'] * (1 - .85 * smooth(.50, .62, f * .5 + n * .5 + .10 * np.clip(curv, 0, 1))), *metal(BRONZE, P, m, up, curv, ao, s, 0))
     if 'sign' in m: lay(m['sign'] * smooth(.66, .52, f * .55 + n * .45), V(.40, .37, .31) * (.7 + .6 * f)[..., None], .88, 0)
     if 'dark' in m: lay(m['dark'], V(.0025, .0025, .003), .95, 0)
-    # Cavities hold dirt; the road climbs up from the feet.
-    c = c * mix(.42, 1, smooth(0, .75, ao))[..., None]
+    if p.mat == 'steel' and p.skin != 'weapon': c = c * mix(.62, 1, smooth(.35, 1.25, P[..., 2]))[..., None]
+    # Creases hold dirt; the road climbs up from the feet.
+    c = c * mix(1, .55, smooth(.1, 1, -curv))[..., None]
     mud = smooth(.22, -.02, P[..., 2] + (n - .5) * .34 + (f - .5) * .12) * p.look.get('mud', 1) + .22 * smooth(.62, .8, n) * smooth(.7, .2, P[..., 2])
     c = mix(c, MUD * (.55 + .9 * f)[..., None], (np.clip(mud, 0, 1) * .85)[..., None]); r = mix(r, .88, np.clip(mud, 0, 1)); k = k * (1 - .9 * np.clip(mud, 0, 1))
     return np.clip(c, 0, 1), np.clip(r, .12, 1), np.clip(k, 0, 1)

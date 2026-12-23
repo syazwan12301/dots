@@ -54,7 +54,7 @@ def torso(s):
 FORE = {1: 1.16, -1: 1.34}    # forearms swell towards the fists
 
 
-def arm(s, side, big=1.0):
+def arm(s, side, big=1.0, J=J, FORE=FORE):
     k = '.L' if side > 0 else '.R'
     S, E, W, K = (J[n + k] for n in ('shoulder', 'elbow', 'wrist', 'knuckle'))
     u = Frame(S, E, side); fb = FORE[side]; l = Frame(E, W, side, (0, -1, .6), fb); b = big
@@ -104,7 +104,7 @@ def hand(s, side, W, K, b):
     s.horn([t3 + (0, 0, .01), t3 + down * .022, t3 + down * .048 + o * .016], [.013 * b, .010 * b, .001], rings=120, ring=.0012, k=.003)
 
 
-def leg(s, side):
+def leg(s, side, J=J):
     k = '.L' if side > 0 else '.R'
     H, N, A, B = (J[n + k] for n in ('hip', 'knee', 'ankle', 'ball'))
     t = Frame(H, N, side); c = Frame(N, A, side)
@@ -277,6 +277,7 @@ def crouch(p):
     limb = smoothstep(.245, .295, x) * (1 - smoothstep(.62, .80, z))
     front = smoothstep(.10, .20, -p[..., 1]) * smoothstep(.66, .80, z)      # the head, carried low before the chest
     p[..., 2] = z - .080 * ((1 - limb) * smoothstep(.03, .40, z) + limb * smoothstep(.28, .72, z)) - .022 * front
+    p[..., 2] -= .015 * (1 - limb) * (1 - smoothstep(.02, .36, z))      # soles on the ground
     p[..., 0] *= 1 + .06 * smoothstep(.55, .75, z) * (1 - smoothstep(.13, .30, x) * .6)
     p[..., 1] += .030 - .030 * smoothstep(.45, .85, z) - .022 * front
     return p * (.885, .885, .95)
@@ -294,10 +295,7 @@ JOINTS = {k: crouch(v) for k, v in J.items()}
 SOCKETS = {'core': ('chest', tuple(crouch((0, -.13, .69)))), 'mouth': ('head', tuple(crouch((0, -.33, .82))))}
 
 
-def focus(v, part):
-    """Where the low-poly needs its triangles: the face first, then the fists and the outline of the back."""
-    hands = (np.abs(v[:, 0]) > .24) & (v[:, 2] < .28)
-    return .15 + .85 * (part > 0) + .35 * hands
+FOCUS = [(crouch((0, -.25, .87)), .27, .6), (JOINTS['knuckle.L'] - (0, 0, .04), .13, .35), (JOINTS['knuckle.R'] - (0, 0, .04), .13, .35)]     # face and fists get more triangles
 
 
 def skeleton(rig):
@@ -335,14 +333,16 @@ def clips(rig, arm):
             at_foot__L=foot('.L'), at_foot__R=foot('.R'))
     sink = {**hit, 'move:hips': (0, .0, -.085), 'chest': (22, 0, 0), 'head': (-14, 0, 0), 'jaw': (-6, 0, 0)}
     rest = P(upper_arm__L=(0, 0, 0), upper_arm__R=(0, 0, 0), forearm__L=(0, 0, 0), forearm__R=(0, 0, 0), at_foot__L=foot('.L'), at_foot__R=foot('.R'))
-    brace = P(move_hips=(0, -.015, -.045), hips=(5, 0, 0), chest=(9, 0, 0), head=(-16, 0, 0), jaw=(-13, 0, 0), upper_arm__L=(-18, -3, 0), upper_arm__R=(-22, 2, 0), forearm__L=(-16, 0, 12), forearm__R=(-14, 0, -12),
+    brace = P(move_hips=(0, .03, -.030), hips=(3, 0, 0), chest=(6, 0, 0), head=(-16, 0, 0), jaw=(-13, 0, 0), upper_arm__L=(-10, 5, 0), upper_arm__R=(-12, -5, 0), forearm__L=(-10, 5, 0), forearm__R=(-10, -5, 0),
               fingers__L=(-18, 0, 0), fingers__R=(-18, 0, 0))
     wind = P(move_hips=(-.01, .05, .012), hips=(-4, 0, -10), chest=(-12, 0, -26), neck=(0, 0, 8), head=(-4, 0, 20), jaw=(8, 0, 0), upper_arm__R=(-150, 16, -12), forearm__R=(-42, 0, 0), upper_arm__L=(-22, -16, 0), forearm__L=(-24, 0, 0))
     blow = P(move_hips=(.01, -.05, -.065), hips=(10, 0, 10), chest=(24, 0, 24), neck=(-4, 0, -8), head=(-18, 0, -16), jaw=(20, 0, 0), upper_arm__R=(-52, -6, 8), forearm__R=(-6, 0, 0), upper_arm__L=(24, -18, 0), forearm__L=(-20, 0, 0))
     after = {**blow, 'chest': (26, 0, 27), 'move:hips': (.012, -.052, -.072), 'jaw': (12, 0, 0)}
-    roar = P(move_hips=(0, .02, .0), hips=(-4, 0, 0), chest=(-15, 0, 0), neck=(-10, 0, 0), head=(-20, 0, 0), jaw=(17, 0, 0), upper_arm__L=(-62, -8, 14), upper_arm__R=(-70, 8, -14), forearm__L=(-62, 0, 0), forearm__R=(-58, 0, 0), fingers__L=(24, 0, 0), fingers__R=(24, 0, 0))
-    turn = {**roar, 'head': (-24, 0, 16), 'chest': (-17, 0, 8), 'jaw': (20, 0, 0)}
-    back = {**roar, 'head': (-22, 0, -16), 'chest': (-16, 0, -8), 'jaw': (18, 0, 0)}
+    # a roar low and forward, fists drawn back: it leans into it and never leaves its square
+    roar = P(move_hips=(0, .045, -.045), hips=(5, 0, 0), chest=(8, 0, 0), neck=(-12, 0, 0), head=(-20, 0, 0), jaw=(17, 0, 0), upper_arm__L=(20, 4, 0), upper_arm__R=(24, -4, 0), forearm__L=(-34, 6, 0), forearm__R=(-38, -6, 0),
+             fingers__L=(-40, 0, 0), fingers__R=(-40, 0, 0))
+    turn = {**roar, 'head': (-24, 0, 14), 'chest': (5, 0, 7), 'jaw': (20, 0, 0), 'move:hips': (.008, .040, -.036)}
+    back = {**roar, 'head': (-17, 0, -15), 'chest': (10, 0, -7), 'jaw': (18, 0, 0), 'move:hips': (-.008, .045, -.050)}
     shake = lambda t: {'jaw': (1.8 * np.sin(T * t * 9), 0, 0), 'head': (.7 * np.sin(T * t * 8 + 1), 0, .9 * np.sin(T * t * 7)), 'chest': (.5 * np.sin(T * t * 8), 0, 0)}
     # The head is held up a little, so its face shows from the hill the game is seen from.
     lift = {'neck': (-6, 0, 0), 'head': (-14, 0, 0)}

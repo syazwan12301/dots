@@ -168,7 +168,7 @@ the start of the blob; `first` and `count` count indices (`lods`) or skin rows (
 - In a twist, `place` already holds the turned spot. `twist` in the uniforms is for the ground only.
 - Reduce Motion: no `arrive` or `strike`, loops stand still, everything fades in.
 - Fighters are scaled by 1.05 to 1.13, by seed. Walls and props stay at 1 and 0.8 to 1.15.
-- Camera: tilt 38°, tangent of half the vertical view 0.32, 63 points a step on a phone (distance 21, about 6 columns), 64 on a tablet.
+- Camera: tilt 38°, tangent of half the vertical view 0.32, 6.2 columns on a phone (63 to 72 points a step, distance about 21), 64 on a tablet.
 - `DrawList` culls, picks the level of detail and sorts into batches of one model and level. Shadows use one level coarser.
 
 ## Maps
@@ -213,8 +213,8 @@ and 16, 32, 64, 128 for Ember. These come from `CaptureOutline`.
 
 - `Dots/Render/`: `BoardCamera` (plain maths, no Metal), `BoardStage` (turns `Board` changes into animated
   unit instances, maps and uniforms, no Metal), `BoardRenderer` (Metal), `BoardView` (SwiftUI view with gestures).
-- `UnitFile` and `TextureFile` read `Dots/Models/` (plain Swift), `UnitLibrary` puts them on the GPU. A missing or damaged model
-  isn't drawn, a missing texture becomes a plain colour. Models named `wall*` and `prop-*` are picked up by themselves.
+- `UnitFile` and `TextureFile` read `Dots/Models/` (plain Swift), `UnitLibrary` puts them on the GPU. For a missing or damaged
+  fighter another of its side stands in, a missing wall or prop isn't drawn, a missing texture becomes a plain colour. Models named `wall*` and `prop-*` are picked up by themselves.
 - `BoardView(stage: BoardStage)`; `BoardStage`:
   `show(_ board: Board, acceptsMoves: Bool)`, `showTargets(_:small:)`, `showBox(around:turning:)`,
   `hero: HeroFrame` (centre of the soldier, half the soldier's height, both as shares of the view, and phase; glides when set), `showAllDots()`, `onPlace`, `onTarget`, `controlsHeight`, `mood: StageMood`, `isHero`.

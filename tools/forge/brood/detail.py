@@ -26,14 +26,14 @@ def finish(m, seed=1, clean=None, veins=None, crackle=1.0, scale=1.0):
     warp = np.stack([fbm_at(w, 9.0, seed + 50 + c, 3) for c in range(3)], 1)
     patch = fbm_at(w, 6.0, seed + 9, 3)
     smooth_skin = clean(v) if clean else np.zeros(len(v))
-    tough = np.clip(.62 + 1.1 * patch + .25 * n[:, 2] + .7 * halo - .75 * smooth_skin, 0, 1).astype('f4')
+    tough = np.clip(.50 + 1.4 * patch + .25 * n[:, 2] + .7 * halo - .75 * smooth_skin, 0, 1).astype('f4')
 
     q = w + .022 * warp
     e1, r1 = cells_at(q, 15.0, seed + 1); e2, r2 = cells_at(w + .007 * warp + .003 * fbm_at(w, 60, seed + 3, 2)[:, None], 40.0, seed + 11); e3, _ = cells_at(w, 105.0, seed + 21)
     c1 = 1 - smoothstep(.0004, .0055, e1 + .0018 * fbm_at(w, 90, seed + 5, 2)); c2 = 1 - smoothstep(.0002, .0034, e2); c3 = 1 - smoothstep(0, .0016, e3)
     split = smoothstep(.18, .75, np.maximum(halo, .55 * vein) + .45 * patch) * crackle       # big cracks gather round the fissures
     fibre = 1 - np.abs(fbm_at(w * (1, 1, .45), 55, seed + 31, 3)) * 2.2
-    move = hide * (-.0052 * c1 * split + tough * (-.0026 * c2 + .0016 * (r2 - .5) * (1 - c2)) - .0007 * c3 * (.4 + .6 * tough) + .0016 * (1 - tough) * fibre)
+    move = hide * (-.0052 * c1 * split + tough * (-.0018 * c2 + .0013 * (r2 - .5) * (1 - c2)) - .0007 * c3 * (.4 + .6 * tough) + .0024 * (1 - tough) * fibre)
     b1, _ = cells_at(w + .012 * warp, 24.0, seed + 41); grain = fbm_at(w, 130, seed + 45, 3); pit = smoothstep(.28, .5, fbm_at(w, 70, seed + 47, 3))
     seam = (1 - smoothstep(0, .0018, b1)) * smoothstep(-.05, .25, fbm_at(w, 11, seed + 49, 2))
     move += bone_only * (-.0026 * seam + .0011 * grain - .0018 * pit) + tooth * .0004 * grain
@@ -53,7 +53,7 @@ def finish(m, seed=1, clean=None, veins=None, crackle=1.0, scale=1.0):
     ash = smoothstep(.45, .95, n[:, 2] + .5 * tone) * (1 - low)
     hidec = mix(hidec, [.165, .160, .157], .42 * ash * (.7 + fleck))
     hidec = mix(hidec, [.060, .011, .006], .40 * halo ** 1.5 * hide)                              # hide that has been too close to the heat
-    hidec = mix(hidec, [.006, .005, .005], .85 * np.maximum(low, tough * c2 * .7))
+    hidec = mix(hidec, [.006, .005, .005], .85 * np.maximum(low, tough * c2 * .45))
     base = np.clip(1 - S(bone, 45), 0, 1)                                                  # bone where it leaves the hide
     bonec = np.tile([.165, .130, .090], (len(v), 1))
     bonec = mix(bonec, [.25, .205, .150], high * .9 + .3 * fleck)
