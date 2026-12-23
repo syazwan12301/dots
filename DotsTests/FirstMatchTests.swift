@@ -2,7 +2,7 @@ import Testing
 @testable import Dots
 
 struct FirstMatchTests {
-    /// Lets Ember play until it's the player's move, or the end.
+    /// Lets the Brood play until it's the player's move, or the end.
     @discardableResult
     private func wait(_ match: inout FirstMatch) -> [FirstMatch.Event] {
         var events: [FirstMatch.Event] = []
@@ -30,7 +30,7 @@ struct FirstMatchTests {
         return match
     }
 
-    /// How many stones a capture took, or nil if the event is something else.
+    /// How many fighters a capture took, or nil if the event is something else.
     private func taken(by event: FirstMatch.Event?) -> Int? {
         if case .captured(let impact, _) = event { impact.stones } else { nil }
     }
@@ -44,7 +44,7 @@ struct FirstMatchTests {
         #expect(match(at: step).step == step)
     }
 
-    @Test func theFirstStoneCanGoAnywhere() {
+    @Test func theFirstSoldierCanGoAnywhere() {
         for first in [Point(column: 0, row: 0), Point(column: -40, row: 7), Point(column: 3, row: -900)] {
             let end = match(at: .finished, first: first)
             #expect(end.board.dot(at: first) == .black)
@@ -52,7 +52,7 @@ struct FirstMatchTests {
         }
     }
 
-    @Test func dawnShowsFourStonesAndThenOneLandsBesideThePlayer() {
+    @Test func dawnShowsFourMonstersAndThenOneLandsBesideThePlayer() {
         var match = FirstMatch()
         #expect(match.place(at: Point(column: 0, row: 0)) == .placed(.black))
         #expect(match.board.dots.count == 1)
@@ -64,7 +64,7 @@ struct FirstMatchTests {
         #expect(match.marks == [Point(column: -1, row: 1), Point(column: 1, row: 1)], "Both touch by a corner")
     }
 
-    /// Every order of play, and every stone Devour can take, leads to the same story.
+    /// Every order of play, and every monster Devour can turn, leads to the same story.
     @Test func everyPathTellsTheSameStory() throws {
         var paths = 0
         for second in 0..<2 {
@@ -88,20 +88,20 @@ struct FirstMatchTests {
 
                 let answers = wait(&match)
                 #expect(answers.prefix(2) == [.used(.double), .placed(.red)])
-                #expect(taken(by: answers.last) == 4, "All four stones of the loop")
+                #expect(taken(by: answers.last) == 4, "All four soldiers of the ring")
                 #expect(match.step == .skill)
                 #expect(match.board.score(for: .black) == 0)
                 #expect(match.board.score(for: .red) == 4)
-                #expect(!match.board.isCaptured(center), "Ember's stone goes free")
+                #expect(!match.board.isCaptured(center), "The monster goes free")
                 #expect(match.board.captures.map(\.player) == [.red])
 
                 match.toggleSkill()
-                #expect(match.marks.count == 8, "Any stone of Ember's loop will do")
-                for stone in match.marks {
+                #expect(match.marks.count == 8, "Any monster in the ring will do")
+                for monster in match.marks {
                     var answer = match
-                    let event = answer.useSkill(at: stone)
+                    let event = answer.useSkill(at: monster)
                     guard case .captured(let impact, by: .devour) = event else {
-                        Issue.record("Devour should close the loop again, not \(String(describing: event))")
+                        Issue.record("Devour should close the ring again, not \(String(describing: event))")
                         continue
                     }
                     #expect(impact.player == .black)
@@ -151,7 +151,7 @@ struct FirstMatchTests {
         #expect(!match.needsLight, "The light settles once the player moves on")
     }
 
-    @Test func tapsWhileEmberMovesDoNothing() {
+    @Test func tapsWhileTheBroodMovesDoNothing() {
         for step in FirstMatch.Step.allCases {
             let before = match(at: step)
             guard !before.isPlayersMove else { continue }
@@ -164,7 +164,7 @@ struct FirstMatchTests {
         }
     }
 
-    @Test func theLastStoneCanGoOnAnyFreeCrossing() {
+    @Test func theLastSoldierCanGoOnAnyFreeSquare() {
         let before = match(at: .last)
         for column in -4...4 {
             for row in -4...4 {
@@ -178,7 +178,7 @@ struct FirstMatchTests {
         }
     }
 
-    @Test func theLightRisesWithEmbersStones() {
+    @Test func theLightRisesWithTheFirstMonsters() {
         var match = FirstMatch()
         #expect(match.daylight == 0)
         _ = match.place(at: Point(column: 2, row: 2))
@@ -192,7 +192,7 @@ struct FirstMatchTests {
         #expect(match.daylight == 1)
     }
 
-    @Test func joinedStonesAreLinked() {
+    @Test func neighboringSoldiersAreLinked() {
         #expect(match(at: .join).links.isEmpty)
         #expect(match(at: .around).links.count == 1)
         #expect(match(at: .close).links.count == 2)
@@ -210,7 +210,7 @@ struct FirstMatchTests {
     }
 
     /// Leaves the player about 40 to 65 seconds for seven unhurried moves.
-    @Test func emberTakesUnderHalfAMinute() {
+    @Test func theBroodTakesUnderHalfAMinute() {
         var match = match(at: .standing)
         var total = Duration.zero
         for _ in 0..<60 where match.step != .finished {

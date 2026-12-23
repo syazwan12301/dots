@@ -1,41 +1,41 @@
-/// The first match, played by hand on the real board: one loop closed, lost and won back.
+/// The first match, played by hand on the real board: one ring closed, lost and won back.
 ///
-/// Ember's moves are written, but every one is a legal move on a real `Board`, so what the
-/// player sees here is what will happen in any match. The player can set the first and
-/// last stones anywhere. In between, only crossings that carry the story on take a stone,
+/// The Brood's moves are written, but every one is a legal move on a real `Board`, so what the
+/// player sees here is what will happen in any match. The player can send the first and
+/// last soldiers anywhere. In between, only squares that carry the story on take one,
 /// so a slip costs nothing.
 struct FirstMatch: Equatable {
     nonisolated enum Step: CaseIterable, Sendable {
-        /// The player sets a stone anywhere. Everything else is laid out around it.
+        /// The player sends a soldier anywhere. Everything else is laid out around it.
         case first
-        /// Dawn: the Ember stones that were always there light up, one by one.
+        /// Dawn: four monsters step out of the mist, one by one.
         case standing
-        /// Ember is about to land beside the player's stone.
+        /// A fifth is about to land beside the player's soldier.
         case arrival
-        /// The player joins a second stone, corner to corner.
+        /// The player links a second soldier, corner to corner.
         case join
-        /// Ember is about to answer.
+        /// The Brood is about to answer.
         case reply
-        /// The player sets a third stone.
+        /// The player sends a third soldier.
         case around
-        /// The player's fourth stone closes the loop.
+        /// The player's fourth soldier closes the ring.
         case close
         /// Nothing is said while the ground changes hands.
         case captured
         case yours
-        /// Ember has used Double, and sets two stones.
+        /// The Brood has used Double, and sends two monsters.
         case striking
-        /// Ember's own loop has closed round the player's.
+        /// The Brood's own ring has closed round the player's.
         case lost
         case theirs
         /// The player picks up Devour.
         case skill
-        /// The player picks a stone to devour. Any stone of the loop will do.
+        /// The player picks a monster to turn. Any one in the ring will do.
         case target
-        /// Ember's loop is broken, and the player's holds again.
+        /// The Brood's ring is broken, and the player's holds again.
         case freed
         case yoursAgain
-        /// A skill doesn't end the turn, so the player sets one more stone, anywhere.
+        /// A skill doesn't end the turn, so the player sends one more soldier, anywhere.
         case last
         case settled
         case finished
@@ -45,19 +45,19 @@ struct FirstMatch: Equatable {
     enum Event: Equatable {
         case placed(Player)
         case used(Skill)
-        /// Devour can close a loop as well as a stone can.
+        /// Devour can close a ring as well as a new fighter can.
         case captured(Impact, by: Skill?)
     }
 
     static let skill = Skill.devour
 
     private(set) var step = Step.first
-    // Ember holds 4 stones at its best here, so nobody can win before the story ends.
+    // The Brood captures 4 at its best here, so nobody can win before the story ends.
     private(set) var board = Board(target: 9, skills: [skill], redSkills: [.double])
     /// Whether the player seems to be looking for the way on. The view answers with more
     /// light, not with words.
     private(set) var needsLight = false
-    /// The crossing both loops are built around.
+    /// The square both rings are built around.
     private(set) var center: Point?
 
     /// Whether the board is waiting for the player.
@@ -84,15 +84,15 @@ struct FirstMatch: Equatable {
         }
     }
 
-    /// The crossings to point at.
+    /// The squares to point at.
     var marks: Set<Point> {
         switch step {
         case .first:
             [Point(column: 0, row: 0)]
         case .join, .around, .close:
-            // Every stone of the loop touches the ones beside it, so any order works.
-            Set(loop.filter { crossing in
-                board.isLegal(crossing) && crossing.ring.contains { board.dot(at: $0) == .black }
+            // Every soldier of the ring touches the ones beside them, so any order works.
+            Set(circle.filter { square in
+                board.isLegal(square) && square.ring.contains { board.dot(at: $0) == .black }
             })
         case .target:
             board.targets(for: Self.skill)
@@ -101,16 +101,16 @@ struct FirstMatch: Equatable {
         }
     }
 
-    /// The pairs of the player's stones that hold on to each other, until the board draws
-    /// the closed loop itself.
+    /// The pairs of the player's soldiers that are linked, until the board draws the closed
+    /// ring itself.
     var links: [Link] {
         switch step {
         case .join, .reply, .around, .close, .captured: break
         default: return []
         }
-        let stones = loop.filter { board.dot(at: $0) == .black }
-        return stones.indices.flatMap { index in
-            stones[..<index].filter(stones[index].ring.contains).map { Link(from: $0, to: stones[index]) }
+        let soldiers = circle.filter { board.dot(at: $0) == .black }
+        return soldiers.indices.flatMap { index in
+            soldiers[..<index].filter(soldiers[index].ring.contains).map { Link(from: $0, to: soldiers[index]) }
         }
     }
 
@@ -119,21 +119,21 @@ struct FirstMatch: Equatable {
         let to: Point
     }
 
-    /// From 0, before dawn, to 1, once Ember's stones are all in sight.
+    /// From 0, before dawn, to 1, once the first monsters are all in sight.
     var daylight: Float {
         step == .first ? 0 : min(1, Float(board.dots.count - 1) / Float(standing.count))
     }
 
     // MARK: - The player
 
-    /// Returns nil, and changes nothing, if a stone can't go here now.
+    /// Returns nil, and changes nothing, if a soldier can't go here now.
     mutating func place(at point: Point) -> Event? {
-        let takesStone = switch step {
+        let takesSoldier = switch step {
         case .first, .last: board.isLegal(point)
         case .join, .around, .close: marks.contains(point)
         default: false
         }
-        guard takesStone else {
+        guard takesSoldier else {
             askForLight()
             return nil
         }
@@ -175,7 +175,7 @@ struct FirstMatch: Equatable {
         if isPlayersMove { needsLight = true }
     }
 
-    // MARK: - Ember
+    // MARK: - The Brood
 
     /// Moves the story on once `pause` is over.
     mutating func advance() -> Event? {
@@ -191,7 +191,7 @@ struct FirstMatch: Equatable {
             return play(center, by: .red) { _ in .join }
         case .reply:
             guard let next = replies.first(where: board.isLegal) else { return nil }
-            return play(next, by: .red) { $0.loop.count(where: $0.board.isLegal) == 1 ? .close : .around }
+            return play(next, by: .red) { $0.circle.count(where: $0.board.isLegal) == 1 ? .close : .around }
         case .captured:
             move(to: .yours)
         case .yours:
@@ -219,20 +219,20 @@ struct FirstMatch: Equatable {
 
     // MARK: - The position
 
-    /// The four crossings beside the center, which make the smallest loop there is. The
-    /// player's first stone is the one above.
-    private var loop: [Point] { center?.sideNeighbors ?? [] }
+    /// The four squares beside the center, which make the smallest ring there is. The
+    /// player's first soldier stands in the one above.
+    private var circle: [Point] { center?.sideNeighbors ?? [] }
 
-    /// Ember's loop runs two steps out. Its tips are there from the start.
-    private var standing: [Point] { crossings([(0, -2), (2, 0), (0, 2), (-2, 0)]) }
+    /// The Brood's ring runs two steps out. Its tips are there from the start.
+    private var standing: [Point] { squares([(0, -2), (2, 0), (0, 2), (-2, 0)]) }
 
-    /// Two corners stay open until the player has closed their loop. With one more filled,
-    /// Ember's stone in the middle would help it capture the player's stones one by one.
-    private var replies: [Point] { crossings([(-1, -1), (1, 1)]) }
+    /// Two corners stay open until the player has closed their ring. With one more filled,
+    /// the monster in the middle would help capture the player's soldiers one by one.
+    private var replies: [Point] { squares([(-1, -1), (1, 1)]) }
 
-    private var strikes: [Point] { crossings([(1, -1), (-1, 1)]) }
+    private var strikes: [Point] { squares([(1, -1), (-1, 1)]) }
 
-    private func crossings(_ offsets: [(Int, Int)]) -> [Point] {
+    private func squares(_ offsets: [(Int, Int)]) -> [Point] {
         guard let center else { return [] }
         return offsets.map { Point(column: center.column + $0.0, row: center.row + $0.1) }
     }

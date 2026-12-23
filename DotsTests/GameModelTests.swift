@@ -148,9 +148,15 @@ struct GameModelTests {
     }
 
     @Test func computerWaitsWhileACaptureIsShown() async throws {
-        let model = GameModel(options: MatchOptions(opponent: .computer, level: .easy, target: 9))
+        // Black is one dot from closing a loop, whatever the computer would have played.
+        var record = MatchRecord(options: MatchOptions(opponent: .computer, level: .easy, target: 9))
+        record.actions = [(0, -1), (0, 0), (-1, 0), (9, 9), (1, 0), (8, 8)].map {
+            .place(Point(column: $0.0, row: $0.1))
+        }
+        let model = try #require(GameModel(record: record))
         defer { model.stop() }
-        try await captureOne(on: model)
+        model.start()
+        model.place(at: Point(column: 0, row: 1))
         #expect(model.isHolding)
         let count = model.board.dots.count
         let start = ContinuousClock.now
@@ -258,22 +264,6 @@ struct GameModelTests {
             model.undo()
             #expect(model.board.dots.count == 1)
         }
-    }
-
-    /// Black takes a computer that never blocks: easy.
-    private func captureOne(on model: GameModel) async throws {
-        model.place(at: Point(column: 0, row: 0))
-        try await waitForPlayer(model)
-        for _ in 0..<30 where model.lastImpact?.player != .black {
-            let target = model.board.dots.keys.sorted().compactMap { dot -> [Point]? in
-                guard model.board.dot(at: dot) == .red, !model.board.isCaptured(dot) else { return nil }
-                return LoopFinder.missingPoints(around: dot, by: .black, on: model.board)
-            }.min { $0.count < $1.count }?.first
-            model.place(at: try #require(target))
-            if model.lastImpact?.player == .black { return }
-            try await waitForPlayer(model)
-        }
-        try #require(model.lastImpact?.player == .black)
     }
 
     private func play(_ moves: [(Int, Int)], on model: GameModel) {

@@ -11,6 +11,7 @@ struct FirstMatchView: View {
     let onDone: (Trial?) -> Void
 
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @AppStorage(StorageKey.seenRules) private var hasSeenRules = false
     @AppStorage(StorageKey.trials) private var progress = TrialProgress()
@@ -22,7 +23,7 @@ struct FirstMatchView: View {
     /// The scores mean nothing before there is a point.
     @State private var showsScores = false
 
-    /// One wait: for the next thing Ember does, or for a player who may be stuck.
+    /// One wait: for the next thing the Brood does, or for a player who may be stuck.
     private struct Beat: Equatable {
         let match: FirstMatch
         let isPaused: Bool
@@ -51,15 +52,15 @@ struct FirstMatchView: View {
             .frame(maxWidth: 640)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .scrim(.top, height: 230)
-        .scrim(.bottom, height: 300)
+        .scrim(.top, height: isShort ? 150 : 230)
+        .scrim(.bottom, height: isShort ? 170 : 300)
         .animation(.easeOut(duration: 0.5), value: match.step)
         .animation(.easeOut(duration: 0.5), value: match.needsLight)
         .onAppear(perform: begin)
         .onChange(of: match, initial: true) { showBoard() }
         .onChange(of: match.center) {
-            // Closer than usual: the whole lesson happens within two steps of here.
-            if let center = match.center { stage.focus(on: center, zoom: 0.7) }
+            // Everything happens within two squares of here. A tablet can go closer than a phone.
+            if let center = match.center { stage.focus(on: center, zoom: isWide ? 0.7 : 0.96) }
         }
         .task(id: match.step) { await speak() }
         .task(id: Beat(match: match, isPaused: isPaused)) { await wait() }
@@ -68,11 +69,13 @@ struct FirstMatchView: View {
 
     private var isShort: Bool { verticalSizeClass == .compact }
 
+    private var isWide: Bool { horizontalSizeClass == .regular && !isShort }
+
     private var scores: some View {
         ScoreView(
             target: nil,
             scores: [.black: match.board.score(for: .black), .red: match.board.score(for: .red)],
-            names: [.black: String(localized: "You"), .red: String(localized: "Ember")],
+            names: [.black: String(localized: "You"), .red: String(localized: "Brood")],
             // The story ends in the player's light.
             current: match.step == .finished ? .black : match.board.current,
             delay: hit)
@@ -89,7 +92,7 @@ struct FirstMatchView: View {
                     .foregroundStyle(Theme.bone)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
-                    .shadow(color: Theme.void, radius: 6)
+                    .shade()
                     .frame(maxWidth: 340)
                     // A new sentence fades in over the old one instead of changing letter by letter.
                     .id(match.step)
@@ -123,8 +126,8 @@ struct FirstMatchView: View {
                     leave(for: nil)
                 }
                 .font(.ui(.callout))
-                .foregroundStyle(Theme.bone.opacity(0.75))
-                .shadow(color: Theme.void, radius: 4)
+                .boneText(0.85)
+                .shade()
                 .frame(minWidth: 56, minHeight: 48)
                 .contentShape(.rect)
                 .buttonStyle(.plain)
@@ -176,14 +179,14 @@ struct FirstMatchView: View {
         hasSeenRules = true
         stage.isHero = false
         stage.controlsHeight = 230
-        stage.names = BoardNames(black: "You", red: "Ember", viewer: .black)
+        stage.names = BoardNames(black: "You", red: "Brood", viewer: .black)
         stage.onPlace = { point in
             let event = match.place(at: point)
             if event != nil { newest = FirstMatchGuide.Landing(point: point, date: .now) }
             report(event)
         }
         stage.onTarget = { point in
-            // The same tap means a stone or the skill, whichever the player is holding.
+            // The same tap means a soldier or the skill, whichever the player is holding.
             if match.step == .target {
                 report(match.useSkill(at: point))
             } else {
@@ -195,9 +198,9 @@ struct FirstMatchView: View {
 
     private func showBoard() {
         stage.selectedSkill = match.step == .target ? FirstMatch.skill : nil
-        // Until the skill is picked up, a stone can't be set, so the board shouldn't promise one.
+        // Until the skill is picked up, no soldier can be sent, so the board shouldn't promise one.
         stage.show(match.board, acceptsMoves: match.isPlayersMove && match.step != .skill)
-        // Marks keep every other crossing closed, but the first stone can go anywhere.
+        // Marks keep every other square closed, but the first soldier can go anywhere.
         // The guide points at a good place for it instead.
         stage.showTargets(match.step == .first ? [] : match.marks)
         stage.mood = .dawn(match.daylight)
@@ -272,17 +275,17 @@ private extension FirstMatch.Step {
     /// The one thing to say, or nil while the board speaks for itself.
     var sentence: LocalizedStringResource? {
         switch self {
-        case .first: "Set a stone."
-        case .join: "Stones join, even at the corners."
-        case .around: "Go round Ember’s stone."
-        case .close: "Close the loop."
-        case .yours: "What you surround is yours."
-        case .striking: "Ember plays two at once."
-        case .theirs: "Your loop can be taken too."
+        case .first: "Send your first soldier."
+        case .join: "Soldiers link diagonally too."
+        case .around: "Surround the monster."
+        case .close: "Close the ring."
+        case .yours: "Those inside turn to stone."
+        case .striking: "The Brood sends two at once."
+        case .theirs: "Your ring can be captured too."
         case .skill: "Answer with a skill."
-        case .target: "Take any one of their stones."
-        case .yoursAgain: "One stone broke their ring."
-        case .last: "You still have a stone to set."
+        case .target: "Turn one of them to your side."
+        case .yoursAgain: "One fighter broke their ring."
+        case .last: "You still have a soldier to send."
         case .finished: "That is the whole game."
         case .standing, .arrival, .reply, .captured, .lost, .freed, .settled: nil
         }
@@ -290,10 +293,10 @@ private extension FirstMatch.Step {
 }
 
 private extension StageMood {
-    /// Just before sunrise: the light lies flat along the floor, and the mist is thick.
+    /// Just before sunrise: the light lies flat along the ground, and the mist is thick.
     static let night = StageMood(
         sky: SIMD3(0.38, 0.44, 0.54), sun: SIMD3(1, 0.62, 0.36),
-        sunDirection: SIMD3(-0.88, 0.24, -0.40), sunStrength: 0.3, fog: 1.4)
+        sunDirection: SIMD3(-0.88, 0.24, -0.40), sunStrength: 0.3, fog: 3)
 
     /// The sun comes up as the share goes from 0 to 1, and shadows grow shorter.
     static func dawn(_ share: Float) -> StageMood {

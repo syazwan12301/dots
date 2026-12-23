@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import Dots
 
@@ -34,6 +35,29 @@ struct RulesFuzzTests {
                 Issue.record("The board breaks the rules after \(actions)")
                 return
             }
+        }
+    }
+
+    /// Positions that chance rarely reaches, written the way a match is saved.
+    @Test(arguments: [
+        // A devoured dot loses its bounty.
+        "4,4 bounty@4,4 - - devour@4,4",
+        // A capture opens another area, and the dots that frees close a loop of their own.
+        "6,1 6,5 - clone 5,2 7,0 8,4 - 4,3 8,3 - 7,2 5,0 - 7,1 - clone 9,3 9,2 - ghost@7,2 8,1",
+        // Clone closes loops for both players at once. The one who used it comes first.
+        "1,4 - clone - 3,3 - 1,3 3,4 clone",
+        // Capturing the dots around a ghost frees it, and it is a plain dot again.
+        "0,0 1,0 2,0 -1,0 -2,0 0,1 0,2 0,-1 ghost@0,0 0,-2 - 1,1 - 1,-1 - -1,1 - -1,-1",
+    ])
+    func rarePositionsFollowTheWrittenRules(match: String) throws {
+        let saved = #"{"version":\#(MatchRecord.version),"opponent":"friend","level":"hard","target":1000,"first":"black","skills":"\#(Skill.allCases.map(\.rawValue).joined(separator: ","))","actions":"\#(match)"}"#
+        let record = try JSONDecoder().decode(MatchRecord.self, from: Data(saved.utf8))
+        var board = record.start
+        var rules = WrittenRules(target: 1_000, skills: Skill.allCases)
+        for (index, action) in record.actions.enumerated() {
+            let isAllowed = board.apply(action)
+            #expect(isAllowed && rules.apply(action), "action \(index)")
+            #expect(matches(board, rules), "after action \(index)")
         }
     }
 
