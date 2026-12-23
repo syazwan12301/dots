@@ -9,9 +9,9 @@ you use something.
 |---|---|---|---|---|
 | [Dark Rock](https://polyhaven.com/a/dark_rock) (`dark_rock`), Poly Haven | Paving slabs | Amal Kumar | CC0 | [polyhaven.com/license](https://polyhaven.com/license) |
 | [Rock Face 03](https://polyhaven.com/a/rock_face_03) (`rock_face_03`), Poly Haven | Paving slabs | Dario Barresi, Rico Cilliers | CC0 | [polyhaven.com/license](https://polyhaven.com/license) |
-| [Rock Boulder Dry](https://polyhaven.com/a/rock_boulder_dry) (`rock_boulder_dry`), Poly Haven | Paving slabs, all masonry and rubble, stone detail | Dimitrios Savva, Rico Cilliers | CC0 | [polyhaven.com/license](https://polyhaven.com/license) |
+| [Rock Boulder Dry](https://polyhaven.com/a/rock_boulder_dry) (`rock_boulder_dry`), Poly Haven | Paving slabs, all masonry and rubble | Dimitrios Savva, Rico Cilliers | CC0 | [polyhaven.com/license](https://polyhaven.com/license) |
 | [Slate Floor 03](https://polyhaven.com/a/slate_floor_03) (`slate_floor_03`), Poly Haven | Paving slabs | Dimitrios Savva | CC0 | [polyhaven.com/license](https://polyhaven.com/license) |
-| [Damaged Concrete Floor](https://polyhaven.com/a/damaged_concrete_floor) (`damaged_concrete_floor`), Poly Haven | Paving slabs, stone detail | Rob Tuytel | CC0 | [polyhaven.com/license](https://polyhaven.com/license) |
+| [Damaged Concrete Floor](https://polyhaven.com/a/damaged_concrete_floor) (`damaged_concrete_floor`), Poly Haven | Paving slabs | Rob Tuytel | CC0 | [polyhaven.com/license](https://polyhaven.com/license) |
 | [Stone Tiles 02](https://polyhaven.com/a/stone_tiles_02) (`stone_tiles_02`), Poly Haven | Paving slabs | Charlotte Baglioni | CC0 | [polyhaven.com/license](https://polyhaven.com/license) |
 | [Rock Boulder Cracked](https://polyhaven.com/a/rock_boulder_cracked) (`rock_boulder_cracked`), Poly Haven | Paving slabs | Dario Barresi, Dimitrios Savva | CC0 | [polyhaven.com/license](https://polyhaven.com/license) |
 | [Brown Mud 03](https://polyhaven.com/a/brown_mud_03) (`brown_mud_03`), Poly Haven | Mud | Rob Tuytel | CC0 | [polyhaven.com/license](https://polyhaven.com/license) |

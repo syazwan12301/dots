@@ -19,7 +19,7 @@ import bake  # noqa: E402
 import export  # noqa: E402
 import rig  # noqa: E402
 import stone  # noqa: E402
-from props import grime, lighten, mesh, paint, place, tube  # noqa: E402
+from props import grime, lighten, mesh, paint, place, tube, unfold  # noqa: E402
 
 CACHE = sys.argv[1]
 GROW = 3.2
@@ -235,7 +235,7 @@ if __name__ == "__main__":
         look.at(rest[rest.index("--look") + 1], highs, lows, (3.1, 0, 0.62), 8.6, 78, (1200, 330))
         sys.exit()
     out = rest[rest.index("--out") + 1] if "--out" in rest else None  # another folder, to swap the whole set in at once
-    bake.unwrap(lows, margin=0.002, angle=60)
+    unfold(lows)
     stone.bake_maps(lows, "arch", highs, 1024 if "--draft" in rest else 2048, 0.02, 0.05, out)
     for low in lows:
         low.location = (0, 0, 0)

@@ -224,9 +224,38 @@ def shell(objects, name, triangles, voxel=0.012, floor=0.0):
         reduce = out.modifiers.new("reduce", "DECIMATE")
         reduce.ratio = triangles / have
         bpy.ops.object.modifier_apply(modifier="reduce")
+    crumbs(out)
     out.data.materials.clear()
     out.data.shade_smooth()
     return out
+
+
+def crumbs(ob, smallest=12):
+    """Removes loose splinters left over by the wrapping."""
+    import bmesh
+
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    seen, gone = set(), []
+    for start in bm.verts:
+        if start in seen:
+            continue
+        seen.add(start)
+        part, queue = [], [start]
+        while queue:
+            v = queue.pop()
+            part.append(v)
+            for e in v.link_edges:
+                w = e.other_vert(v)
+                if w not in seen:
+                    seen.add(w)
+                    queue.append(w)
+        if len({f for v in part for f in v.link_faces}) < smallest:
+            gone += part
+    bmesh.ops.delete(bm, geom=gone, context="VERTS")
+    bmesh.ops.dissolve_degenerate(bm, edges=bm.edges, dist=1e-5)
+    bm.to_mesh(ob.data)
+    bm.free()
 
 
 def bake_maps(low, name, high, size, cage, rays, out=None):
@@ -238,3 +267,55 @@ def bake_maps(low, name, high, size, cage, rays, out=None):
     bake.bake(low, name, high=high, size=size, cage=cage, rays=rays, maps=("color", "normal"), out=out)
     path = bake.bake(low, name, high=high, size=size // 2, cage=cage, rays=rays, occlusion=12, maps=("orm",), out=out)["orm"]
     Image.open(path).resize((size, size), Image.Resampling.BICUBIC).save(path)
+
+
+def chart(ob, smallest=14):
+    """Unfolds a rough mesh into few large pieces, where Blender's own projection makes hundreds of tiny ones: faces go to the
+    side of a box they face, judged by the average of their surroundings, and crumbs join the piece next to them."""
+    import bmesh
+
+    axes = np.vstack([np.eye(3), -np.eye(3)])
+    bm = bmesh.new()
+    bm.from_mesh(ob.data)
+    bm.faces.ensure_lookup_table()
+    near = [[f.index for e in face.edges for f in e.link_faces if f is not face] for face in bm.faces]
+    area = np.array([f.calc_area() for f in bm.faces])[:, None]
+    normals = np.array([f.normal for f in bm.faces]) * area
+    for _ in range(4):
+        normals = normals + np.array([normals[n].sum(0) if n else (0, 0, 0) for n in near]) * 0.6
+        normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-9)
+        normals *= area
+    side = (normals @ axes.T).argmax(1)
+    for _ in range(25):
+        piece, count = np.full(len(side), -1), []
+        for start in range(len(side)):
+            if piece[start] >= 0:
+                continue
+            piece[start], queue, size = len(count), [start], 0
+            while queue:
+                face = queue.pop()
+                size += 1
+                for other in near[face]:
+                    if piece[other] < 0 and side[other] == side[face]:
+                        piece[other] = len(count)
+                        queue.append(other)
+            count.append(size)
+        changed = False
+        for face in range(len(side)):
+            if count[piece[face]] < smallest:
+                outside = [side[n] for n in near[face] if piece[n] != piece[face] and count[piece[n]] >= count[piece[face]]]
+                if outside:
+                    side[face], changed = max(set(outside), key=outside.count), True
+        if not changed:
+            break
+    for edge in bm.edges:
+        edge.seam = len({side[f.index] for f in edge.link_faces}) > 1 or len(edge.link_faces) > 2
+    bm.to_mesh(ob.data)
+    bm.free()
+    if not ob.data.uv_layers:
+        ob.data.uv_layers.new(name="uv")
+    select([ob])
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.unwrap(method="ANGLE_BASED", margin=0.002)
+    bpy.ops.object.mode_set(mode="OBJECT")

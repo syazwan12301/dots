@@ -150,6 +150,11 @@ def tube(name, path, radii, sides, material, turn=0.0):
             faces.append((a, b, b + sides, a + sides))
     faces += [tuple(range(sides))[::-1], tuple(range((len(path) - 1) * sides, len(path) * sides))]
     ob = mesh(name, points, faces, material)
+    return outwards(ob)
+
+
+def outwards(ob):
+    """Turns every face of a closed mesh to the outside."""
     stone.select([ob])
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
@@ -248,7 +253,7 @@ def shield(rng):
     cut(ob, (0.05, 0.26, 0), (0.75, 0.66, 0.1), "below")
     cut(ob, (0.0, 0.29, 0), (-0.2, 0.97, 0.05), "below")
     place(ob, (0.0, 0.0, 0.05), (math.radians(7), math.radians(-9), math.radians(-35)))
-    return [ob], "shell"
+    return [ob], "sheet"
 
 
 def helmet(rng):
@@ -328,7 +333,8 @@ def bones(rng):
         points, faces = [], []
         for ob in found:
             solid = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
-            faces += [[v + len(points) for v in f.vertices] for f in solid.polygons]
+            order = -1 if ob.matrix_world.determinant() < 0 else 1  # mirrored bones are inside out
+            faces += [[v + len(points) for v in f.vertices][::order] for f in solid.polygons]
             points += [ob.matrix_world @ v.co for v in solid.vertices]
             ob.to_mesh_clear()
         one = mesh(name, points, faces, bone)
@@ -373,7 +379,7 @@ def arrows(rng):
             shape = [a + d * 0.005, a + lean * 0.014 + d * 0.027, b + d * (0.03 + rng.normal(0, 0.003)), b - lean * 0.012 + d * 0.005]
             points = [p + n for p in shape] + [p - n for p in shape]
             faces = [(0, 1, 2, 3), (7, 6, 5, 4)] + [((j + 1) % 4, j, j + 4, (j + 1) % 4 + 4) for j in range(4)]
-            out.append(mesh(f"feather {i}{k}", points, faces, quill, False))
+            out.append(outwards(mesh(f"feather {i}{k}", points, faces, quill, False)))
     return out, "thin"
 
 
@@ -477,18 +483,46 @@ ALL = [sword, shield, helmet, bones, arrows, rubble, grass, banner, trunk]
 
 
 def lighten(high, name, way, triangles=TRIANGLES, voxel=0.0045):
-    if way == "shell":
-        return stone.shell(high, name, triangles, voxel)
-    low = stone.joined(high, name)
-    low.data.materials.clear()
-    have = sum(len(f.vertices) - 2 for f in low.data.polygons)
-    if have > triangles:
-        reduce = low.modifiers.new("reduce", "DECIMATE")
-        reduce.ratio = triangles / have
-        stone.select([low])
-        bpy.ops.object.modifier_apply(modifier="reduce")
-    low.data.shade_smooth()
+    if way == "thin":
+        low = stone.joined(high, name)
+        low.data.materials.clear()
+        have = sum(len(f.vertices) - 2 for f in low.data.polygons)
+        if have > triangles:
+            reduce = low.modifiers.new("reduce", "DECIMATE")
+            reduce.ratio = triangles / have
+            stone.select([low])
+            bpy.ops.object.modifier_apply(modifier="reduce")
+        low.data.shade_smooth()
+    elif way == "sheet":  # too thin to wrap as it is
+        thick = stone.joined(high, name)
+        solid = thick.modifiers.new("thick", "SOLIDIFY")
+        solid.thickness, solid.offset = 0.012, 0
+        bpy.ops.object.modifier_apply(modifier="thick")
+        low = stone.shell([thick], name, triangles, voxel)
+        bpy.data.objects.remove(thick)
+    else:
+        low = stone.shell(high, name, triangles, voxel)
+    # When meshes are joined for baking, UV maps with different names would stay apart.
+    while low.data.uv_layers:
+        low.data.uv_layers.remove(low.data.uv_layers[0])
+    low.name = name
+    low["whole"] = way != "thin"
     return low
+
+
+def unfold(lows):
+    """One shared UV map: large pieces for what was wrapped, Blender's own projection for blades and shafts."""
+    for low in lows:
+        if low["whole"]:
+            stone.chart(low)
+        else:
+            low.data.uv_layers.new(name="uv")
+            stone.select([low])
+            bpy.ops.object.mode_set(mode="EDIT")
+            bpy.ops.mesh.select_all(action="SELECT")
+            bpy.ops.uv.smart_project(angle_limit=math.radians(82), island_margin=0.002)
+            bpy.ops.object.mode_set(mode="OBJECT")
+    bake.unwrap(lows, margin=0.002, keep=True)
 
 
 if __name__ == "__main__":
@@ -520,8 +554,10 @@ if __name__ == "__main__":
         sys.exit()
     draft = "--draft" in rest
     out = rest[rest.index("--out") + 1] if "--out" in rest else None  # another folder, to swap the whole set in at once
-    bake.unwrap(lows, margin=0.002, angle=60)
-    stone.bake_maps(lows, "props", highs, 1024 if draft else 2048, 0.012, 0.03, out)
+    unfold(lows)
+    if "--keep-textures" not in rest:
+        stone.bake_maps(lows, "props", highs, 512 if draft else 1024, 0.012, 0.03, out)
     for low in lows:
         low.location = (0, 0, 0)
-        export.export_prop([low], f"{out or HERE + '/../../../Dots/Models'}/{low.name}.unit", scale=SHRINK)
+        export.export_prop([low], f"{out or HERE + '/../../../Dots/Models'}/{low.name}.unit", scale=SHRINK,
+                           lods=[(1500, 100_000), (1000, 160), (700, 60)] if low.name == "prop-grass" else export.PROP_LODS)  # blades collapse

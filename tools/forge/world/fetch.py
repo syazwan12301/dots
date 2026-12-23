@@ -1,6 +1,9 @@
 """Downloads the CC0 sources of the battlefield from Poly Haven into a cache outside the repository.
 
     python3 fetch.py <cache folder>
+
+Then ground.py, mud.py, sky.py, wall.py (a and b), props.py and ruins.py make the textures and models, each on its own, and
+../pack.py packs them. props.py also needs the human base meshes named in docs/CREDITS.md. preview_props.py shows results.
 """
 import hashlib
 import json

@@ -14,10 +14,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE + "/.."]
 import unitfile  # noqa: E402
 
-TEXTURES, MODELS = HERE + "/../../../assets/textures", HERE + "/../../../Dots/Models"
+ROOT = HERE + "/../../../"
+TEXTURES, MODELS = os.environ.get("FORGE_OUT", ROOT + "assets/textures"), os.environ.get("FORGE_OUT", ROOT + "Dots/Models")
 picture, across, lean, pixels = sys.argv[1], *map(float, sys.argv[2:5])
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
+
+
+def find(file):
+    return f"{TEXTURES}/{file}" if os.path.exists(f"{TEXTURES}/{file}") else f"{ROOT}/assets/textures/{file}"
 
 
 def surface(name, repeat=1):
@@ -31,7 +36,7 @@ def surface(name, repeat=1):
     pictures = []
     for kind in ("color", "normal", "orm"):
         node = nodes.new("ShaderNodeTexImage")
-        node.image = bpy.data.images.load(f"{TEXTURES}/{name}_{kind}.png")
+        node.image = bpy.data.images.load(find(f"{name}_{kind}.png"))
         node.image.alpha_mode = "CHANNEL_PACKED"
         node.image.colorspace_settings.name = "sRGB" if kind == "color" else "Non-Color"
         links.new(scale.outputs["Vector"], node.inputs["Vector"])
