@@ -1063,22 +1063,25 @@ struct BoardStageTests {
         #expect(lord.pose.z == 1 && lord.place.w == 0)
     }
 
-    @Test func lordsStayClearOfTheTitleAndTheWords() throws {
-        for (width, height) in [(375.0, 647.0), (393, 759), (1180, 776)] {
-            let stage = makeStage(width: width, height: height)
-            let layout = MenuLayout(size: CGSize(width: width, height: height))
-            stage.hero = layout.hero(for: .trials, phase: 0)
-            stage.isHero = true
-            for (id, body) in LordBody.all {
-                stage.lord = Lord(id: id, isBeaten: false)
-                stage.finishMovements()
-                let sight = stage.steadySight
-                let feet = sight.screen(.zero).y
-                #expect(abs(feet / height - Double(stage.hero.center.y + stage.hero.radius)) < 0.02)
-                // The brute's horns are the highest, at 1.03 of its scale.
-                #expect(sight.screen(.zero, height: body.scale * 1.03).y > 40, "lord \(id)")
-                #expect(feet < height * (layout.isWide ? 0.8 : 0.53))
-            }
+    /// Under a header of 44 points below the status bar.
+    @Test(arguments: [(375.0, 667.0, 20.0, 0.0), (402, 874, 62, 34), (1180, 820, 24, 20)])
+    func lordsStayClearOfTheTitleAndTheWords(width: Double, height: Double, top: Double, bottom: Double) throws {
+        // How high the horns reach at scale 1: the brute's, and those of the lords with a model of their own.
+        let crowns = [2: 1.06, 6: 0.86, 8: 1.186, 9: 1.265]
+        let stage = makeStage(width: width, height: height)
+        let layout = MenuLayout(size: CGSize(width: width, height: height - top - bottom))
+        stage.hero = layout.hero(for: .trials, phase: 0)
+        stage.isHero = true
+        for (id, body) in LordBody.all {
+            stage.lord = Lord(id: id, isBeaten: false)
+            stage.finishMovements()
+            let sight = stage.steadySight
+            let feet = sight.screen(.zero).y
+            #expect(abs(feet / height - Double(stage.hero.center.y + stage.hero.radius)) < 0.02)
+            #expect(feet < height * (layout.isWide ? 0.8 : 0.53))
+            let tallest = max(body.scale * 1.03, crowns[id].map { $0 * (body.ownScale ?? body.scale) } ?? 0)
+            let crown = sight.screen(.zero, height: tallest).y
+            #expect(crown > top + 44, "lord \(id) reaches \(crown)")
         }
     }
 

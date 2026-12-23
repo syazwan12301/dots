@@ -32,6 +32,8 @@ nonisolated struct LordBody: Equatable, Sendable {
     let moment: Double
     /// Replaces `turn` for a model of his own, when the pose in its idle already turns him.
     var ownTurn: Double?
+    /// Replaces `scale` for a model of his own that is taller than the body here.
+    var ownScale: Double?
     /// How fast he breathes.
     var pace = 1.0
     /// How much closer the camera is, so that small ones aren't lost.
@@ -73,7 +75,7 @@ nonisolated struct LordBody: Equatable, Sendable {
         // Veshrin of the Quarter Turn looks at you over his shoulder.
         8: LordBody(body: .brute, scale: 1.20, turn: 90, clip: .idle, moment: 0.9, ownTurn: 0, closeup: 1.1),
         // Ulvenne the Remaining is stone to the waist, and still roars.
-        9: LordBody(body: .brute, scale: 1.55, turn: 12, clip: .cheer, moment: 0, stone: 0.45),
+        9: LordBody(body: .brute, scale: 1.55, turn: 12, clip: .cheer, moment: 0, ownScale: 1.33, stone: 0.45),
     ]
 
     /// Him and what stands near him. `presence` runs from 0, nothing but embers, to 1.
@@ -107,7 +109,8 @@ nonisolated struct LordBody: Equatable, Sendable {
         let breath = clips[.idle].row(at: isStill ? 0 : time * pace, loops: true)
         var instance = UnitInstance()
         instance.place.w = Self.radians(own == nil ? turn : ownTurn ?? turn)
-        instance.pose = SIMD4(Float(breath), Float(clips[clip].row(at: moment, loops: false)), isStill ? 0 : 0.25, Float(scale))
+        instance.pose = SIMD4(Float(breath), Float(clips[clip].row(at: moment, loops: false)), isStill ? 0 : 0.25,
+            Float(own == nil ? scale : ownScale ?? scale))
         // A model of his own has his pose in its idle.
         if own != nil { instance.pose.z = 1 }
         instance.state = SIMD4(Float(stone), 0, isGolden ? 1 : 0, 1)
