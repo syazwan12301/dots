@@ -118,8 +118,8 @@ def tassets(low=.725):
         f = torso(wide(W, g), wide(F, g), wide(B, g), C, (a0, a1), (bottom, .955))
         return raised(f, lambda u, v: .013 * bump(u - .5, .13) + .012 * np.sin(np.pi * u) + .010 * smooth(.5, 0, v))
     def lines(p, u, v, P, e, m): return .0026 * bump(e - .024, .003) + groove(e - .030, .002)
-    yield plate('tasset', shape(9, 66, low, .055, .012), 6, 5, TASSET, lines, border=(.010, None), mirror=True, rivet=([.2, .5, .8], [.93, .93, .93]))
-    yield plate('sidetasset', shape(70, 122, low + .035, .045, .006), 5, 4, TASSET, lines, border=(.010, None), mirror=True, rivet=([.25, .75], [.92, .92]))
+    yield plate('tasset', shape(9, 66, low, .055, .020), 6, 5, TASSET, lines, border=(.010, None), mirror=True, rivet=([.2, .5, .8], [.93, .93, .93]))
+    yield plate('sidetasset', shape(70, 122, low + .035, .045, .014), 5, 4, TASSET, lines, border=(.010, None), mirror=True, rivet=([.25, .75], [.92, .92]))
 
 def belt(z=1.052):
     f = torso(wide(W, .017), wide(F, .017), wide(B, .017), C, (-180, 180), (lambda q: z - .018 - .022 * np.sin(q), lambda q: z + .016 - .022 * np.sin(q)))
@@ -134,7 +134,8 @@ def mail(hem=.70):
     """Shirt at the armpits and waist, sleeves, and a skirt below the plates."""
     shirt = torso(wide(W, -.012), wide(F, -.014), wide(B, -.012), C, (-180, 180), (1.10, 1.44))
     yield Part('shirt', shirt, 12, 4, 'mail', trunk_skin, rim=(0,) * 4, density=.28)
-    sk = raised(torso(wide(W, -.006), wide(F, -.006), wide(B, -.004), C, (-180, 180), (lambda q: hem + .012 * np.sin(q * 7), .955)), folds(5, 13, .022))
+    out = lambda f: (lambda z: f(z) + mix(.010, -.006, smooth(.85, .91, z)))  # clear of the coat below, tucked under the plates above
+    sk = raised(torso(out(W), out(F), out(B), C, (-180, 180), (lambda q: hem + .012 * np.sin(q * 7), .955)), folds(5, 13, .016))
     yield Part('mailskirt', sk, 26, 3, 'mail', skirt_skin, rim=(0, 0, .005, 0), density=.75, lining=.006)
     sl = limb(SHOULDER + V(-.03, 0, .03), ELBOW, (0, -1, 0), [.080, .072, .060, .056], [.085, .074, .062, .056], [.070, .062, .055, .052], t=(0, 1.05))
     yield Part('sleeve', sl, 8, 4, 'mail', blend('upper_arm.L', 'forearm.L', SHOULDER, ELBOW, .86, 1.04), rim=(0,) * 4, mirror=True, density=.5)

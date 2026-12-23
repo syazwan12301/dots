@@ -8,12 +8,14 @@ between a high and a low model, so no missed or borrowed detail where plates ove
 
 Metres, z up, facing -y, +x is the figure's left.
 """
+import os
 import numpy as np
 from numba import njit, prange, set_num_threads
 from scipy.interpolate import PchipInterpolator
 from scipy.ndimage import gaussian_filter, distance_transform_edt, map_coordinates
 
 set_num_threads(2)
+CACHE = os.environ.get('VIGIL_CACHE', os.path.expanduser('~/.cache/vigil'))  # draped cloth, textures and the last bake
 
 # ---------------------------------------------------------------- small maths
 

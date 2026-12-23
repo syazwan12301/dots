@@ -3,9 +3,9 @@ import hashlib, os
 import numpy as np
 import bpy
 from finish import mesh, fresh
+from kit import CACHE
 from scipy.ndimage import gaussian_filter
 
-CACHE = os.environ.get('VIGIL_CACHE', '/tmp/claude-0/s/441378259072/scratchpad/legion/cache')
 
 def solid(form, nu=24, nv=16):
     """A collider from any of the armour's shapes."""

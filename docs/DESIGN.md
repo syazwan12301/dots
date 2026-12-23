@@ -144,7 +144,6 @@ the start of the blob; `first` and `count` count indices (`lods`) or skin rows (
   The normal map's green points along the bitangent; v = 0 is the picture's top row. Rougher mipmaps make up for lost bumps.
   PNG sources in `assets/textures/`; the app ships ASTC in KTX 1 files with all mipmaps in `Dots/Models/` (color 5×5 sRGB, normal 4×4, orm 6×6). Total app size under 120 MB.
 - `sky.ktx`, 1024 × 512, ASTC 4×4: clouds all around, square roots of linear light (not sRGB).
-- `detail.ktx` (512², ASTC 4×4: normal in rg, height in b) and `noise.ktx` (512², RGBA, uncompressed: ASTC spoils four unrelated channels). Both repeat, not sRGB.
 - Models share textures: all `prop-*` use the `props_*` set, all `arch-*` the `arch_*` set.
 - Sources must be ours or CC0 (Poly Haven, ambientCG, Blender's human base meshes). Every source is listed in `docs/CREDITS.md`. No AI-service or scraped models.
 - Everything is made by scripts in `tools/forge/`, so it can be rebuilt.
@@ -168,7 +167,7 @@ the start of the blob; `first` and `count` count indices (`lods`) or skin rows (
 - In a twist, `place` already holds the turned spot. `twist` in the uniforms is for the ground only.
 - Reduce Motion: no `arrive` or `strike`, loops stand still, everything fades in.
 - Fighters are scaled by 1.05 to 1.13, by seed. Walls and props stay at 1 and 0.8 to 1.15.
-- Camera: tilt 38°, tangent of half the vertical view 0.32, 6.2 columns on a phone (63 to 72 points a step, distance about 21), 64 on a tablet.
+- Camera: tilt 38°, tangent of half the vertical view 0.32, 6.2 columns on a phone (63 to 72 points a step, distance about 21), 92 points a step on a tablet or an unfolded phone. Fingers zoom out to 24 (34 on a tablet), "show all" to 16.
 - `DrawList` culls, picks the level of detail and sorts into batches of one model and level. Shadows use one level coarser.
 
 ## Maps
@@ -183,7 +182,8 @@ round the camera up to date. Everything is `RGBA16Float`, read without filtering
 | `GROUND` | Onyx patch code | Ember patch code | link bits | reveal 0…1 of the newest capture here |
 | `LINKS` | link to the east | south | south-east | south-west |
 
-`LINKS`: two free neighbors of one side, where no closed ring runs already. From 0 to 1 for the Vigil and from 0 to -1 for the Brood,
+`LINKS`: two free neighbors of one side, where no closed ring runs already and, for a
+diagonal, no straight links lead the same way. From 0 to 1 for the Vigil and from 0 to -1 for the Brood,
 fading in and out. Only the ground pass has it.
 
 A texel of `CELL_A` and `CELL_B` is one square, from n − 0.5 to n + 0.5 around its middle.

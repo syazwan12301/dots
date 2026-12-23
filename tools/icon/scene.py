@@ -231,7 +231,7 @@ def take(width, height, scratch):
 
 def icon(beast, o):
     ground()
-    monster(beast, (o.get("x", 0), o.get("y", 3.4), o.get("z", -3.85)), o.get("size", 6), o.get("glow", 26),
+    monster(beast, (o.get("x", 0), o.get("y", 3.4), o.get("z", -3.85)), o.get("size", 6), o.get("glow", 26), calm=o.get("calm", 0.28),
             lean=o.get("lean", -12), turn=o.get("turn", 0))
     soldier(clip="brace" if o.get("brace", 1) else "idle", seconds=o.get("at", 0.4), turn=o.get("face", 0))
     ring(0.44, o.get("ring", 16))
@@ -243,7 +243,9 @@ def icon(beast, o):
     camera((0, -5.2, o.get("eye", 0.8)), (0, 0, o.get("look", 1.02)), o.get("view", 24.5))
     return dict(
         mist=o.get("mist", 0.010), sun=(o.get("sunx", 0.5), o.get("suny", 0.25), o.get("sunr", 0.19)),
-        haze=tuple(c * o.get("haze", 1) for c in (0.26, 0.026, 0.005)), power=o.get("sun", 1.5), spread=o.get("spread", 1.7), exposure=o.get("exposure", 1))
+        haze=tuple(c * o.get("haze", 0.75) for c in (0.26, 0.026, 0.005)), power=o.get("sun", 1.6),
+        spread=o.get("spread", 1.7), exposure=o.get("exposure", 1.12),
+        breath=(0.5, o.get("breathy", 0.745), o.get("breathr", 0.16), o.get("fog", 0.95), 6.0))
 
 
 SCENES = {"icon": icon}

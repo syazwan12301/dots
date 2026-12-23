@@ -57,10 +57,11 @@ def drift(height, width, seed=11):
 
 
 def finish(light, cover, distance, mist=0.0, haze=(0.26, 0.026, 0.005), sun=(0.5, 0.3, 0.16), power=5.0, spread=1.6,
-           exposure=1.0, bloom=0.08, grain=0.012):
+           breath=None, exposure=1.0, bloom=0.08, grain=0.012):
     """A low sun in mist behind it all, then bloom, a filmic curve and grain.
 
-    `sun`: centre and radius, as shares of the picture's width, height and height."""
+    `sun`: centre and radius, as shares of the picture's width, height and height.
+    `breath`: the same for the glow behind the soldier, its strength, and how far off it starts."""
     height, width, _ = light.shape
     y, x = np.mgrid[0:height, 0:width]
     far = np.hypot((x / width - sun[0]) * width / height, y / height - sun[1]) / sun[2]
@@ -77,6 +78,14 @@ def finish(light, cover, distance, mist=0.0, haze=(0.26, 0.026, 0.005), sun=(0.5
     near = np.where(distance < 200, distance, 0)
     thick = (1 - np.exp(-near * mist))[..., None]
     light = light * (1 - thick) + air * thick * cover + behind * (1 - cover)
+    if breath:
+        # Burning breath hangs between the soldier and the monster, so he stands dark against it.
+        across, down, reach, strength, start = breath
+        near = np.hypot((x / width - across) * width / height, (y / height - down) * 0.8) / reach
+        glow = np.exp(-near ** 2 * 1.4) * (0.65 + 0.35 * smoke) * strength
+        behind = np.clip((np.where(cover[..., 0] > 0.5, distance, 200) - start) / 0.5, 0, 1)
+        behind = gaussian_filter(behind, height / 1600)
+        light = light + (glow * behind)[..., None] * np.array((1.0, 0.165, 0.02))
     light = light * exposure
     glow = sum(
         share * gaussian_filter(np.minimum(light, 14), (size * height, size * height, 0))

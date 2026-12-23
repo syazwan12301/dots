@@ -11,7 +11,11 @@ nonisolated struct HeroFrame: Equatable, Sendable {
     /// How many of the Trials are beaten, from 0 to 1.
     var phase: Float
 
-    static let standard = HeroFrame(center: SIMD2(0.5, 0.52), radius: 0.12, phase: 0)
+    static let standard = HeroFrame(center: SIMD2(0.38, 0.52), radius: 0.12, phase: 0)
+
+    /// How far across the view the giant's head is: on the soldier's inner side, so that
+    /// they face each other across a diagonal. Passes smoothly from one side to the other.
+    var giant: Float { center.x + 0.2 * ((0.5 - center.x) / 0.12).clamped(to: -1...1) }
 }
 
 /// Turns changes on the board into moving fighters, light and camera work, and gives the
@@ -516,7 +520,8 @@ final class BoardStage {
     // MARK: - Links
 
     /// Joins neighbors of the same side that could be part of the same ring. Where a ring
-    /// is closed, its own line shows instead.
+    /// is closed, its own line shows instead. A diagonal is left out where two straight
+    /// links lead the same way, or a block of fighters would turn into a net of crosses.
     private func updateLinks(isAnimated: Bool, changed: Set<Point>, delay: Double, outlines: [CaptureOutline]) {
         var wanted: [Point: Links.Shape] = [:]
         for player in [Player.black, .red] {
@@ -525,6 +530,8 @@ final class BoardStage {
             let lines = zip(board.captures, outlines).filter { $0.0.player == player }.map(\.1.lines)
             for point in free {
                 for (index, other) in point.linked.enumerated() where free.contains(other) {
+                    let corners = [Point(column: point.column, row: other.row), Point(column: other.column, row: point.row)]
+                    if index >= 2, corners.contains(where: free.contains) { continue }
                     if lines.contains(where: { $0.contains(CaptureOutline.Line(start: point, end: other)) }) { continue }
                     wanted[point, default: Links.Shape(player: player)].reach[index] = 1
                 }
@@ -823,10 +830,18 @@ final class BoardStage {
         var soldier = Piece(kind: .fighter(.black), model: .veteran, seed: 0.5, turn: .pi)
             .unit(at: .zero, time: clock, isStill: reducesMotion, clips: clips(of: .veteran))
         soldier.instance.pose.w = 1
-        var monster = Piece(kind: .fighter(.red), model: .brute, seed: 0.2, turn: 0)
+        // The top edge cuts his horns off, and he stands so low that the mist hides his legs.
+        let head = SIMD3(0.0, 10, -27)
+        let sight = steadySight
+        let across = (Double(heroNow.giant) * 2 - 1) * sight.lens * sight.size.x / sight.size.y * sight.depth(of: head)
+        var monster = Piece(kind: .fighter(.red), model: .brute, seed: 0.2, turn: -6 * .pi / 180)
             // Something this big moves slowly.
-            .unit(at: SIMD2(0.3, -26), time: clock * 0.4, isStill: reducesMotion, clips: clips(of: .brute))
-        monster.instance.pose.w = 6.2
+            .unit(at: SIMD2(sight.position.x + across, head.z), time: clock * 0.4, isStill: reducesMotion, clips: clips(of: .brute))
+        monster.instance.place.y = -5.3
+        // He leans in, so that his eyes and his mouth show.
+        monster.instance.pose.y = Float(clips(of: .brute)[.arrive].row(at: 0.45, loops: false))
+        monster.instance.pose.z = 0.2
+        monster.instance.pose.w = 17
         return [soldier, monster]
     }
 

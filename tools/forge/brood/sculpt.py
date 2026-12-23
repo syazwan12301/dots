@@ -477,5 +477,5 @@ def finished(s, warp):
     m = drop_islands(m); m['v'] = warp(m['v']).astype('f4')
     for name in ('hot', 'pale'):
         q = np.array(getattr(s, name), 'f8'); q[:, :3] = warp(q[:, :3]); m[name] = q.astype('f4')
-    m['low'] = drop_islands(s.low()); m['low']['v'] = warp(m['low']['v']).astype('f4')
+    m['low'] = drop_islands(s.low(), .03); m['low']['v'] = warp(m['low']['v']).astype('f4')
     return m

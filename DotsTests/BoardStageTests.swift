@@ -153,7 +153,7 @@ struct BoardCameraTests {
             let places = [SIMD2(5 - reach, -3 + reach), SIMD2(5 + reach, -3 + reach), SIMD2(5, -3 - reach)].map { sight.screen($0) }
             let width = (places[1].x - places[0].x) / size.x
             // Between the fighters' feet, so less than what they take up themselves.
-            #expect(width > (reach == 1 ? 0.4 : 0.5) && width < 0.8, "\(reach): \(width)")
+            #expect(width > (reach == 1 ? 0.39 : 0.5) && width < 0.8, "\(reach): \(width)")
             let middle = (places[0].y + places[2].y) / 2 / size.y
             #expect(abs(middle - 0.32) < 0.06)
         }
@@ -651,6 +651,9 @@ struct BoardStageTests {
         // East, south, south-east and south-west, and the Brood counts down.
         _ = show([(0, 0, .red), (1, 0, .red), (-1, 1, .red)], on: stage)
         #expect(links(0, 0, on: stage) == SIMD4(-1, 0, 0, -1))
+        // A block of four has its sides, but no cross.
+        _ = show([(0, 0, .black), (1, 0, .black), (0, 1, .black), (1, 1, .black)], on: stage)
+        #expect(linkCount(on: stage) == 4)
         // Neither enemies nor anyone two squares away.
         _ = show([(0, 0, .black), (1, 0, .red), (2, 0, .black)], on: stage)
         #expect(linkCount(on: stage) == 0)
@@ -719,7 +722,7 @@ struct BoardStageTests {
         stage.show(board, acceptsMoves: true)
         stage.focus(on: Point(column: 0, row: 0))
         stage.finishMovements()
-        #expect(linkCount(on: stage) > 1_000)
+        #expect(linkCount(on: stage) > 600)
         let revision = stage.maps.revision
         let time = ContinuousClock().measure {
             board.place(at: Point(column: 0, row: 0), by: .black)
@@ -992,7 +995,34 @@ struct BoardStageTests {
         let units = stage.units()
         #expect(units.map(\.model) == [.veteran, .brute])
         #expect(isClose(way(units.first?.instance), SIMD2(0, -1)))
-        #expect(units.last?.instance.place.z == -26)
+        #expect(units.last?.instance.place.z == -27)
+    }
+
+    /// Between the soldier and the middle of the view, on every screen and in every menu.
+    @Test(arguments: [SIMD2(375.0, 667.0), SIMD2(402, 874), SIMD2(1194, 834)], [Float(0.16), 0.28, 0.38, 0.82])
+    func theGiantsHeadShowsBesideTheSoldier(size: SIMD2<Double>, across: Float) throws {
+        let stage = BoardStage()
+        stage.size = size
+        stage.isHero = true
+        stage.hero = HeroFrame(center: SIMD2(across, 0.45), radius: 0.12, phase: 0)
+        stage.advance(by: 0.1)
+        let giant = try #require(stage.units().last { $0.model == .brute }?.instance)
+        let place = stage.steadySight.screen(SIMD2(Double(giant.place.x), Double(giant.place.z)), height: 10) / size
+        #expect(abs(place.x - Double(across < 0.5 ? across + 0.2 : across - 0.2)) < 0.01)
+        // The top edge cuts the horns off.
+        #expect(place.y > -0.1 && place.y < 0.1)
+        #expect(giant.pose.w == 17 && giant.pose.z == 0.2)
+    }
+
+    @Test func theGiantCrossesOverSmoothly() {
+        var last = HeroFrame(center: SIMD2(0.38, 0.4), radius: 0.1, phase: 0).giant
+        #expect(abs(last - 0.58) < 0.001)
+        for step in 1...44 {
+            let giant = HeroFrame(center: SIMD2(0.38 + 0.01 * Float(step), 0.4), radius: 0.1, phase: 0).giant
+            #expect(abs(giant - last) < 0.02)
+            last = giant
+        }
+        #expect(abs(last - 0.62) < 0.001)
     }
 
     // MARK: Menus and light

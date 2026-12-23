@@ -19,5 +19,8 @@ A state is JSON. All fields are optional:
 - `units`: `{"column,row": {clip, at, stone, linked, turn, lift}}`: a clip, seconds into it, and so on.
 - `camera`: `center`, `distance`, `tilt`, `yaw`, `tangent` (half the vertical field of view), `height`.
 - `reveal`: `{from, age}`: every capture is spreading from there. `pulse`, `twist`, `turn`, `mood`, `mood2`, `sun`, `hero`, `access`: as in `docs/DESIGN.md`.
-- `props`: `[{name, at: [x, z, y], turn, scale}]`; `scatter`: names to strew between crossings; `giants`: fighters placed freely.
+- `capture`: `[x, z, radius, seconds]` of the newest ring, which darkens the rest of the board (seconds below 0: none).
+- `hero`: `[title scene 0 or 1, share of Trials beaten, map look 0 to 1, 0]`. The map look is for a zoomed-out board.
+- `held` on a giant: `{clip, time, weight}`, a still pose mixed into its moving clip.
+- `props`: `[{name, at: [x, z, y], turn, scale}]`; `scatter`: names to strew where joints meet; `giants`: fighters placed freely.
 - `time`, `quality` (0…2), `lod`, `reduceMotion`.

@@ -1,4 +1,4 @@
-"""Turns a list of parts into a textured game mesh, and renders previews of it."""
+"""Turns a list of parts into a textured game mesh."""
 import os, sys
 import numpy as np
 import bpy
@@ -115,42 +115,3 @@ def weld(name, verts, tris, uv, weights):
         g = ob.vertex_groups.new(name=b); w = W[:, j]
         for i in np.nonzero(w > 1e-3)[0]: g.add([int(i)], float(w[i]), 'REPLACE')
     ob['bones'] = bones; ob.data.attributes.new('part', 'INT', 'FACE'); return ob, keep
-
-# ---------------------------------------------------------------- previews
-
-def material(name, folder):
-    m = bpy.data.materials.new(name); m.use_nodes = True; t = m.node_tree; b = t.nodes['Principled BSDF']
-    def img(s, data):
-        n = t.nodes.new('ShaderNodeTexImage'); n.image = bpy.data.images.load(f'{folder}/{name}_{s}.png'); n.image.alpha_mode = 'CHANNEL_PACKED'
-        if data: n.image.colorspace_settings.name = 'Non-Color'
-        return n
-    c, o, n = img('color', False), img('orm', True), img('normal', True); sep = t.nodes.new('ShaderNodeSeparateColor'); nm = t.nodes.new('ShaderNodeNormalMap')
-    t.links.new(c.outputs[0], b.inputs['Base Color']); t.links.new(o.outputs[0], sep.inputs[0]); t.links.new(sep.outputs[1], b.inputs['Roughness'])
-    t.links.new(sep.outputs[2], b.inputs['Metallic']); t.links.new(n.outputs[0], nm.inputs['Color']); t.links.new(nm.outputs[0], b.inputs['Normal'])
-    m.use_backface_culling = True; return m
-
-def stage(sun=3.2):
-    """Low sun under cloud and a cold sky, close to the game's light."""
-    from mathutils import Vector
-    s = cycles(24); s.view_settings.view_transform = 'AgX'; s.view_settings.look = 'AgX - Medium High Contrast'
-    w = bpy.data.worlds.new('sky'); s.world = w; w.use_nodes = True; t = w.node_tree
-    e = t.nodes.new('ShaderNodeTexEnvironment'); e.image = bpy.data.images.load(f'{paint.SOURCES}/overcast_soil_puresky.hdr'); t.links.new(e.outputs[0], t.nodes['Background'].inputs[0]); t.nodes['Background'].inputs[1].default_value = .75
-    l = bpy.data.lights.new('sun', 'SUN'); l.energy = sun; l.angle = .03; l.color = (1, .82, .62); o = bpy.data.objects.new('sun', l); bpy.context.collection.objects.link(o)
-    o.rotation_euler = Vector((-.62, .35, -.62)).to_track_quat('-Z', 'Y').to_euler()
-    f = mesh('ground', [(-9, -9, 0), (9, -9, 0), (9, 9, 0), (-9, 9, 0)], [(0, 1, 2, 3)]); m = bpy.data.materials.new('ground'); m.use_nodes = True
-    m.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (.045, .043, .042, 1); m.node_tree.nodes['Principled BSDF'].inputs['Roughness'].default_value = .8; f.data.materials.append(m)
-
-def shoot(path, azimuth, tilt, dist, look=(0, 0, .88), lens=70, size=(420, 560), samples=24):
-    """tilt: degrees from vertical (90 = level). azimuth 0 = in front."""
-    from mathutils import Vector
-    s = cycles(samples); c = bpy.data.cameras.new('c'); c.lens = lens; o = bpy.data.objects.new('c', c); bpy.context.collection.objects.link(o)
-    a, t = np.radians(azimuth), np.radians(tilt); d = Vector((np.sin(a) * np.sin(t), -np.cos(a) * np.sin(t), np.cos(t)))
-    o.location = Vector(look) + d * dist; o.rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler(); s.camera = o
-    s.render.resolution_x, s.render.resolution_y = size; s.render.filepath = path; s.render.image_settings.file_format = 'PNG'; bpy.ops.render.render(write_still=True)
-    return Image.open(path).convert('RGB')
-
-def sheet(path, shots):
-    """Renders several views side by side."""
-    ims = [shoot(path + '.tmp.png', **k) for k in shots]; H = max(i.height for i in ims); r = Image.new('RGB', (sum(i.width for i in ims), H), (20, 21, 24)); x = 0
-    for i in ims: r.paste(i, (x, 0)); x += i.width
-    r.save(path); os.remove(path + '.tmp.png')

@@ -77,7 +77,7 @@ def big_folds(crests, depth, top=.92):
     def h(u, v):
         t = 1 - v; out = 0
         for c, w, k in crests: x = (u - c - .05 * (c - .5) * t) / (w * (.75 + .5 * t)); out = out + k * np.exp(-np.abs(x) ** 1.7)
-        return depth * smooth(1 - top, .85, t) * out
+        return depth * smooth(1 - top, .75, t) * out
     return h
 def worn(p, u, v, m, h):
     """Dust on the crests, and a pale fringe where the hem tore."""
@@ -120,20 +120,14 @@ def sign(p, P, c, r, m, w=.011):
     x, z = P[..., 0] - c[0], P[..., 2] - c[2]; R = np.hypot(x, z); a = np.degrees(np.arctan2(x, z)); m['sign'] = smooth(w + .002, w - .002, np.abs(R - r)) * smooth(15, 18, np.abs(a - 38)); return .0015 * m['sign']
 
 def cape():
-    """What is left of a short cape: hung from the throat, torn, trailing behind the shoulders."""
-    h, w = 44, 60; v, u = np.meshgrid(np.linspace(0, 1, h), np.linspace(-1, 1, w), indexing='ij'); q = u * np.radians(mix(105, 62, v ** .6))
-    r = mix(.135, .285, v ** .55) + .022 * v ** .6 * np.sin(u * 11 + .8)
-    grid = np.stack([np.sin(q) * r, -.02 + np.cos(q) * r + .015, mix(1.452, .80, v) - .035 * (1 - np.cos(q)) * (1 - v)], -1)
-    P1, f1 = cloth.solid(torso(wide(W, .006), F, wide(B, .012), C, (-180, 180), (.90, 1.45)), 36, 16); hit = [(P1, f1)]
-    for s in (1, -1):
-        P, f = cloth.solid(sweep([V(.078, .01, 1.385), V(.176, .01, 1.352), V(.262, .012, 1.190)], [V(.118, 0, 1.485), V(.262, 0, 1.475), V(.365, .008, 1.236)], [.110, .160, .105], (-125, 125))); hit.append((P * V(s, 1, 1), f if s > 0 else f[:, ::-1]))
-    G = cloth.drape('cape', grid, np.where(v < .03, 1.0, 0), hit, frames=55, soften=(1.2, 2.4), bend=1.0, mass=.45)[::-1][:, ::-1]
-    form, cut = sheet(G), ragged(21, 9, .42)
+    """What is left of a short cape: it lies flat between the shoulder blades and folds at either side, torn below."""
+    hang = lambda z: B(z) + .034 + .075 * smooth(1.30, .82, z)
+    side = lambda z: mix(.205, .150, smooth(1.30, 1.45, z))
+    sheet_ = torso(side, F, hang, C, (112, 248), (lambda q: .84 + .05 * np.cos(q * 3), 1.462)); big = big_folds(((.15, .085, 1), (.87, .10, .9)), .060); cut = ragged(21, 9, .42)
     def skin(P):
         t = smooth(1.40, 1.22, P[:, 2]); b = smooth(1.18, .98, P[:, 2]); return {'chest': 1 - t, 'cape.1': t * (1 - b), 'cape.2': t * b}
-    big = big_folds(((.24, .11, 1), (.76, .13, .85)), .045)
-    def detail(p, u, v, P, e, m): worn(p, u, v, m, big); return hem(p, u, v, P, e, m) + sign(p, P, V(0, 0, 1.225), .088, m, .013)
-    yield Part('cape', raised(torn(form, cut), big), 22, TORN + [.4, .55, .7, .85, 1], 'wool', skin, rim=(.004,) * 4, detail=detail, density=.72, lining=.005, look={'mud': .5, 'apart': 1, 'tone': (.026, .026, .030)}, flip=False)
+    def detail(p, u, v, P, e, m): worn(p, u, v, m, big); return hem(p, u, v, P, e, m) + sign(p, P, V(0, 0, 1.215), .092, m, .013)
+    yield Part('cape', raised(torn(sheet_, cut), big), 24, TORN + [.4, .55, .7, .85, 1], 'wool', skin, rim=(.004,) * 4, detail=detail, density=.72, lining=.005, look={'mud': .5, 'apart': 1, 'tone': (.030, .030, .035)})
 
 def scarf():
     """Cloth wound round the throat, over the gorget and the straps."""
@@ -218,7 +212,7 @@ def rig():
 
 STAND = {'hips': (3, 0, -20), 'move:hips': (0, .005, -.040), 'spine': (3, 0, 5), 'chest': (4, 0, 7), 'neck': (2, 0, 3), 'head': (3, 0, 6), 'clavicle.L': (0, 0, 0), 'clavicle.R': (0, 0, 0),
          'at:foot.L': (.150, -.150, .085), 'foot.L': (0, 0, 8), 'at:foot.R': (-.205, .165, .085), 'foot.R': (0, 0, -22),
-         'weapon': (-.395, -.150, 1.045, 4, -13, 12), 'shield': (.225, -.345, .955, -3, 0, 14), 'elbow.R': (-.75, .7, -.8), 'elbow.L': (.9, .5, -.7)}
+         'weapon': (-.395, -.150, 1.045, -11, -7, 75), 'shield': (.225, -.345, .955, -3, 0, 14), 'elbow.R': (-.75, .7, -.8), 'elbow.L': (.9, .5, -.7)}
 
 def clips(R):
     from motion import join
@@ -230,7 +224,7 @@ def clips(R):
         return {'chest': (-1.5 * a, 0, 0), 'move:hips': (.004 * np.sin(tau * t / T), 0, .0035 * a), 'clavicle.L': (0, -1.5 * a, 0), 'clavicle.R': (0, 1.5 * a, 0),
                 'weapon': (0, 0, .008 * b, .8 * b, 0, 0), 'shield': (0, 0, .006 * b, .5 * b, 0, 0)}
     look = p(STAND, {'head': (4, 0, 24), 'neck': (2, 0, 8), 'chest': (4, 0, 10), 'move:hips': (.012, .005, -.044)})
-    away = p(STAND, {'head': (2, 0, -12), 'move:hips': (-.012, .008, -.040), 'weapon': (-.395, -.150, 1.035, 6, -11, 12)})
+    away = p(STAND, {'head': (2, 0, -12), 'move:hips': (-.012, .008, -.040), 'weapon': (-.395, -.150, 1.035, -9, -6, 75)})
     idle = R.clip('idle', 4, [(0, STAND), (1.2, look), (1.9, look), (3.0, away)], True, breathe)
 
     # Strides in out of the air, lands low behind the shield, and rises.
@@ -243,7 +237,7 @@ def clips(R):
     # Drives the shield into the ground and sights along the sword over its rim.
     lift = p(STAND, {'move:hips': (0, .012, -.030), 'shield': (.205, -.35, 1.00, -6, 0, 10), 'weapon': (-.37, .03, 1.24, 22, -10, 8), 'chest': (0, 0, 4)})
     set_ = p(STAND, {'hips': (16, 0, -26), 'move:hips': (.020, -.055, -.150), 'spine': (8, 0, 6), 'chest': (10, 0, 6), 'neck': (0, 0, 6), 'head': (-10, 0, 12), 'at:foot.R': (-.215, .245, .085), 'at:foot.L': (.15, -.17, .085),
-                     'shield': (.150, -.415, .815, -9, 0, 6), 'weapon': (-.350, -.130, 1.110, 20, -15, 8), 'elbow.R': (-1, .6, -.3)})
+                     'shield': (.150, -.415, .815, -9, 0, 6), 'weapon': (-.350, -.130, 1.110, -9, -23, 75), 'elbow.R': (-1, .6, -.3)})
     brace = R.clip('brace', .4, [(0, STAND), (.13, lift, 'out'), (.27, set_, 'in'), (.40, p(set_, {'move:hips': (.020, -.050, -.158)}), 'out')])
 
     # Opens the shield, cuts down from the shoulder with the whole back, recovers.
@@ -252,7 +246,7 @@ def clips(R):
     past = p(hit, {'hips': (17, 0, 9), 'move:hips': (-.010, -.105, -.125), 'weapon': (-.070, -.510, .900, 124, 16, -6), 'chest': (15, 0, 19)})
     strike = R.clip('strike', .6, [(0, STAND), (.17, wind, 'out'), (.30, hit, 'in'), (.37, past, 'out'), (.60, STAND)])
 
-    up = p(STAND, {'hips': (-3, 0, -10), 'move:hips': (0, .005, -.020), 'spine': (-4, 0, 2), 'chest': (-7, 4, -2), 'head': (-14, 0, 6), 'clavicle.R': (0, 14, 0), 'weapon': (-.330, -.060, 1.760, 2, -6, 8), 'elbow.R': (-1, .1, 0), 'shield': (.265, -.320, .985, -5, 4, 24)})
-    down = p(up, {'move:hips': (0, .000, -.065), 'chest': (0, 2, 0), 'spine': (2, 0, 2), 'head': (-8, 0, 8), 'weapon': (-.360, -.110, 1.560, 10, -8, 8), 'shield': (.255, -.330, .930, -3, 3, 22)})
+    up = p(STAND, {'hips': (-3, 0, -10), 'move:hips': (0, .005, -.020), 'spine': (-4, 0, 2), 'chest': (-7, 4, -2), 'head': (-14, 0, 6), 'clavicle.R': (0, 14, 0), 'weapon': (-.330, -.060, 1.760, -5, -4, 75), 'elbow.R': (-1, .1, 0), 'shield': (.265, -.320, .985, -5, 4, 24)})
+    down = p(up, {'move:hips': (0, .000, -.065), 'chest': (0, 2, 0), 'spine': (2, 0, 2), 'head': (-8, 0, 8), 'weapon': (-.360, -.110, 1.560, -5, -12, 75), 'shield': (.255, -.330, .930, -3, 3, 22)})
     cheer = R.clip('cheer', 2, [(0, up), (.42, down), (1.0, up), (1.42, down)], True, lambda t: breathe(t, 2))
     return join({'idle': (idle, True), 'arrive': (arrive, False), 'brace': (brace, False), 'strike': (strike, False), 'cheer': (cheer, True)})

@@ -13,7 +13,7 @@ def helm():
     rim = curve([0, 60, 110, 180], [1.606, 1.600, 1.560, 1.520])
     def f(u, v):
         q = np.radians(mix(-180, 180, u)); a = v * np.pi / 2; r = np.cos(a) ** .80; z0 = rim(np.abs(deg(q))); s, c = np.sin(q), np.cos(q)
-        z = z0 + (1.835 - z0) * np.sin(a) ** 1.12; x = .117 * spow(s, .94) * r; back = .070 * np.sin(a) ** 2.2
+        z = z0 + (1.790 - z0) * np.sin(a) ** 1.12; x = .117 * spow(s, .94) * r; back = .070 * np.sin(a) ** 2.2
         ridge = .024 * np.exp(-(x / .014) ** 2) * smooth(.02, .3, v) * smooth(1, .9, v); d = np.where(c > 0, .166, .146) * c * r
         return np.stack([x, -.045 - d * (1 + ridge * 3) + back, z + ridge * .5], -1)
     def d(p, u, v, P, e, m):
@@ -59,7 +59,7 @@ def cloak():
     def skin(P):
         x, y, z = P.T; s = smooth(.10, .30, x); arm = .45 * s * smooth(1.18, 1.38, z); top = smooth(1.42, 1.24, z) * (1 - arm); a, b = smooth(1.15, .92, z), smooth(.74, .50, z); k = smooth(.95, .75, z)
         return {'chest': 1 - top - arm, 'upper_arm.L': arm, 'cloak.1': top * (1 - s) * (1 - a), 'cloak.2': top * (1 - s) * a * (1 - b), 'cloak.3': top * (1 - s) * a * b, 'drape.1': top * s * (1 - k), 'drape.2': top * s * k}
-    big = big_folds(((.20, .085, .9), (.47, .10, 1), (.76, .085, .8)), .090)
+    big = big_folds(((.17, .075, .9), (.44, .080, 1), (.80, .070, .9)), .120)
     def d(p, u, v, P, e, m): worn(p, u, v, m, big); return hem(p, u, v, P, e, m) + sign(p, P * np.where(P[..., 1:2] > .08, 1, 9), V(.075, 0, 1.10), .125, m, .017)
     yield Part('cloak', raised(torn(form, cut), lambda u, v: .020 * smooth(.45, .75, v) * smooth(1, .93, v) + big(u, v)), 40, TORN + [.36, .46, .56, .66, .76, .86, .94, 1], 'wool', skin, rim=(.004, .004, .005, .004), detail=d, density=.66, lining=.006, look={'mud': 1.5, 'apart': 1, 'tone': (.036, .032, .033)}, flip=False)
     c = V(-.045, -.195, 1.415); n = unit(V(-.2, -1, .35)); g = unit(np.cross(n, V(0, 0, 1))); k = np.cross(n, g)
@@ -75,7 +75,7 @@ def lugs(z=.285):
 
 def parts():
     out = []
-    for g in (helm(), cuirass(), faulds(), belt(), baldric(), tassets(.70), mail(.665), tabard(), pauldron(1.24, flange=.046, border=.013), arm(), gauntlet(), leg(), cloak(),
+    for g in (helm(), cuirass(), faulds(), belt(), baldric(), tassets(.70), mail(.665), tabard(), pauldron(1.24, flange=.026, border=.013), arm(), gauntlet(), leg(), cloak(),
               sword(BLADE, .060, .185, .32, rows=(0, .12, .3, .5, .7, .88, .96, 1)), lugs()): out += list(g)
     return stature.apply([p for p in out if p.name not in ('tabardback', 'sidetasset')])
 

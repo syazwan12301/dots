@@ -67,7 +67,7 @@ def finish(m, seed=1, clean=None, veins=None, crackle=1.0, scale=1.0, light=1.0)
     # heat: the fissures' own depth, then the finest cracks near them
     h = np.maximum(m['heat'], 0); h = S(h, 2) * np.where(inner > .2, 1.1, .75)
     thin = 1 - smoothstep(.0002, .0036, e1 + .0018 * fbm_at(w, 90, seed + 5, 2))
-    crust = np.clip(.16 + .84 * np.maximum(c2, c1), 0, 1); h = np.where(inner > .2, h * np.maximum(crust, smoothstep(.62, .95, h)), h)      # inside, too, only cracks burn; the deepest places burn whole
+    crust = np.clip(.24 + .84 * np.maximum(c2, c1), 0, 1); h = np.where(inner > .2, h * np.maximum(crust, smoothstep(.62, .95, h)), h)      # inside, too, only cracks burn; the deepest places burn whole
     ember = thin * np.maximum(smoothstep(.40, .90, halo + .25 * patch) * .70, vein * smoothstep(.02, .32, patch + .25 * halo) * .60) + c2 * tough * smoothstep(.62, 1.0, halo) * .35
     h = np.clip(np.maximum(h, hide * ember) * (1 + .8 * fbm_at(w, 38, seed + 81, 3)), 0, 1)
     h = np.maximum(h, .05 * halo ** 2 * hide)

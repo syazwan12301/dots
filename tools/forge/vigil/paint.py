@@ -1,16 +1,25 @@
 """Metal, mail, leather, wool and wood: fine relief and colour, worked out for every texel."""
-import os
+import json, os, urllib.request
 import numpy as np
 from PIL import Image
 from scipy.ndimage import gaussian_filter, map_coordinates
-from kit import V, mix, smooth, bump, fbm, cells, scratches, unit
+from kit import CACHE, V, mix, smooth, bump, fbm, cells, scratches, unit
 
-SOURCES = os.environ.get('VIGIL_SOURCES', '/tmp/claude-0/s/441378259072/scratchpad/legion/dl')  # Poly Haven, CC0
+SOURCES = os.path.join(CACHE, 'polyhaven')  # CC0; fetched once, listed in docs/CREDITS.md
 _pictures = {}
+
+def fetch(name):
+    """Downloads one 1k picture from Poly Haven, unless it is here already. `name` is <asset>_<map>."""
+    path = f'{SOURCES}/{name}.jpg'
+    if os.path.exists(path): return
+    asset, kind = name.rsplit('_', 1); get = lambda url: urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'texture-fetch/1.0'}), timeout=60).read()
+    data = get(json.loads(get(f'https://api.polyhaven.com/files/{asset}'))[kind]['1k']['jpg']['url']); os.makedirs(SOURCES, exist_ok=True)
+    with open(path, 'wb') as f: f.write(data)
 
 def picture(name, a, b, size, channel=None):
     """A tiling photograph sampled over metres, scaled so its mean is 1."""
     if name not in _pictures:
+        fetch(name)
         im = np.asarray(Image.open(f'{SOURCES}/{name}.jpg').convert('RGB'), float) / 255
         im = im ** 2.2 if 'Diffuse' in name or 'coll' in name else im
         _pictures[name] = im / im.mean((0, 1))
@@ -89,7 +98,7 @@ def paint(p, P, N, curv, ao, m):
         c = t * mix(1, picture('rough_linen_Diffuse', m['a'], m['b'], .16), .6) * (.55 + .9 * n)[..., None]
         fade = smooth(.0, .9, curv * .8 + (n - .45)); c = mix(c, t * 2.3 + V(.010, .009, .007), (fade * .55)[..., None])
         r = .90 + .1 * (f - .5); k = np.zeros(shape)
-        if 'fade' in m: c = mix(c, t * 2.7 + V(.022, .020, .018), (np.clip(m['fade'], 0, 1) * (.55 + .5 * n))[..., None])  # sun and dust on the crests of folds and the frayed hem
+        if 'fade' in m: c = mix(c, t * 3.2 + V(.050, .045, .038), (np.clip(m['fade'], 0, 1) * (.55 + .5 * n))[..., None])  # sun and dust on the crests of folds and the frayed hem
     elif p.mat == 'wood':
         t = V(*p.look.get('tone', (.075, .050, .031)))
         c = t * mix(1, picture('dark_wood_Diffuse', m['b'], m['a'], .55), .9) * (.7 + .6 * n)[..., None]

@@ -419,7 +419,7 @@ FN float3 nearbyLight(float3 p, float3 n, int2 own, OUT(float) open, WORLD_ARGS)
                 float3 to = float3(flat2.x, 0.05 - p.y, flat2.y);
                 float squared = dot(to, to);
                 float facing = clamp(dot(n, to) / sqrt(squared + 0.001) + 0.15, 0.0, 1.0);
-                light += (kind == 2 ? CORONA * 0.75 : EMBER * 0.55) * a.y * a.z * (1.0 - a.w) * window * facing / (squared + 0.35);
+                light += (kind == 2 ? CORONA * 0.34 : EMBER * 0.50) * a.y * a.z * (1.0 - a.w) * window * facing / (squared + 0.35);
             }
             if (kind == 2) {
                 float3 to = float3(flat2.x, 0.55 - p.y, flat2.y);
@@ -639,7 +639,7 @@ FN float4 shadeUnit(UnitPoint p, SURFACE_ARGS) {
     if (isVigil) {
         // Steel keeps the pale light of the ring round its feet. The title screen has no ring, only the fire ahead.
         float up = clamp(0.35 - 0.65 * s.normal.y, 0.0, 1.0) * exp(-max(p.local.y, 0.0) * 2.6) * (1.0 - U.hero.x);
-        s.emission += CORONA * living * (0.04 + 0.60 * color.rgb) * up * (0.55 + 0.9 * p.look.w + 2.0 * flash);
+        s.emission += CORONA * living * (0.04 + 0.60 * color.rgb) * up * (0.55 + 0.9 * p.look.w + 1.0 * flash);
         s.emission += CORONA * living * color.a * (0.9 + 1.4 * p.look.w);
         s.emission += mix(U.mood2.xyz * 0.16, float3(1.0, 0.33, 0.085) * 1.7, U.hero.x) * living * rim * rim * rim * orm.x;
     } else {
@@ -675,7 +675,7 @@ FN float4 shadeUnit(UnitPoint p, SURFACE_ARGS) {
     // A capture flares in a monster's cracks and along its edge. Its hide stays dark, also beside burning neighbours.
     float3 glow = p.glow * (isVigil ? 1.0 : 0.55 / (1.0 + 2.5 * flash));
     float3 lit = lightSurface(s, p.world, shadow, glow, WORLD_PASS) + front;
-    lit += (isVigil ? CORONA * 0.7 * rim * rim : EMBER * 2.4 * rim * rim * rim) * flash * flash * living;
+    lit += (isVigil ? CORONA * 0.45 * rim * rim * rim : EMBER * 2.4 * rim * rim * rim) * flash * flash * living;
     lit = mix(lit, float3(0.36, 0.35, 0.33), U.access.x * stone * smoothstep(0.62, 0.82, rim));
 
     // Seen from far off, the dead step back.
@@ -900,12 +900,12 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
     s.occlusion = mix(slabOrm.x, mudSurface.x, cover);
     s.metal = 0.0;
     // Enough light in the shadows to see where dark hide ends.
-    s.front = 0.42;
+    s.front = 1.25;
     s.emission = float3(0.0);
 
     // From far off the ground steps back, so that the signs on it carry the game.
     float map = U.hero.z;
-    s.albedo = mix(s.albedo, float3(0.066, 0.062, 0.058), 0.65 * map);
+    s.albedo = mix(s.albedo, float3(0.056, 0.053, 0.050), 0.65 * map);
     slope *= 1.0 - 0.6 * map;
 
     // The grid must read through the mud: pale ash lies along every joint, over a shadowed groove.
@@ -946,7 +946,7 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
 
     if (vigil > 0.0) {
         // Mended: pale, whole stone.
-        s.albedo = mix(s.albedo, min(s.albedo * 1.9 + float3(0.125, 0.120, 0.108), float3(0.60)), vigil);
+        s.albedo = mix(s.albedo, min(s.albedo * 2.3 + float3(0.150, 0.144, 0.132), float3(0.62)), vigil);
         s.rough = mix(s.rough, 0.55, vigil * (1.0 - stud));
     }
 
@@ -1086,11 +1086,13 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
     color = mix(color, molten(0.80) * 0.62, brokenLink * between);
 
     if (map > 0.0 && living > 0.0) {
-        // Seen from far off: a pale disc with a dark heart, or a burning one with a bite out of it.
-        float disc = clamp((0.43 - middleAway) / width + 0.5, 0.0, 1.0) * living * map;
+        // Seen from far off: a pale disc with a dark heart, or a black one in a torn crown of fire.
+        // One is lighter than the ground and one is darker, so they differ without colour too.
+        float disc = clamp((0.44 - middleAway) / width + 0.5, 0.0, 1.0) * living * map;
         float heart = clamp((0.17 - middleAway) / width + 0.5, 0.0, 1.0);
-        float bite = clamp((local.y * 0.80 - abs(local.x) - 0.02) / width + 0.5, 0.0, 1.0);
-        float3 sign2 = kind == 1 ? mix(float3(0.62, 0.55, 0.42), float3(0.02), heart) : mix(float3(0.92, 0.20, 0.030), float3(0.012), bite);
+        float tear = abs(fract(turnAngle * 0.6366198 + 0.5) - 0.5) * 1.5707963 * middleAway;
+        float crown = clamp((middleAway - 0.335) / width + 0.5, 0.0, 1.0) * clamp((tear - 0.045) / width + 0.5, 0.0, 1.0);
+        float3 sign2 = kind == 1 ? mix(float3(0.62, 0.55, 0.42), float3(0.02), heart) : mix(float3(0.006), float3(1.35, 0.36, 0.060), crown);
         // The stone still shows through, so the sign lies on the ground instead of the screen.
         color = mix(color, sign2 * (0.62 + 1.9 * dot(slab.rgb, float3(0.333))), disc);
     }

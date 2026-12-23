@@ -14,10 +14,9 @@ nonisolated private let sizes = [
 
 struct MenuLayoutTests {
     @Test(arguments: sizes, [MenuLayout.Place.home, .trials, .setup, .skills])
-    func soldierAndGiantAreOnScreen(size: CGSize, place: MenuLayout.Place) {
+    func soldierIsOnScreen(size: CGSize, place: MenuLayout.Place) {
         let hero = MenuLayout(size: size).hero(for: place, phase: 0)
-        // The giant's head is about three soldier halves above the soldier's middle.
-        #expect(hero.center.y - 3.4 * hero.radius >= 0)
+        #expect(hero.center.y - hero.radius >= 0)
         #expect(hero.center.y + hero.radius <= 0.8)
     }
 

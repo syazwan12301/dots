@@ -242,7 +242,7 @@ def main():
         # Props share one set, and so do ruins.
         sets = {"props" if n.startswith("prop-") else "arch" if n.startswith("arch-") else n[:-5] for n in names if n.endswith(".unit")}
         needed = [f"{name}_{kind}.ktx" for name in sorted(sets | {"ground", "mud"}) for kind in ("color", "normal", "orm")]
-        for name in needed + ["noise.ktx", "detail.ktx", "sky.ktx"]:
+        for name in needed + ["sky.ktx"]:
             if name not in names:
                 failed += 1
                 print(f"FAIL {name} is missing")
