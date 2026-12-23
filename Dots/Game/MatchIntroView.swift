@@ -9,6 +9,8 @@ struct MatchIntroView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    /// Leaves less room for words below the lord's feet, at about two thirds of the height.
+    @Environment(\.isShortInterface) private var isShort
     @State private var hasClosed = false
     @State private var showsNames = false
 
@@ -58,17 +60,17 @@ struct MatchIntroView: View {
             VStack(spacing: 0) {
                 if !layout.isWide { Spacer(minLength: 12) }
                 HStack(spacing: 10) {
-                    ForceMark(player: .red, size: 26)
+                    ForceMark(player: .red, size: isShort ? 22 : 26)
                     Text("Trial \(trial.id)")
-                        .font(.display(20, relativeTo: .headline))
+                        .font(.display(isShort ? 17 : 20, relativeTo: .headline))
                 }
-                .padding(.bottom, 8)
-                LordGreeting(trial: trial)
-                    .padding(.bottom, 24)
+                .padding(.bottom, isShort ? 0 : 8)
+                LordGreeting(trial: trial, isShort: isShort)
+                    .padding(.bottom, isShort ? 10 : 24)
                 terms
             }
             .padding(.horizontal, 24)
-            .padding(.vertical, 28)
+            .padding(.vertical, isShort ? 8 : 28)
             .frame(width: layout.isWide ? layout.columnWidth + 48 : proxy.size.width)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
             .background { shade(isWide: layout.isWide).ignoresSafeArea() }
@@ -125,7 +127,9 @@ struct MatchIntroView: View {
     }
 
     private var terms: some View {
-        VStack(spacing: 4) {
+        let isOneLine = isShort && model.options.trial != nil
+        let stack = isOneLine ? AnyLayout(HStackLayout(spacing: 14)) : AnyLayout(VStackLayout(spacing: 4))
+        return stack {
             Text("First to \(model.options.target)")
             if let limit = model.options.turnLimit {
                 Text("^[\(Int(limit / .seconds(1))) second](inflect: true) a move")
@@ -139,22 +143,21 @@ struct MatchIntroView: View {
 /// A lord's name, and what they have to say.
 private struct LordGreeting: View {
     let trial: Trial
+    let isShort: Bool
 
     var body: some View {
         VStack(spacing: 0) {
             Text(trial.keeper)
-                .font(.display(56, relativeTo: .largeTitle))
+                .font(.display(isShort ? 40 : 56, relativeTo: .largeTitle))
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
             Text(trial.epithet)
-                .font(.display(22, relativeTo: .title3))
+                .font(.display(isShort ? 17 : 22, relativeTo: .title3))
                 .boneText(0.85)
             Hairline()
                 .frame(width: 160)
-                .padding(.vertical, 20)
-            Text("“\(trial.line)”")
-                .font(.display(22, relativeTo: .title3))
-                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, isShort ? 8 : 20)
+            LordQuote(trial: trial, size: isShort ? 19 : 22)
                 .frame(maxWidth: 320)
         }
     }

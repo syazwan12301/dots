@@ -49,12 +49,8 @@ struct TrialsView: View {
             Text(trial.epithet)
                 .font(.display(19 * layout.scale, relativeTo: .title3))
                 .foregroundStyle(Theme.bone.opacity(0.78))
-            Text("“\(trial.line)”")
-                .font(.display(21 * layout.scale, relativeTo: .title3))
+            LordQuote(trial: trial, size: 21 * layout.scale)
                 .foregroundStyle(Theme.bone)
-                .lineSpacing(3)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 310 * layout.scale)
                 .padding(.vertical, 14 * layout.scale)
             facts
