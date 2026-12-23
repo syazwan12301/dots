@@ -12,6 +12,7 @@ enum StorageKey {
     static let level = "level"
     static let frenzy = "frenzy"
     static let skills = "skills"
+    static let redSkills = "redSkills"
     static let matches = "matches"
     static let wins = "wins"
 }
@@ -30,8 +31,23 @@ final class Feedback {
         case placeBlack = "place-black"
         case placeRed = "place-red"
         case capture, captured, win, lose
-        case clone, devour, ghost
+        case clone, devour, ghost, double, bomb, wall, twist, bounty, suicide
         case timeout
+    }
+
+    func play(_ skill: Skill) {
+        let sound: Sound = switch skill {
+        case .clone: .clone
+        case .devour: .devour
+        case .ghost: .ghost
+        case .double: .double
+        case .bomb: .bomb
+        case .wall: .wall
+        case .twist: .twist
+        case .bounty: .bounty
+        case .suicide: .suicide
+        }
+        play(sound)
     }
 
     static let shared = Feedback()
@@ -84,9 +100,9 @@ final class Feedback {
         }
         guard UserDefaults.standard.isOn(StorageKey.haptics) else { return }
         switch sound {
-        case .tap, .placeBlack, .placeRed, .clone, .devour, .ghost: impact.impactOccurred()
         case .capture, .win: notification.notificationOccurred(.success)
-        case .captured, .lose, .timeout: notification.notificationOccurred(.warning)
+        case .captured, .lose, .timeout, .bomb: notification.notificationOccurred(.warning)
+        default: impact.impactOccurred()
         }
     }
 

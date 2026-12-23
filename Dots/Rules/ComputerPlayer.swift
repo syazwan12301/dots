@@ -11,6 +11,9 @@ nonisolated enum ComputerPlayer {
         guard !board.isFinished else { return nil }
         guard !board.dots.isEmpty else { return Point(column: 0, row: 0) }
 
+        // With two dots to place, finish a loop that needs both.
+        if board.dotsLeft > 1, let pair = bestPair(on: board) { return pair.points.first }
+
         // Only moves close to existing dots matter.
         var nearby: Set<Point> = []
         for dot in board.dots.keys {
@@ -39,10 +42,28 @@ nonisolated enum ComputerPlayer {
         let me = board.current
         let lead = lead(on: board, for: me)
         let threat = level == .hard ? bestReply(on: board, for: me.opponent).gain : 0
+        let chance = bestReply(on: board, for: me).gain
         var best: (skill: Skill, target: Point?, value: Int)?
 
-        for skill in board.skills where board.status(of: skill) == .ready {
-            let targets = board.targets(for: skill)
+        for skill in board.skills(of: me) where board.status(of: skill) == .ready {
+            if skill == .double {
+                guard let pair = bestPair(on: board) else { continue }
+                if pair.wins { return (skill, nil) }
+                let value = (pair.gain - chance) * 100
+                if value >= 50, value > best?.value ?? 0 { best = (skill, nil, value) }
+                continue
+            }
+
+            // A wall is only for stopping a capture.
+            if skill == .wall, threat == 0 { continue }
+
+            var targets = board.targets(for: skill)
+            // There are many places to try, so only look around the last move.
+            if skill.affectsBox || skill == .wall, let last = board.lastMove {
+                targets = targets.filter {
+                    abs($0.column - last.column) <= 4 && abs($0.row - last.row) <= 4
+                }
+            }
             for target in skill.needsTarget ? targets.map(Optional.some) : [nil] {
                 var after = board
                 after.use(skill, at: target)
@@ -56,10 +77,39 @@ nonisolated enum ComputerPlayer {
                     }
                     if skill == .clone, targets.count >= 3 { value += 50 }
                 }
+                if skill == .bounty, let target {
+                    // Best right before a capture, or when one is close.
+                    value += (bestReply(on: after, for: me).gain - chance) * 80
+                    if level == .hard,
+                       LoopFinder.missingPoints(around: target, by: me, on: board)?.count == 2 {
+                        value += 55
+                    }
+                }
+                if skill == .bomb, let target {
+                    let dots = target.box.compactMap(board.dot)
+                    value += (dots.count { $0 != me } - dots.count { $0 == me }) * 5
+                }
                 if value >= 50, value > best?.value ?? 0 { best = (skill, target, value) }
             }
         }
         return best.map { ($0.skill, $0.target) }
+    }
+
+    /// The two dots that together capture the most, when one isn't enough.
+    private static func bestPair(on board: Board) -> (points: [Point], gain: Int, wins: Bool)? {
+        let me = board.current
+        let start = lead(on: board, for: me)
+        var best: (points: [Point], gain: Int, wins: Bool)?
+        for (dot, owner) in board.dots where owner != me && !board.isCaptured(dot) {
+            guard let points = LoopFinder.missingPoints(around: dot, by: me, on: board),
+                  points.count == 2 else { continue }
+            var after = board
+            for point in points { after.place(at: point, by: me) }
+            if after.winner == me { return (points, 20, true) }
+            let gain = lead(on: after, for: me) - start
+            if gain > best?.gain ?? 0 { best = (points, gain, false) }
+        }
+        return best
     }
 
     private static func evaluate(_ move: Point, on board: Board, level: Level) -> Int {

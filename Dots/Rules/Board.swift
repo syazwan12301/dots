@@ -1,5 +1,7 @@
-nonisolated enum Player: Sendable {
+nonisolated enum Player: Identifiable, Sendable {
     case black, red
+
+    var id: Self { self }
 
     var opponent: Player { self == .black ? .red : .black }
 }
@@ -23,10 +25,10 @@ nonisolated struct Capture: Equatable, Sendable {
 /// surrounds enemy dots, those dots are captured and the area is out of play.
 /// The first player to hold `target` enemy dots wins.
 ///
-/// Before placing a dot, a player may use one of the match's skills.
+/// Before placing a dot, a player may use one of their skills.
 nonisolated struct Board: Equatable, Sendable {
     let target: Int
-    let skills: [Skill]
+    private let skills: [Player: [Skill]]
     private(set) var current: Player
     private(set) var lastMove: Point?
     private(set) var winner: Player?
@@ -34,15 +36,26 @@ nonisolated struct Board: Equatable, Sendable {
     private(set) var dots: [Point: Player] = [:]
     /// Captured dots that can still form loops.
     private(set) var ghosts: Set<Point> = []
+    /// Dots worth `bountyValue` points to whoever captures them.
+    private(set) var bounties: Set<Point> = []
+    /// Empty points nobody can use.
+    private(set) var walls: Set<Point> = []
+    /// Dots the current player still has to place this turn.
+    private(set) var dotsLeft = 1
+    /// Whether the current player has placed the first of two dots.
+    private(set) var placedThisTurn = false
     private var territory: [Point: Player] = [:]
     private var extent: Extent?
     private var lastDots: [Player: Point] = [:]
     private var cooldowns: [Player: [Skill: Int]] = [:]
     private var usedSkillThisTurn = false
 
-    init(target: Int = 5, first: Player = .black, skills: [Skill] = []) {
+    static let bountyValue = 3
+
+    /// Red gets the same skills as black unless given its own.
+    init(target: Int = 5, first: Player = .black, skills: [Skill] = [], redSkills: [Skill]? = nil) {
         self.target = target
-        self.skills = skills
+        self.skills = [.black: skills, .red: redSkills ?? skills]
         current = first
     }
 
@@ -65,6 +78,8 @@ nonisolated struct Board: Equatable, Sendable {
 
     var bounds: Extent? { extent }
 
+    func skills(of player: Player) -> [Skill] { skills[player] ?? [] }
+
     var isFinished: Bool { winner != nil }
 
     func dot(at point: Point) -> Player? { dots[point] }
@@ -80,12 +95,16 @@ nonisolated struct Board: Equatable, Sendable {
     }
 
     func isLegal(_ point: Point) -> Bool {
-        winner == nil && dots[point] == nil && territory[point] == nil
+        winner == nil && dots[point] == nil && territory[point] == nil && !walls.contains(point)
     }
 
-    /// Enemy dots the player currently holds. Dots that are freed stop counting.
+    /// Points for the enemy dots the player currently holds. Dots that are freed
+    /// stop counting.
     func score(for player: Player) -> Int {
-        territory.count { point, owner in owner == player && dots[point] == player.opponent }
+        territory.reduce(0) { score, area in
+            guard area.value == player, dots[area.key] == player.opponent else { return score }
+            return score + (bounties.contains(area.key) ? Self.bountyValue : 1)
+        }
     }
 
     /// Places a dot for the current player. Returns false if the move is illegal.
@@ -100,8 +119,9 @@ nonisolated struct Board: Equatable, Sendable {
         add(point, for: player)
         lastMove = point
         lastDots[player] = point
-        usedSkillThisTurn = false
-        cooldowns[player] = cooldowns[player]?.mapValues { max(0, $0 - 1) }
+        if !placedThisTurn {
+            cooldowns[player] = cooldowns[player]?.mapValues { max(0, $0 - 1) }
+        }
 
         // The mover captures first, so a dot played inside an enemy loop
         // survives if it breaks that loop.
@@ -115,15 +135,26 @@ nonisolated struct Board: Equatable, Sendable {
         if captured, releaseBrokenCaptures() { settle(favoring: player) }
 
         updateWinner(favoring: player)
-        current = player.opponent
+        if dotsLeft > 1, player == current, winner == nil {
+            dotsLeft -= 1
+            placedThisTurn = true
+        } else {
+            endTurn(of: player)
+        }
         return true
     }
 
     /// Gives up the current player's turn. Cooldowns don't move on.
     mutating func pass() {
         guard winner == nil else { return }
+        endTurn(of: current)
+    }
+
+    private mutating func endTurn(of player: Player) {
         usedSkillThisTurn = false
-        current = current.opponent
+        placedThisTurn = false
+        dotsLeft = 1
+        current = player.opponent
     }
 
     // MARK: - Skills
@@ -132,23 +163,56 @@ nonisolated struct Board: Equatable, Sendable {
         let movesLeft = cooldown(of: skill, for: current)
         if movesLeft > 0 { return .cooling(movesLeft: movesLeft) }
         if usedSkillThisTurn { return .usedThisTurn }
-        return targets(for: skill).isEmpty ? .noTarget : .ready
+        if skill == .double { return .ready }
+        let hasTarget = candidates(for: skill).contains { canTarget($0, with: skill) }
+        return hasTarget ? .ready : .noTarget
     }
 
     func cooldown(of skill: Skill, for player: Player) -> Int {
         cooldowns[player]?[skill] ?? 0
     }
 
-    /// The points the current player's skill can affect.
+    /// The points the current player's skill can affect. For a skill that affects
+    /// a box, these are the middles of the boxes.
     func targets(for skill: Skill) -> Set<Point> {
+        Set(candidates(for: skill).filter { canTarget($0, with: skill) })
+    }
+
+    private func candidates(for skill: Skill) -> any Collection<Point> {
+        switch skill {
+        case .clone: lastDots[current]?.diagonalNeighbors ?? []
+        case .double: []
+        case .bomb, .twist, .wall: Set(dots.keys.flatMap(\.box))
+        case .devour, .ghost, .bounty, .suicide: dots.keys
+        }
+    }
+
+    private func canTarget(_ point: Point, with skill: Skill) -> Bool {
         switch skill {
         case .clone:
-            guard let last = lastDots[current], isActive(last, for: current) else { return [] }
-            return Set(last.diagonalNeighbors.filter(isLegal))
+            guard let last = lastDots[current], isActive(last, for: current) else { return false }
+            return isLegal(point)
+        case .double:
+            return false
         case .devour:
-            return Set(dots.filter { $1 == current.opponent && territory[$0] == nil }.keys)
+            return dots[point] == current.opponent && territory[point] == nil
+        case .bounty:
+            return dots[point] == current.opponent && territory[point] == nil && !bounties.contains(point)
         case .ghost:
-            return Set(dots.keys.filter { dots[$0] == current && isCaptured($0) && !ghosts.contains($0) })
+            return dots[point] == current && isCaptured(point) && !ghosts.contains(point)
+        case .suicide:
+            return dots[point] == current && isCaptured(point)
+        case .wall:
+            return isLegal(point)
+        case .bomb:
+            return point.box.contains { dots[$0] != nil }
+        case .twist:
+            // Captured areas are out of play, so a box can't reach into one.
+            guard point.box.allSatisfy({ territory[$0] == nil }) else { return false }
+            return point.ring.contains {
+                let end = $0.turned(around: point)
+                return dots[$0] != dots[end] || walls.contains($0) != walls.contains(end)
+            }
         }
     }
 
@@ -156,20 +220,59 @@ nonisolated struct Board: Equatable, Sendable {
     /// `target` is one of `targets(for:)`, or nil for a skill that needs none.
     @discardableResult
     mutating func use(_ skill: Skill, at target: Point? = nil) -> Bool {
-        guard winner == nil, skills.contains(skill), status(of: skill) == .ready else { return false }
+        guard winner == nil, skills(of: current).contains(skill), status(of: skill) == .ready
+        else { return false }
         let player = current
-        let targets = targets(for: skill)
         if skill.needsTarget {
-            guard let target, targets.contains(target) else { return false }
-            if skill == .devour { dots[target] = player } else { ghosts.insert(target) }
+            guard let target, canTarget(target, with: skill) else { return false }
+            switch skill {
+            case .clone, .double: break
+            case .devour:
+                dots[target] = player
+                bounties.remove(target)
+            case .ghost: ghosts.insert(target)
+            case .bounty: bounties.insert(target)
+            case .suicide: remove([target])
+            case .wall: walls.insert(target)
+            case .bomb:
+                remove(target.box)
+                walls.subtract(target.box)
+            case .twist: twist(around: target)
+            }
+        } else if skill == .double {
+            dotsLeft = 2
         } else {
-            for point in targets { add(point, for: player) }
+            for point in targets(for: skill) { add(point, for: player) }
         }
         cooldowns[player, default: [:]][skill] = skill.cooldown
         usedSkillThisTurn = true
-        settle(favoring: player)
+        // These don't add, remove or move any dots.
+        if ![.double, .bounty, .wall].contains(skill) { settle(favoring: player) }
         updateWinner(favoring: player)
         return true
+    }
+
+    private mutating func remove(_ points: [Point]) {
+        for point in points {
+            dots[point] = nil
+            ghosts.remove(point)
+            bounties.remove(point)
+            for (player, last) in lastDots where last == point { lastDots[player] = nil }
+        }
+        updateExtent()
+    }
+
+    private mutating func twist(around center: Point) {
+        let before = self
+        for point in center.ring {
+            let end = point.turned(around: center)
+            dots[end] = before.dots[point]
+            if before.walls.contains(point) { walls.insert(end) } else { walls.remove(end) }
+            if before.bounties.contains(point) { bounties.insert(end) } else { bounties.remove(end) }
+            if before.lastMove == point { lastMove = end }
+            for (player, last) in before.lastDots where last == point { lastDots[player] = end }
+        }
+        updateExtent()
     }
 
     /// The player's separate runs of dots around a point, one dot from each.
@@ -196,6 +299,14 @@ nonisolated struct Board: Equatable, Sendable {
         dots[point] = player
         extent = extent?.including(point)
             ?? Extent(columns: point.column...point.column, rows: point.row...point.row)
+    }
+
+    private mutating func updateExtent() {
+        extent = nil
+        for point in dots.keys {
+            extent = extent?.including(point)
+                ?? Extent(columns: point.column...point.column, rows: point.row...point.row)
+        }
     }
 
     private mutating func updateWinner(favoring player: Player) {
@@ -235,14 +346,16 @@ nonisolated struct Board: Equatable, Sendable {
         }
     }
 
-    /// Opens areas whose loop has lost a dot. Returns whether there were any.
+    /// Opens areas whose loop has lost a dot, or that hold no enemy dots anymore.
+    /// Returns whether there were any.
     private mutating func releaseBrokenCaptures() -> Bool {
         let broken = captures.filter { capture in
-            capture.region.contains { point in
+            let hasGap = capture.region.contains { point in
                 point.sideNeighbors.contains {
                     !capture.region.contains($0) && !isActive($0, for: capture.player)
                 }
             }
+            return hasGap || !capture.region.contains { dots[$0] == capture.player.opponent }
         }
         captures.removeAll { broken.contains($0) }
         for capture in broken { release(capture) }
@@ -308,5 +421,14 @@ nonisolated extension Point {
         [(0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1)].map {
             Point(column: column + $0.0, row: row + $0.1)
         }
+    }
+    /// The 3×3 box around this point, including the point.
+    var box: [Point] { ring + [self] }
+
+    /// Where this point ends up after a quarter turn clockwise.
+    func turned(around center: Point) -> Point {
+        Point(
+            column: center.column - (row - center.row),
+            row: center.row + (column - center.column))
     }
 }

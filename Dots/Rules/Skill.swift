@@ -6,6 +6,18 @@ nonisolated enum Skill: String, CaseIterable, Identifiable, Sendable {
     case devour
     /// Lets one captured dot form loops again, though it still counts as captured.
     case ghost
+    /// Lets the player place two dots this turn.
+    case double
+    /// Clears a 3×3 box: every dot, whoever owns it, and every wall.
+    case bomb
+    /// Closes an empty point to both players for the rest of the match.
+    case wall
+    /// Turns the dots and walls around a point a quarter turn clockwise.
+    case twist
+    /// Makes one free enemy dot worth three points once captured.
+    case bounty
+    /// Removes one of the player's captured dots, so it stops scoring.
+    case suicide
 
     var id: Self { self }
 
@@ -15,10 +27,19 @@ nonisolated enum Skill: String, CaseIterable, Identifiable, Sendable {
         case .clone: 5
         case .devour: 8
         case .ghost: 15
+        case .double: 10
+        case .bomb: 12
+        case .wall: 7
+        case .twist: 10
+        case .bounty: 12
+        case .suicide: 8
         }
     }
 
-    var needsTarget: Bool { self != .clone }
+    var needsTarget: Bool { self != .clone && self != .double }
+
+    /// Whether the target is the middle of a 3×3 box, not a single dot.
+    var affectsBox: Bool { self == .bomb || self == .twist }
 
     enum Status: Equatable, Sendable {
         case ready
@@ -33,6 +54,11 @@ nonisolated enum Skill: String, CaseIterable, Identifiable, Sendable {
 nonisolated struct Loadout: RawRepresentable, Equatable, Sendable {
     static let slotCount = 3
     static let standard = Loadout(skills: [.clone, .devour, .ghost])
+
+    /// Different skills picked by chance.
+    static func random(count: Int = slotCount) -> Loadout {
+        Loadout(skills: Array(Skill.allCases.shuffled().prefix(count)))
+    }
 
     private(set) var skills: [Skill]
 

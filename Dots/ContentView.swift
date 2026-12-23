@@ -3,7 +3,6 @@ import SwiftUI
 /// Moves between the home screen and the match in progress.
 struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage(StorageKey.skills) private var loadout = Loadout.standard
     @State private var match: GameModel?
     @State private var setup: MatchOptions.Opponent?
     @State private var showsSettings = false
@@ -31,8 +30,6 @@ struct ContentView: View {
         .sheet(item: $setup) { opponent in
             SetupView(opponent: opponent) { options in
                 Feedback.shared.play(.tap)
-                var options = options
-                options.skills = loadout.skills
                 match = GameModel(options: options)
                 setup = nil
             }

@@ -27,6 +27,8 @@ final class GameScene: SKScene, UIGestureRecognizerDelegate {
     private let halo = SKShapeNode(circleOfRadius: GameScene.spacing * 0.36)
     private var dotNodes: [Point: SKSpriteNode] = [:]
     private var ghostRings: [Point: SKShapeNode] = [:]
+    private var bountyBadges: [Point: SKNode] = [:]
+    private var wallNodes: [Point: SKNode] = [:]
     private var gridExtent: CGSize = .zero
     private var gestures: [UIGestureRecognizer] = []
     private var zoomAtPinchStart: CGFloat = 1
@@ -78,12 +80,18 @@ final class GameScene: SKScene, UIGestureRecognizerDelegate {
         self.board = board
         self.acceptsMoves = acceptsMoves
 
-        if !old.dots.keys.allSatisfy({ board.dots[$0] != nil }) {
-            // A new match has started.
+        let isNewMatch = board.lastMove == nil && old.lastMove != nil
+        if isNewMatch {
             dotLayer.removeAllChildren()
             dotNodes = [:]
             ghostRings = [:]
+            bountyBadges = [:]
+            wallNodes = [:]
             moveCamera(to: .zero, zoom: 1)
+        }
+        for (point, node) in dotNodes where board.dot(at: point) == nil {
+            dotNodes[point] = nil
+            discard(node)
         }
         for (point, player) in board.dots {
             let node = dotNodes[point] ?? addDot(at: point, for: player, animated: !old.dots.isEmpty || board.dots.count == 1)
@@ -95,16 +103,20 @@ final class GameScene: SKScene, UIGestureRecognizerDelegate {
             node.alpha = isGhost ? 0.75 : board.isCaptured(point) ? 0.4 : 1
             if isGhost, ghostRings[point] == nil {
                 addGhostRing(at: point, for: player)
-            } else if !isGhost, let ring = ghostRings.removeValue(forKey: point) {
-                ring.removeFromParent()
             }
         }
+        for (point, ring) in ghostRings where !board.ghosts.contains(point) {
+            ghostRings[point] = nil
+            ring.removeFromParent()
+        }
+        update(&bountyBadges, for: board.bounties, make: Self.bountyBadge)
+        update(&wallNodes, for: board.walls, make: Self.wall)
         if board.captures != old.captures {
             captureLayer.removeAllChildren()
             for capture in board.captures { draw(capture) }
         }
 
-        halo.isHidden = board.lastMove == nil
+        halo.isHidden = board.lastMove.flatMap(board.dot) == nil
         if let lastMove = board.lastMove, let player = board.dot(at: lastMove) {
             halo.position = position(of: lastMove)
             halo.strokeColor = UIColor(Theme.color(for: player)).withAlphaComponent(0.4)
@@ -115,29 +127,138 @@ final class GameScene: SKScene, UIGestureRecognizerDelegate {
                 moveCamera(to: CGPoint(x: spot.x, y: spot.y - 85 * zoom), zoom: zoom)
             } else if board.lastMove != old.lastMove {
                 reveal([lastMove])
+            }
+        }
+        if !isNewMatch, !board.isFinished,
+           board.lastMove == old.lastMove || board.dots.count <= old.dots.count {
+            // A skill can change things that are out of view.
+            let changed = Set(old.dots.keys).union(board.dots.keys).filter { old.dot(at: $0) != board.dot(at: $0) }
+            reveal(Array(
+                changed
+                    .union(board.ghosts.subtracting(old.ghosts))
+                    .union(board.bounties.subtracting(old.bounties))
+                    .union(board.walls.subtracting(old.walls))))
+        }
+    }
+
+    /// Adds and removes markers so there is one for each point.
+    private func update(_ nodes: inout [Point: SKNode], for points: Set<Point>, make: () -> SKNode) {
+        for (point, node) in nodes where !points.contains(point) {
+            nodes[point] = nil
+            discard(node)
+        }
+        for point in points where nodes[point] == nil {
+            let node = make()
+            node.position = position(of: point)
+            dotLayer.addChild(node)
+            nodes[point] = node
+            pop(node)
+        }
+    }
+
+    private func discard(_ node: SKNode) {
+        node.removeAllActions()
+        guard !UIAccessibility.isReduceMotionEnabled else { return node.removeFromParent() }
+        node.run(.sequence([
+            .group([.scale(to: 0.1, duration: 0.2), .fadeOut(withDuration: 0.2)]), .removeFromParent(),
+        ]))
+    }
+
+    /// A small "3" in the corner of a dot with a bounty.
+    private static func bountyBadge() -> SKNode {
+        let node = SKNode()
+        node.zPosition = 2
+        let circle = SKShapeNode(circleOfRadius: spacing * 0.17)
+        circle.position = CGPoint(x: spacing * 0.24, y: spacing * 0.24)
+        circle.fillColor = UIColor(Theme.highlighter)
+        circle.strokeColor = UIColor(Theme.ink)
+        circle.lineWidth = 2
+        let label = SKLabelNode(text: "\(Board.bountyValue)")
+        label.fontName = "AvenirNext-Heavy"
+        label.fontSize = spacing * 0.25
+        label.fontColor = UIColor(Theme.ink)
+        label.verticalAlignmentMode = .center
+        label.zPosition = 1
+        circle.addChild(label)
+        node.addChild(circle)
+        return node
+    }
+
+    /// A shaded block with a cross, unlike either player's dots.
+    private static func wall() -> SKNode {
+        let side = spacing * 0.56
+        let block = SKShapeNode(
+            rect: CGRect(x: -side / 2, y: -side / 2, width: side, height: side), cornerRadius: 5)
+        block.fillColor = UIColor(Theme.gridLine)
+        block.strokeColor = UIColor(Theme.ink)
+        block.lineWidth = 2.5
+        let cross = CGMutablePath()
+        let arm = side * 0.24
+        cross.move(to: CGPoint(x: -arm, y: -arm))
+        cross.addLine(to: CGPoint(x: arm, y: arm))
+        cross.move(to: CGPoint(x: -arm, y: arm))
+        cross.addLine(to: CGPoint(x: arm, y: -arm))
+        let mark = SKShapeNode(path: cross)
+        mark.strokeColor = UIColor(Theme.ink)
+        mark.lineWidth = 3
+        mark.lineCap = .round
+        mark.zPosition = 1
+        block.addChild(mark)
+        return block
+    }
+
+    /// Outlines the 3×3 box a skill is changing. Call before `show(_:acceptsMoves:)`,
+    /// so that turning dots slide to their new places.
+    func showBox(around center: Point, turning: Bool) {
+        let side = Self.spacing * 2.9
+        let box = SKShapeNode(
+            rect: CGRect(x: -side / 2, y: -side / 2, width: side, height: side), cornerRadius: 14)
+        box.position = position(of: center)
+        box.fillColor = UIColor(turning ? Theme.highlighter : Theme.red).withAlphaComponent(0.3)
+        box.strokeColor = UIColor(Theme.ink)
+        box.lineWidth = 3
+        box.zPosition = 5
+        addChild(box)
+        box.run(.sequence([.wait(forDuration: 0.25), .fadeOut(withDuration: 0.35), .removeFromParent()]))
+
+        guard turning else { return }
+        turn(&dotNodes, around: center)
+        turn(&bountyBadges, around: center)
+        turn(&wallNodes, around: center)
+    }
+
+    private func turn<Node: SKNode>(_ nodes: inout [Point: Node], around center: Point) {
+        let turning = center.ring.compactMap { point in nodes.removeValue(forKey: point).map { (point, $0) } }
+        for (point, node) in turning {
+            let end = point.turned(around: center)
+            nodes[end] = node
+            if UIAccessibility.isReduceMotionEnabled {
+                node.position = position(of: end)
             } else {
-                // A skill can change dots that are out of view.
-                reveal(board.dots.keys.filter {
-                    old.dot(at: $0) != board.dot(at: $0)
-                        || board.ghosts.contains($0) && !old.ghosts.contains($0)
-                })
+                node.run(.move(to: position(of: end), duration: 0.25))
             }
         }
     }
 
-    /// Marks the dots a skill can act on. Tapping one calls `onTarget`.
-    func showTargets(_ targets: Set<Point>) {
+    /// Marks the points a skill can act on. Tapping one calls `onTarget`.
+    /// Small marks suit skills with many targets.
+    func showTargets(_ targets: Set<Point>, small: Bool = false) {
         guard targets != self.targets else { return }
         self.targets = targets
         targetLayer.removeAllChildren()
+        // One node for all of them: there can be hundreds.
+        let radius = Self.spacing * (small ? 0.13 : 0.42)
+        let path = CGMutablePath()
         for point in targets {
-            let ring = SKShapeNode(circleOfRadius: Self.spacing * 0.42)
-            ring.position = position(of: point)
-            ring.fillColor = UIColor(Theme.highlighter).withAlphaComponent(0.35)
-            ring.strokeColor = UIColor(Theme.ink)
-            ring.lineWidth = 3
-            targetLayer.addChild(ring)
+            let center = position(of: point)
+            path.addEllipse(in: CGRect(
+                x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
         }
+        let marks = SKShapeNode(path: path)
+        marks.fillColor = UIColor(Theme.highlighter).withAlphaComponent(small ? 1 : 0.35)
+        marks.strokeColor = UIColor(Theme.ink)
+        marks.lineWidth = small ? 2 : 3
+        targetLayer.addChild(marks)
         if !UIAccessibility.isReduceMotionEnabled {
             targetLayer.run(
                 .repeatForever(.sequence([

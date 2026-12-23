@@ -386,7 +386,7 @@ struct SkillTests {
         #expect(!board.targets(for: .ghost).contains(at(2, 2)))
     }
 
-    @Test(arguments: Skill.allCases)
+    @Test(arguments: Skill.allCases.filter { $0 != .double })
     func cooldownCountsTheOwnersMoves(skill: Skill) {
         var board = board(
             ".....",
@@ -404,6 +404,193 @@ struct SkillTests {
         }
         #expect(board.cooldown(of: skill, for: .red) == 0)
         #expect(board.cooldown(of: skill, for: .black) == 0)
+    }
+
+    @Test func doublePlacesTwoDotsAndCoolsDownOncePerTurn() {
+        var board = Board(target: 100, skills: [.double, .clone])
+        let used = board.use(.double)
+        #expect(used)
+        #expect(board.dotsLeft == 2)
+        board.place(at: at(0, 0))
+        #expect(board.current == .black)
+        #expect(board.placedThisTurn)
+        #expect(board.status(of: .clone) == .usedThisTurn)
+        board.place(at: at(1, 1))
+        #expect(board.current == .red)
+        #expect(!board.placedThisTurn)
+        #expect(board.cooldown(of: .double, for: .black) == 9)
+    }
+
+    @Test func passingEndsADouble() {
+        var board = Board(target: 100, skills: [.double])
+        board.use(.double)
+        board.place(at: at(0, 0))
+        board.pass()
+        #expect(board.current == .red)
+        board.place(at: at(5, 5))
+        #expect(board.current == .black)
+    }
+
+    @Test func bombClearsTheBoxAndFreesPrisoners() {
+        var board = board(
+            "......",
+            "..B...",
+            ".BRB..",
+            "..B...",
+            "......",
+            ".....R")
+        #expect(board.score(for: .black) == 1)
+        let used = board.use(.bomb, at: at(1, 1))
+        #expect(used)
+        for point in at(1, 1).box { #expect(board.dot(at: point) == nil) }
+        #expect(board.dot(at: at(3, 2)) == .black)
+        #expect(board.dot(at: at(5, 5)) == .red)
+        #expect(board.score(for: .black) == 0)
+        #expect(board.captures.isEmpty)
+        #expect(board.isLegal(at(2, 2)))
+    }
+
+    @Test func bombCanClearTheWholeBoard() {
+        var board = Board(target: 100, skills: [.bomb])
+        board.place(at: at(0, 0))
+        board.place(at: at(1, 0))
+        let used = board.use(.bomb, at: at(0, 0))
+        #expect(used)
+        #expect(board.dots.isEmpty)
+        #expect(board.bounds == nil)
+        #expect(ComputerPlayer.bestMove(on: board) != nil)
+    }
+
+    @Test func wallBlocksBothPlayersUntilBombed() {
+        var board = Board(target: 100, skills: [.wall, .bomb, .clone])
+        board.place(at: at(0, 0))
+        board.place(at: at(9, 9))
+        let walled = board.use(.wall, at: at(1, 1))
+        #expect(walled)
+        #expect(!board.isLegal(at(1, 1)))
+        board.place(at: at(-1, 0))
+        #expect(!board.isLegal(at(1, 1)))
+        let bombed = board.use(.bomb, at: at(1, 1))
+        #expect(bombed)
+        #expect(board.walls.isEmpty)
+        #expect(board.isLegal(at(1, 1)))
+    }
+
+    @Test func wallIsNotPartOfALoop() {
+        // Black needs the bottom spot, and it is walled off.
+        var board = board(
+            ".....",
+            "..B..",
+            ".BRB.",
+            ".....",
+            ".....")
+        let used = board.use(.wall, at: at(2, 3))
+        #expect(used)
+        #expect(board.score(for: .black) == 0)
+        board.place(at: at(50, 50))
+        for point in [at(1, 3), at(2, 4), at(3, 3)] { board.place(at: point, by: .black) }
+        #expect(board.score(for: .black) == 1, "a loop can still go around the wall")
+    }
+
+    @Test func twistTurnsTheBoxClockwise() {
+        var board = Board(target: 100, skills: [.twist])
+        board.place(at: at(0, -1))
+        board.place(at: at(1, -1))
+        board.place(at: at(0, 0))
+        let used = board.use(.twist, at: at(0, 0))
+        #expect(used)
+        #expect(board.dot(at: at(1, 0)) == .black, "top goes to the right")
+        #expect(board.dot(at: at(1, 1)) == .red, "top right goes to the bottom right")
+        #expect(board.dot(at: at(0, 0)) == .black, "the middle stays")
+        #expect(board.dot(at: at(0, -1)) == nil)
+        #expect(board.dots.count == 3)
+    }
+
+    @Test func twistCannotReachACapturedArea() {
+        var captured = board(
+            ".....",
+            "..B..",
+            ".BRB.",
+            "..B..",
+            ".....")
+        #expect(!captured.targets(for: .twist).contains(at(1, 1)))
+        let refused = captured.use(.twist, at: at(1, 1))
+        #expect(!refused)
+    }
+
+    @Test func twistClosesALoop() {
+        // Around (2, 4), the dot on the left ends on top, right under the red one.
+        var board = board(
+            "......",
+            "..B...",
+            ".BRB..",
+            "......",
+            ".B....",
+            "......",
+            turn: .black)
+        #expect(board.score(for: .black) == 0)
+        let used = board.use(.twist, at: at(2, 4))
+        #expect(used)
+        #expect(board.dot(at: at(2, 3)) == .black)
+        #expect(board.score(for: .black) == 1)
+    }
+
+    @Test func bountyIsWorthThreeAndMovesWithItsDot() {
+        var board = Board(target: 3, skills: [.bounty, .twist])
+        for point in [at(0, -1), at(-1, 0), at(1, 0)] { board.place(at: point, by: .black) }
+        board.place(at: at(0, 0), by: .red)
+        let used = board.use(.bounty, at: at(0, 0))
+        #expect(used)
+        #expect(board.targets(for: .bounty).isEmpty)
+        #expect(board.score(for: .black) == 0)
+
+        var twisted = board
+        twisted.place(at: at(9, 9))
+        twisted.use(.twist, at: at(0, 1))
+        #expect(twisted.bounties == [at(1, 1)])
+        #expect(twisted.dot(at: at(1, 1)) == .red)
+
+        board.place(at: at(0, 1))
+        #expect(board.score(for: .black) == 3)
+        #expect(board.winner == .black)
+    }
+
+    @Test func suicideRemovesACapturedDotAndOpensAnEmptyArea() {
+        var board = board(
+            ".....",
+            "..B..",
+            ".BRB.",
+            "..B..",
+            ".....")
+        #expect(board.targets(for: .suicide) == [at(2, 2)])
+        let used = board.use(.suicide, at: at(2, 2))
+        #expect(used)
+        #expect(board.score(for: .black) == 0)
+        #expect(board.captures.isEmpty)
+        #expect(board.isLegal(at(2, 2)))
+        #expect(board.current == .red)
+    }
+
+    @Test func suicideLeavesOtherPrisonersCaptured() {
+        var board = Board(target: 100, skills: [.suicide])
+        // Red goes first, because a closed loop takes no more dots.
+        for point in [at(2, 2), at(3, 2)] { board.place(at: point, by: .red) }
+        for point in [at(2, 1), at(3, 1), at(1, 2), at(4, 2), at(2, 3), at(3, 3)] {
+            board.place(at: point, by: .black)
+        }
+        #expect(board.score(for: .black) == 2)
+        board.use(.suicide, at: at(2, 2))
+        #expect(board.score(for: .black) == 1)
+        #expect(board.isCaptured(at(3, 2)))
+        #expect(!board.isLegal(at(2, 2)), "the area is still closed")
+    }
+
+    @Test func eachPlayerHasTheirOwnSkills() {
+        var board = Board(skills: [.clone], redSkills: [.wall, .bomb])
+        #expect(board.skills(of: .black) == [.clone])
+        #expect(board.skills(of: .red) == [.wall, .bomb])
+        let refused = board.use(.wall, at: at(0, 0))
+        #expect(!refused)
     }
 
     @Test func passingGivesTheTurnAwayWithoutCoolingDown() {
@@ -461,9 +648,16 @@ struct SkillTests {
                 }
             }
         }
-        let held = board.dots.keys.count { board.isCaptured($0) }
+        let held = board.dots.keys.filter(board.isCaptured)
+            .reduce(0) { $0 + (board.bounties.contains($1) ? Board.bountyValue : 1) }
         #expect(held == board.score(for: .black) + board.score(for: .red))
         #expect(board.ghosts.allSatisfy(board.isCaptured))
+        #expect(board.bounties.allSatisfy { board.dot(at: $0) != nil })
+        #expect(board.walls.allSatisfy { board.dot(at: $0) == nil && !board.isLegal($0) })
+        #expect(board.dots.keys.allSatisfy { board.bounds?.contains($0) == true })
+        for capture in board.captures {
+            #expect(capture.region.contains { board.dot(at: $0) == capture.player.opponent })
+        }
     }
 
     /// With ghosts, loops can cross. Then the later capture wins the area.
@@ -490,6 +684,14 @@ struct LoadoutTests {
         #expect(Loadout(rawValue: Loadout.standard.rawValue) == .standard)
         #expect(Loadout(rawValue: "").skills.isEmpty)
         #expect(Loadout(rawValue: "ghost,ghost,unknown,clone").skills == [.ghost, .clone])
+    }
+
+    @Test func randomLoadoutsDoNotRepeatSkills() {
+        for count in 0...3 {
+            let skills = Loadout.random(count: count).skills
+            #expect(skills.count == count)
+            #expect(Set(skills).count == count)
+        }
     }
 
     @Test func equipsAndRemoves() {

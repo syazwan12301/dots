@@ -186,6 +186,51 @@ struct GameViewTests {
         try await show(GameView(model: model, onSettings: {}, onExit: {}), named: "9 skills match")
     }
 
+    /// Shows a wall, a bounty and the marks for picking a box.
+    @Test func newSkillsAreDrawn() async throws {
+        var board = Board(target: 50, skills: [.wall, .bounty, .twist])
+        for (column, row) in capture { board.place(at: Point(column: column, row: row)) }
+        board.use(.wall, at: Point(column: 2, row: -1))
+        board.place(at: Point(column: 3, row: 1))
+        board.use(.bounty, at: Point(column: 3, row: 1))
+        board.place(at: Point(column: 3, row: 2))
+        let scene = GameScene(size: CGSize(width: 390, height: 800))
+        scene.show(board, acceptsMoves: true)
+        try await show(
+            SpriteView(scene: scene).ignoresSafeArea()
+                .onAppear { scene.showTargets(board.targets(for: .twist), small: true) },
+            named: "9 skills new")
+    }
+
+    /// Dots that turn or disappear must not leave anything behind on screen.
+    @Test func boardMatchesAfterTwistAndBomb() async throws {
+        let model = GameModel(options: MatchOptions(opponent: .friend, target: 50, skills: [.twist, .bomb, .wall]))
+        play([(0, -1), (1, -1), (0, 1), (4, 4)], on: model)
+        model.use(.wall, at: Point(column: -1, row: 0))
+        play([(5, 0)], on: model)
+        let match = GameView(model: model, onSettings: {}, onExit: {})
+        try await show(match, named: "9 skills after twist") {
+            model.use(.twist, at: Point(column: 0, row: 0))
+        }
+        #expect(model.board.dot(at: Point(column: 1, row: 0)) == .black)
+        #expect(model.board.walls == [Point(column: 0, row: -1)])
+        play([(5, 1)], on: model)
+        try await show(match, named: "9 skills after bomb") {
+            model.use(.bomb, at: Point(column: 1, row: 1))
+        }
+        #expect(model.board.dots.count == 4)
+    }
+
+    @Test func playingAgainRecentersTheCamera() {
+        let scene = GameScene(size: CGSize(width: 390, height: 800))
+        var board = Board()
+        board.place(at: Point(column: 30, row: 0))
+        scene.show(board, acceptsMoves: true)
+        #expect(scene.camera?.position != .zero)
+        scene.show(Board(), acceptsMoves: true)
+        #expect(scene.camera?.position == .zero)
+    }
+
     @Test func cameraFollowsSkillsUsedOutOfView() {
         let scene = GameScene(size: CGSize(width: 390, height: 800))
         var board = Board(skills: Skill.allCases)
@@ -240,13 +285,20 @@ struct GameViewTests {
     }
 
     /// Puts a view on screen. Set SNAPSHOT_DIR to save what it looks like.
-    private func show(_ view: some View, named name: String) async throws {
+    private func show(
+        _ view: some View, named name: String, change: (() -> Void)? = nil
+    ) async throws {
         let windowScene = try #require(
             UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: windowScene)
         window.overrideUserInterfaceStyle = .light
         window.rootViewController = UIHostingController(rootView: view)
         window.makeKeyAndVisible()
+        if let change {
+            // Let the view settle, so the change is animated.
+            try await Task.sleep(for: .milliseconds(500))
+            change()
+        }
         try await Task.sleep(for: .seconds(1.5))
 
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in

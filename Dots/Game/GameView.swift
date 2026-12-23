@@ -58,7 +58,10 @@ struct GameView: View {
             scene.show(model.board, acceptsMoves: !model.isComputerTurn && !model.board.isFinished)
         }
         .onChange(of: model.selectedSkill) {
-            scene.showTargets(model.selectedSkill.map(model.board.targets) ?? [])
+            let skill = model.selectedSkill
+            scene.showTargets(
+                skill.map(model.board.targets) ?? [],
+                small: skill?.affectsBox == true || skill == .wall)
         }
         .confirmationDialog("Leave this match?", isPresented: $confirmsExit, titleVisibility: .visible) {
             Button("Leave Match", role: .destructive, action: onExit)
@@ -91,7 +94,7 @@ struct GameView: View {
     private var bottomBar: some View {
         VStack(spacing: 12) {
             statusBar
-            if !model.board.skills.isEmpty {
+            if hasSkills {
                 SkillBar(
                     board: model.board,
                     player: model.options.opponent == .computer ? .black : model.board.current,
@@ -99,6 +102,12 @@ struct GameView: View {
                     selected: model.selectedSkill,
                     onTap: tap)
             }
+        }
+    }
+
+    private var hasSkills: Bool {
+        [Player.black, .red].contains {
+            !model.board.skills(of: $0).isEmpty && !($0 == .red && model.options.opponent == .computer)
         }
     }
 
@@ -140,13 +149,11 @@ struct GameView: View {
             return "Time's up! \(model.name(of: model.board.current))'s turn"
         }
         if model.isComputerTurn {
-            switch model.recentSkill {
-            case .clone: return "Computer used Clone!"
-            case .devour: return "Computer used Devour!"
-            case .ghost: return "Computer used Ghost Dot!"
-            case nil: return "Computer is thinking…"
-            }
+            if let skill = model.recentSkill { return "Computer used \(Text(skill.title))!" }
+            return "Computer is thinking…"
         }
+        if model.board.dotsLeft > 1 { return "Place 2 dots" }
+        if model.board.placedThisTurn { return "1 more dot" }
         if model.recentSkill != nil { return "Now place your dot" }
         if model.board.dots.isEmpty { return "Tap a crossing to begin" }
         if model.options.opponent == .computer { return "Your turn" }
@@ -163,12 +170,9 @@ struct GameView: View {
         switch event {
         case .placed(let player):
             feedback.play(player == .black ? .placeBlack : .placeRed)
-        case .usedSkill(let skill):
-            switch skill {
-            case .clone: feedback.play(.clone)
-            case .devour: feedback.play(.devour)
-            case .ghost: feedback.play(.ghost)
-            }
+        case .usedSkill(let skill, let target):
+            feedback.play(skill)
+            if let target, skill.affectsBox { scene.showBox(around: target, turning: skill == .twist) }
         case .missedTurn: feedback.play(.timeout)
         case .captured(let player):
             feedback.play(isLoss(for: player) ? .captured : .capture)

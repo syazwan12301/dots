@@ -52,7 +52,7 @@ struct GameModelTests {
         model.place(at: Point(column: 0, row: 0))
         model.place(at: Point(column: 9, row: 9))
         model.use(.clone)
-        #expect(events.last == .usedSkill(.clone))
+        #expect(events.last == .usedSkill(.clone, at: nil))
         #expect(model.recentSkill == .clone)
         #expect(model.board.current == .black)
         #expect(model.board.dots.count == 6)
@@ -75,6 +75,33 @@ struct GameModelTests {
         model.useSelectedSkill(at: red)
         #expect(model.selectedSkill == nil)
         #expect(model.board.dot(at: red) == .black)
+        #expect(model.board.current == .black)
+    }
+
+    @Test func doubleGivesTwoDotsThenTheTurnPasses() {
+        let model = GameModel(options: MatchOptions(opponent: .friend, skills: [.double], redSkills: []))
+        model.use(.double)
+        model.place(at: Point(column: 0, row: 0))
+        #expect(model.board.current == .black)
+        model.place(at: Point(column: 1, row: 0))
+        #expect(model.board.current == .red)
+        #expect(model.board.dots.count == 2)
+        model.use(.double)
+        #expect(model.recentSkill == nil, "red didn't bring it")
+    }
+
+    @Test func computerFinishesALoopWithDouble() async throws {
+        let model = GameModel(options: MatchOptions(
+            opponent: .computer, level: .easy, target: 50, skills: [], redSkills: [.double]))
+        defer { model.stop() }
+        var usedDouble = false
+        model.onEvent = { if case .usedSkill(.double, _) = $0 { usedDouble = true } }
+        // The player never links up, so the computer can close in on each dot.
+        for column in 0..<20 where !usedDouble {
+            model.place(at: Point(column: column * 5, row: 0))
+            try await waitForPlayer(model)
+        }
+        #expect(usedDouble)
         #expect(model.board.current == .black)
     }
 

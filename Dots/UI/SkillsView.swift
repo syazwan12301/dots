@@ -1,9 +1,19 @@
 import SwiftUI
 
-/// Chooses which skills to bring into matches.
+/// Chooses which skills each player brings into matches.
 struct SkillsView: View {
+    @State var player = Player.black
+
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(StorageKey.skills) private var loadout = Loadout.standard
+    @AppStorage(StorageKey.skills) private var blackLoadout = Loadout.standard
+    @AppStorage(StorageKey.redSkills) private var redLoadout = Loadout.standard
+
+    private var loadout: Loadout {
+        get { player == .black ? blackLoadout : redLoadout }
+        nonmutating set {
+            if player == .black { blackLoadout = newValue } else { redLoadout = newValue }
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -16,6 +26,13 @@ struct SkillsView: View {
             }
             .padding(20)
 
+            HStack(spacing: 8) {
+                tab("Black", player: .black)
+                tab("Red", player: .red)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 16)
+
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack(spacing: 12) {
@@ -23,7 +40,9 @@ struct SkillsView: View {
                             slot(index < loadout.skills.count ? loadout.skills[index] : nil, number: index + 1)
                         }
                     }
-                    Text("Use 1 skill per turn, then place your dot as usual. Your opponent gets the same skills.")
+                    Text(player == .black
+                         ? "You play black against the computer, which picks its skills by chance."
+                         : "Red's skills are for 2 Players.")
                         .font(.game(.subheadline, weight: .medium))
                         .foregroundStyle(Theme.ink.opacity(0.65))
                         .fixedSize(horizontal: false, vertical: true)
@@ -45,13 +64,32 @@ struct SkillsView: View {
         .animation(.snappy, value: loadout)
     }
 
+    private func tab(_ title: LocalizedStringKey, player: Player) -> some View {
+        let isSelected = self.player == player
+        let shape = RoundedRectangle(cornerRadius: 14)
+        return Button { self.player = player } label: {
+            HStack(spacing: 8) {
+                PlayerDot(player: player, size: 18)
+                Text(title).font(.game(.headline))
+            }
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(isSelected ? Theme.highlighter.opacity(0.45) : .white, in: shape)
+            .overlay {
+                shape.strokeBorder(isSelected ? Theme.ink : Theme.gridLine, lineWidth: isSelected ? 2.5 : 2)
+            }
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
     @ViewBuilder
     private func slot(_ skill: Skill?, number: Int) -> some View {
         let shape = RoundedRectangle(cornerRadius: 20)
         if let skill {
             Button { toggle(skill) } label: {
                 VStack(spacing: 8) {
-                    SkillIcon(skill: skill, size: 40)
+                    SkillIcon(skill: skill, color: Theme.color(for: player), size: 40)
                     Text(skill.title)
                         .font(.game(.subheadline))
                         .lineLimit(1)
@@ -89,7 +127,7 @@ struct SkillsView: View {
     private func card(_ skill: Skill) -> some View {
         let isEquipped = loadout.skills.contains(skill)
         return HStack(spacing: 14) {
-            SkillIcon(skill: skill, size: 40)
+            SkillIcon(skill: skill, color: Theme.color(for: player), size: 40)
             VStack(alignment: .leading, spacing: 4) {
                 Text(skill.title).font(.game(.headline, weight: .heavy))
                 Text(skill.summary)

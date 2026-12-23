@@ -26,18 +26,26 @@ players choose the score to win and who starts.
 - Capturing an area frees your own dots held inside it.
 - The first player to reach the chosen score wins.
 - Tap to place, drag to move around, pinch to zoom.
-- Players bring up to 3 skills, chosen from the home screen. Both sides get the
-  same ones. A turn allows one skill, used before placing the dot; it doesn't use
+- Each player brings up to 3 skills, chosen from the home or setup screen. The
+  computer gets as many, picked by chance. A turn allows one skill, used before placing the dot; it doesn't use
   up the turn. Cooldowns count the owner's own placed dots.
   - Clone (5): summons dots on the four corners around the player's last dot.
   - Devour (8): turns one free enemy dot into the player's.
   - Ghost Dot (15): a captured dot can form loops again but still counts as
     captured.
+  - Double (10): places two dots this turn.
+  - Bomb (12): clears a 3×3 box of all dots and walls.
+  - Wall (7): closes an empty point to both players. Loops go around it.
+  - Twist (10): turns a 3×3 box, dots and walls, a quarter turn clockwise. The box
+    can't touch a captured area.
+  - Bounty (12): one free enemy dot is worth 3 points once captured.
+  - Suicide (8): removes one of the player's captured dots.
 - Frenzy mode, for either opponent, gives each player 2 seconds per move. When time
   runs out the turn passes to the other player and cooldowns don't move on. The
   clock starts after the first dot, restarts after a skill, and stops while a menu
   is open or the app is in the background.
-- A loop that loses a dot opens, and its prisoners go free.
+- A loop that loses a dot opens, and its prisoners go free. A captured area with
+  no enemy dots left opens too.
 
 ## Layout
 

@@ -11,7 +11,14 @@ struct SkillBar: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            ForEach(board.skills) { skill in slot(skill) }
+            let skills = board.skills(of: player)
+            ForEach(skills) { skill in slot(skill) }
+            if skills.isEmpty {
+                Text("No skills")
+                    .font(.game(.subheadline))
+                    .foregroundStyle(Theme.ink.opacity(0.6))
+                    .frame(maxWidth: .infinity, minHeight: 66)
+            }
         }
     }
 

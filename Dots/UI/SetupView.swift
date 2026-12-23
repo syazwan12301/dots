@@ -9,6 +9,9 @@ struct SetupView: View {
     @AppStorage(StorageKey.target) private var target = 5
     @AppStorage(StorageKey.level) private var level = ComputerPlayer.Level.easy
     @AppStorage(StorageKey.frenzy) private var isFrenzy = false
+    @AppStorage(StorageKey.skills) private var blackLoadout = Loadout.standard
+    @AppStorage(StorageKey.redSkills) private var redLoadout = Loadout.standard
+    @State private var skillsPlayer: Player?
     @State private var first = Player.black
 
     private let presets = [3, 5, 10, 20]
@@ -42,6 +45,7 @@ struct SetupView: View {
                         choice(blackName, dot: .black, isSelected: first == .black) { first = .black }
                         choice(redName, dot: .red, isSelected: first == .red) { first = .red }
                     }
+                    skillsCard
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 20)
@@ -50,6 +54,7 @@ struct SetupView: View {
             Button {
                 onStart(MatchOptions(
                     opponent: opponent, level: level, target: target, first: first,
+                    skills: blackLoadout.skills, redSkills: redSkills,
                     turnLimit: isFrenzy ? MatchOptions.frenzyLimit : nil))
             } label: {
                 Label("Start Match", systemImage: "play.fill")
@@ -62,6 +67,7 @@ struct SetupView: View {
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity)
         .background(Theme.paper.ignoresSafeArea())
+        .sheet(item: $skillsPlayer) { SkillsView(player: $0) }
         .sensoryFeedback(.selection, trigger: target) { _, _ in
             UserDefaults.standard.isOn(StorageKey.haptics)
         }
@@ -74,6 +80,35 @@ struct SetupView: View {
     }
     private var levelDetail: LocalizedStringKey {
         level == .easy ? "Goes for captures, but misses yours." : "Blocks you and sets traps."
+    }
+
+    /// The computer gets as many skills as the player brings.
+    private var redSkills: [Skill] {
+        opponent == .friend ? redLoadout.skills : Loadout.random(count: blackLoadout.skills.count).skills
+    }
+
+    private var skillsCard: some View {
+        card("Skills", detail: opponent == .friend
+             ? "Each player picks 3. Use 1 per turn." : "The computer picks its skills by chance.") {
+            skillsRow(blackName, player: .black, loadout: blackLoadout)
+            if opponent == .friend { skillsRow(redName, player: .red, loadout: redLoadout) }
+        }
+    }
+
+    private func skillsRow(_ name: LocalizedStringKey, player: Player, loadout: Loadout) -> some View {
+        Button { skillsPlayer = player } label: {
+            HStack(spacing: 8) {
+                PlayerDot(player: player, size: 18)
+                Text(name).font(.game(.headline))
+                Spacer(minLength: 0)
+                LoadoutIcons(loadout: loadout, color: Theme.color(for: player))
+                Image(systemName: "chevron.right").font(.headline)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("\(Text(name)) skills"))
+        .accessibilityValue("\(loadout.skills.count) of \(Loadout.slotCount) slots filled")
     }
 
     private var targetCard: some View {

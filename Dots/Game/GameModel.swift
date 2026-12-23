@@ -13,6 +13,8 @@ struct MatchOptions: Equatable {
     var target = 5
     var first = Player.black
     var skills: [Skill] = []
+    /// Red's own skills, or nil to share black's.
+    var redSkills: [Skill]?
     /// How long a player has to move, or nil to play without a clock.
     var turnLimit: Duration?
 
@@ -38,7 +40,7 @@ final class GameModel {
     enum Event: Equatable {
         case placed(Player)
         case captured(by: Player)
-        case usedSkill(Skill)
+        case usedSkill(Skill, at: Point?)
         case missedTurn(Player)
         case won(Player)
     }
@@ -69,7 +71,13 @@ final class GameModel {
 
     init(options: MatchOptions) {
         self.options = options
-        board = Board(target: options.target, first: options.first, skills: options.skills)
+        board = Self.newBoard(options)
+    }
+
+    private static func newBoard(_ options: MatchOptions) -> Board {
+        Board(
+            target: options.target, first: options.first,
+            skills: options.skills, redSkills: options.redSkills)
     }
 
     var isComputerTurn: Bool {
@@ -123,7 +131,7 @@ final class GameModel {
         recentSkill = nil
         selectedSkill = nil
         lastTurnWasMissed = false
-        board = Board(target: options.target, first: options.first, skills: options.skills)
+        board = Self.newBoard(options)
         start()
     }
 
@@ -207,7 +215,7 @@ final class GameModel {
         lastTurnWasMissed = false
         // A skill earns fresh time to place the dot.
         resetClock()
-        onEvent(.usedSkill(skill))
+        onEvent(.usedSkill(skill, at: target))
         report(changesSince: before, otherwise: nil)
     }
 
@@ -238,9 +246,15 @@ final class GameModel {
                 try? await Task.sleep(for: .milliseconds(isFrenzy ? 800 : 1_100))
                 guard !Task.isCancelled, !board.isFinished else { return }
             }
-            let move = await search { ComputerPlayer.bestMove(on: $0, level: level) }
-            guard !Task.isCancelled, let move else { return }
-            apply(move)
+            // Double gives it a second dot.
+            while isComputerTurn {
+                let move = await search { ComputerPlayer.bestMove(on: $0, level: level) }
+                guard !Task.isCancelled, let move else { return }
+                apply(move)
+                guard isComputerTurn else { return }
+                try? await Task.sleep(for: .milliseconds(500))
+                guard !Task.isCancelled else { return }
+            }
         }
     }
 
