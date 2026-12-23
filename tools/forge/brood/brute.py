@@ -135,7 +135,19 @@ def leg(s, side, J=J):
         s.horn([p2 - d * .01 + (0, 0, .004), p2 + d * .022 + (0, 0, .007), p2 + d * .046 + (0, 0, -.017)], [.0135, .0105, .001], rings=120, ring=.0012, k=.003)
 
 
-def head(s, giant=False):
+def horns(s, at, whole=False):
+    L = [at(.060, -.030, .045), at(.125, -.050, .075), at(.200, -.030, .100), at(.248, .040, .150), at(.240, .115, .235), at(.205, .150, .315)]
+    if whole:      # both horns whole, and longer
+        L = [at(.060, -.030, .045), at(.130, -.055, .070), at(.215, -.045, .092), at(.285, .020, .135), at(.300, .095, .220), at(.272, .150, .325), at(.225, .175, .400)]
+        s.horn([p * (-1, 1, 1) + (0, .006, -.008 * i / 6) for i, p in enumerate(L)], [.044, .043, .039, .033, .024, .013, .0012], rings=48, ring=.0045, k=.010, flat=.80, up=(0, .5, 1), twist=.7, fibres=5, depth=.005, rough=.003, freq=40, n=44)
+    else:
+        R = [at(-.060, -.030, .045), at(-.125, -.055, .070), at(-.205, -.045, .090), at(-.258, .015, .130), at(-.266, .060, .175)]
+        s.horn(R, [.046, .044, .039, .034, .030], rings=48, ring=.0045, k=.010, flat=.80, up=(0, .5, 1), twist=.7, fibres=5, depth=.005, rough=.004, freq=50, n=40)
+        s.sweep([at(-.262, .095, .215), at(-.264, .066, .182), at(-.240, .055, .200)], [.034, .022, .018], op=1, k=.001, mat=BONE, rough=.014, freq=60)
+    s.horn(L, [.044, .043, .039, .033, .024, .013, .0012] if whole else [.044, .042, .037, .030, .018, .0015], rings=48, ring=.0045, k=.010, flat=.80, up=(0, .5, 1), twist=.7, fibres=5, depth=.005, rough=.003, freq=40, n=44)
+
+
+def head(s, giant=False, lord=None):
     s.part = HEAD
     c = np.array((0, -.215, .900))
     at = lambda x, f, z: c + (x, -f, z)      # x across, f forward, z up
@@ -205,25 +217,18 @@ def head(s, giant=False):
     s.part = HEAD    # eyes: coals deep in the sockets
     s.sweep([at(.040, .080, -.006), at(.062, .054, .004)], [.0050, .0062], .8, (0, .4, 1), k=.001, mat=HOT, op=0, mirror=True, heat=.8, reach=.001)
     # horns
-    L = [at(.060, -.030, .045), at(.125, -.050, .075), at(.200, -.030, .100), at(.248, .040, .150), at(.240, .115, .235), at(.205, .150, .315)]
-    if giant:      # both horns whole, and longer
-        L = [at(.060, -.030, .045), at(.130, -.055, .070), at(.215, -.045, .092), at(.285, .020, .135), at(.300, .095, .220), at(.272, .150, .325), at(.225, .175, .400)]
-        s.horn([p * (-1, 1, 1) + (0, .006, -.008 * i / 6) for i, p in enumerate(L)], [.044, .043, .039, .033, .024, .013, .0012], rings=48, ring=.0045, k=.010, flat=.80, up=(0, .5, 1), twist=.7, fibres=5, depth=.005, rough=.003, freq=40, n=44)
-    else:
-        R = [at(-.060, -.030, .045), at(-.125, -.055, .070), at(-.205, -.045, .090), at(-.258, .015, .130), at(-.266, .060, .175)]
-        s.horn(R, [.046, .044, .039, .034, .030], rings=48, ring=.0045, k=.010, flat=.80, up=(0, .5, 1), twist=.7, fibres=5, depth=.005, rough=.004, freq=50, n=40)
-        s.sweep([at(-.262, .095, .215), at(-.264, .066, .182), at(-.240, .055, .200)], [.034, .022, .018], op=1, k=.001, mat=BONE, rough=.014, freq=60)
-    s.horn(L, [.044, .043, .039, .033, .024, .013, .0012] if giant else [.044, .042, .037, .030, .018, .0015], rings=48, ring=.0045, k=.010, flat=.80, up=(0, .5, 1), twist=.7, fibres=5, depth=.005, rough=.003, freq=40, n=44)
+    if lord: lord.horns(s, at)
+    else: horns(s, at, giant)
     for a, b, t, r in (((.090, .005, .040), (.130, .030, .058), (.146, .072, .088), .014), ((.096, -.02, .0), (.138, .0, .0), (.158, .037, .018), .011)):   # lesser horns
         s.horn([at(*a), at(*b), at(*t)], [r, r * .8, .001], rings=80, ring=.0016, mirror=True, vary=.005, k=.006, fibres=3, depth=.002)
     s.part = 0
 
 
-def plates(s):
+def plates(s, comb=1.0, shoulders=True):
     # spine: hooked blades of bone, tallest over the hump, uneven like a broken comb
     rng = np.random.default_rng(11)
     line, nrm = s.snap(curve([(0, .165, .44), (0, .165, .54), (0, .205, .66), (0, .212, .78), (0, .150, .89), (0, .045, .95)], 9))
-    size = [.018, .024, .036, .040, .066, .098, .060, .084, .034]
+    size = np.multiply([.018, .024, .036, .040, .066, .098, .060, .084, .034], comb)
     for i, (q, d, h) in enumerate(zip(line, nrm, size)):
         d = d * (0, 1, 1); d /= np.linalg.norm(d); lean = rng.normal(0, .10); w = .022 + h * .16
         back = np.array((0, .35, -.6)) if i < 5 else np.array((0, .85, .1))
@@ -235,11 +240,12 @@ def plates(s):
         X = lambda x, y, z: (x * sd, y, z)
         w = lambda k: [.030 * g * k, .050 * g * k, .046 * g * k, .030 * g * k, .004]; th = [.012 * g, .017 * g, .015 * g, .010, .003]; up = [.0, .004, .010, .015, .018]
         for q, k, more in rows: s.plate([X(*x) for x in q], w(k), np.multiply(th, 1 + more * 12), np.add(up, more), mat=mat)
-    cap(-1, 1.18, BONE, [([(.245, -.035, .87), (.300, -.030, .83), (.330, -.045, .77)], .80, .004), ([(.170, .030, .92), (.250, .012, .90), (.322, .010, .845)], 1.15, .010)])
-    cap(-1, 1.10, HIDE, [([(.300, .020, .79), (.325, .030, .74), (.330, .020, .68)], .85, .0), ([(.130, .090, .90), (.185, .100, .88), (.250, .105, .83)], .90, .003)])
-    cap(1, 1.0, HIDE, [([(.298, .020, .80), (.322, .010, .745), (.325, .015, .69)], .86, .0), ([(.180, .020, .92), (.250, .020, .90), (.312, .0, .845)], 1.05, .006), ([(.235, .060, .86), (.295, .065, .80), (.318, .075, .74)], .75, .0)])
-    for a, b, c, r in (((-.250, .025, .900), (-.290, .035, .950), (-.300, .070, .990), .024), ((-.215, .06, .90), (-.232, .085, .950), (-.225, .120, .975), .015)):
-        s.horn([a, b, c], [r, r * .8, .001], rings=60, ring=.002, k=.009, fibres=4, depth=.003)
+    if shoulders:
+        cap(-1, 1.18, BONE, [([(.245, -.035, .87), (.300, -.030, .83), (.330, -.045, .77)], .80, .004), ([(.170, .030, .92), (.250, .012, .90), (.322, .010, .845)], 1.15, .010)])
+        cap(-1, 1.10, HIDE, [([(.300, .020, .79), (.325, .030, .74), (.330, .020, .68)], .85, .0), ([(.130, .090, .90), (.185, .100, .88), (.250, .105, .83)], .90, .003)])
+        cap(1, 1.0, HIDE, [([(.298, .020, .80), (.322, .010, .745), (.325, .015, .69)], .86, .0), ([(.180, .020, .92), (.250, .020, .90), (.312, .0, .845)], 1.05, .006), ([(.235, .060, .86), (.295, .065, .80), (.318, .075, .74)], .75, .0)])
+        for a, b, c, r in (((-.250, .025, .900), (-.290, .035, .950), (-.300, .070, .990), .024), ((-.215, .06, .90), (-.232, .085, .950), (-.225, .120, .975), .015)):
+            s.horn([a, b, c], [r, r * .8, .001], rings=60, ring=.002, k=.009, fibres=4, depth=.003)
     # the right forearm: a club of fused plates and spikes
     l = Frame(J['elbow.R'], J['wrist.R'], -1, (0, -1, .6), FORE[-1])
     for t, o, f, w in ((.72, .06, .015, .044), (.44, .08, .012, .052), (.16, .08, .0, .050), (-.08, .06, -.02, .042)):
@@ -300,12 +306,14 @@ def crouch(p):
     return p * (.885, .885, .95)
 
 
-def build(vox=.004, giant=False):
-    s = Sculpt((-.50, -.44, -.015), (.50, .36, 1.34 if giant else 1.27), vox)
+def build(vox=.004, giant=False, lord=None):
+    s = Sculpt((-.50, -.44, -.015), (.50, .36, lord.top if lord else 1.34 if giant else 1.27), vox)
     torso(s)
     for sd, b in ((1, 1.04), (-1, 1.14)): arm(s, sd, b); leg(s, sd)
-    plates(s); head(s, giant); furnace(s); s.keep_base(); fissures(s)
-    return finished(s, crouch, .0050 if giant else .0072)
+    plates(s, lord.comb, False) if lord else plates(s)
+    if lord: lord.shoulders(s)
+    head(s, giant, lord); furnace(s); s.keep_base(); (lord.cracks if lord else fissures)(s)
+    return finished(s, crouch, .0050 if giant else .0056 if lord else .0072)
 
 
 JOINTS = {k: crouch(v) for k, v in J.items()}
@@ -343,7 +351,7 @@ def clips(rig, arm):
     def breathe(t):
         b = np.sin(T * t / 1.8); c = np.sin(T * t / 1.8 - .7)
         return {'chest': (-1.8 * b, 0, 0), 'clavicle.L': (0, -2.6 * b, 0), 'clavicle.R': (0, 2.6 * b, 0), 'head': (1.4 * c, 0, 0), 'move:hips': (0, 0, .004 * b),
-                'upper_arm.L': (2.0 * c, 0, 0), 'upper_arm.R': (-1.6 * c, 0, 0), 'forearm.L': (-1.5 * c, 0, 0), 'fingers.L': (-6 * c, 0, 0), 'fingers.R': (5 * c, 0, 0)}
+                'upper_arm.L': (2.0 * c, 0, 0), 'upper_arm.R': (5 - 1.6 * c, -2.5, 0), 'forearm.L': (-1.5 * c, 0, 0), 'fingers.L': (-6 * c, 0, 0), 'fingers.R': (5 * c, 0, 0)}
     air = P(move_hips=(0, .16, .62), hips=(-8, 0, 0), chest=(-14, 0, 0), head=(-14, 0, 0), jaw=(14, 0, 0), upper_arm__L=(-128, -14, 0), upper_arm__R=(-140, 14, 0),
             forearm__L=(-30, 0, 0), forearm__R=(-34, 0, 0), at_foot__L=foot('.L', .02, .22, .50), at_foot__R=foot('.R', -.02, .26, .46))
     hit = P(move_hips=(0, .0, -.055), hips=(10, 0, 0), chest=(17, 0, 0), head=(-20, 0, 0), jaw=(10, 0, 0), upper_arm__L=(-30, -10, 0), upper_arm__R=(-34, 10, 0), forearm__L=(8, 0, 0), forearm__R=(6, 0, 0),

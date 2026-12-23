@@ -21,8 +21,9 @@ FIGHTERS = {"shieldbearer", "halberdier", "veteran", "ravener", "brute", "maw", 
 CLIPS = {"idle": (3, 4, True), "arrive": (0.7, 0.7, False), "brace": (0.4, 0.4, False), "strike": (0.6, 0.6, False), "cheer": (1, 4, True)}
 HIT = 0.30
 TRIANGLES = (9900, 3300, 900)
-# The title's giant is seen once, large and only at rest, so he has one level of detail and one clip.
-STILL = {"giant": 40_000}
+# These never stand on the field, so they are finer, may reach past their square and have only the clips they are seen in.
+ALONE = {"giant": ((40_000,), ("idle",))}
+ALONE |= {f"lord-{n}": ((24_500, 3300, 900), ("idle", "cheer")) for n in ("obrem", "maurn", "veshrin", "ulvenne")}
 MOST_BYTES = 120_000_000
 
 
@@ -50,7 +51,8 @@ def check_unit(path):
             bad.append(f"level {i} has {l['count']} indices")
         if i and l["maxHeightInPixels"] >= info["lods"][i - 1]["maxHeightInPixels"]:
             bad.append("levels of detail must go from large to small")
-    levels = 1 if name in STILL else 3
+    triangles, clips = ALONE.get(name, (TRIANGLES, tuple(CLIPS)))
+    levels = len(triangles)
     if len(info["lods"]) != levels:
         bad.append(f"{len(info['lods'])} levels of detail instead of {levels}")
     if not np.isfinite(v["position"]).all() or not np.isfinite(v["uv"]).all():
@@ -77,7 +79,7 @@ def check_unit(path):
         return bad, notes
 
     counts = [l["count"] // 3 for l in info["lods"]]
-    for i, (have, most) in enumerate(zip(counts, (STILL[name],) if name in STILL else TRIANGLES)):
+    for i, (have, most) in enumerate(zip(counts, triangles)):
         if have > most:
             bad.append(f"level {i} has {have} triangles; {most} is the most")
     if len(unit.bones) > 40:
@@ -94,7 +96,7 @@ def check_unit(path):
 
     coarse = len(info["lods"]) - 1
     for clip, (least, most, loops) in CLIPS.items():
-        if name in STILL and clip != "idle":
+        if clip not in clips:
             continue
         if clip not in unit.clips:
             bad.append(f"no clip {clip}")
@@ -116,7 +118,7 @@ def check_unit(path):
         if clip in ("idle", "brace", "cheer"):
             if low.min() < -0.03 or low.max() > 0.03:
                 bad.append(f"{clip}: feet are between {low.min():.3f} and {low.max():.3f} above the ground")
-            if reach.max() > 0.47 and name not in STILL:
+            if reach.max() > 0.47 and name not in ALONE:
                 (bad if reach.max() > 0.55 else notes).append(f"{clip} reaches {reach.max():.2f} from the middle; 0.45 is the most")
         if clip == "arrive":
             hit = round(HIT * c["fps"])

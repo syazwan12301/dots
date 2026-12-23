@@ -1,4 +1,4 @@
-"""From sculpt to game: low-poly, skeleton, clips, textures, .unit. Used by ravener, brute, maw and giant.
+"""From sculpt to game: low-poly, skeleton, clips, textures, .unit. Used by ravener, brute, maw, giant and the lords.
 
 python3 finish.py <name> <sculpt.npz> [--draft]   (the sculpt comes from `python3 <name>.py <sculpt.npz> 0.0035`)
 """
@@ -79,7 +79,7 @@ def adjust(arm, right):
 
 def main():
     name, path = sys.argv[1], sys.argv[2]; draft = '--draft' in sys.argv
-    M = importlib.import_module(name)
+    M = importlib.import_module('lords').NAMED[name] if name.startswith('lord-') else importlib.import_module(name)
     d = dict(np.load(path)); low = dict(np.load(path.replace('.npz', '-low.npz'))); print('to reduce:', len(low['f']), flush=True)
     rig.reset()
     o = reduce(low, getattr(M, 'TRIANGLES', 8900), M.FOCUS); hug(o, d['v']); o.name = name

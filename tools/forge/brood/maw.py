@@ -216,11 +216,12 @@ def clips(rig, arm):
     feet = lambda dz=0, out=0, dy=0: {'at:foot' + k: tuple(float(x) for x in q['ankle' + k] + (g * out, dy, dz)) for k, g in (('.L', 1), ('.R', -1))}
     P = lambda f=None, **a: {**{n: (0, 0, 0) for n in names}, **(f or feet()), **{(k.replace('__', '.') if k != 'move' else 'move:hips'): v for k, v in a.items()}}
     # it chews on its own heat: the mouth nearly shuts, grinds sideways, then gapes and lets the light out
-    idle = [(0, P()), (.8, P(head=(11, 0, 3), jaw=(-7, 0, -2), chest=(1, 0, 4), move=(.008, 0, -.002))), (1.25, P(head=(13, 2, -2), jaw=(-8, 0, 3), chest=(1, 0, 3), move=(.009, 0, -.002))),
-            (1.65, P(head=(12, -2, -4), jaw=(-8, 0, -3), chest=(1, 0, -1), move=(.002, 0, -.002))), (2.6, P(head=(-9, 0, -4), jaw=(6, 0, 0), chest=(-3, 0, -2), move=(.002, 0, .004))),
-            (3.1, P(head=(-10, 0, -2), jaw=(5, 0, 0), chest=(-3, 0, -2), move=(.002, 0, .006)))]
+    idle = [(0, P()), (.8, P(head=(11, 0, 3), jaw=(-7, 0, -2), chest=(1, 0, 1), move=(-.004, 0, -.002))), (1.25, P(head=(13, 2, -2), jaw=(-8, 0, 3), chest=(1, 0, 1), move=(-.004, 0, -.002))),
+            (1.65, P(head=(12, -2, -4), jaw=(-8, 0, -3), chest=(1, 0, -1), move=(.002, 0, -.002))), (2.6, P(head=(-9, 0, -4), jaw=(6, 0, 0), chest=(-3, 0, 0), move=(.004, 0, .004))),
+            (3.1, P(head=(-10, 0, -2), jaw=(5, 0, 0), chest=(-3, 0, 0), move=(.004, 0, .006)))]
     def breathe(t):
-        b = np.sin(T * t / 1.9); return {'chest': (-1.2 * b, 0, 0), 'move:hips': (0, 0, .008 + .004 * b), 'clavicle.L': (0, -2 * b, 0), 'clavicle.R': (0, 2 * b, 0), 'head': (-1.5 * b, 0, 0), 'fingers.L': (-6 * b, 0, 0), 'fingers.R': (5 * b, 0, 0)}
+        b = np.sin(T * t / 1.9); return {'chest': (-1.2 * b, 0, 0), 'move:hips': (0, 0, .008 + .004 * b), 'clavicle.L': (0, -2 * b, 0), 'clavicle.R': (0, 2 * b, 0), 'head': (-1.5 * b, 0, 0), 'fingers.L': (-6 * b, 0, 0), 'fingers.R': (5 * b, 0, 0),
+                'upper_arm.L': (0, 3, 0), 'upper_arm.R': (0, -3, 0)}      # elbows in, to stay on its square
     # out of the ground, mouth first
     under = P(feet(-.62, -.02), move=(0, 0, -.80), chest=(-22, 0, 0), head=(-16, 0, 0), jaw=(8, 0, 0), upper_arm__L=(-60, 0, 0), upper_arm__R=(-66, 0, 0), forearm__L=(-20, 0, 0), forearm__R=(-20, 0, 0))
     over = P(feet(.15, -.02), move=(0, 0, .19), chest=(-14, 0, 0), head=(-22, 0, 0), jaw=(14, 0, 0), upper_arm__L=(-34, 0, 0), upper_arm__R=(-40, 0, 0), forearm__L=(-16, 0, 0), forearm__R=(-16, 0, 0))

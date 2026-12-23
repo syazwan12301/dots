@@ -4,10 +4,10 @@ import numpy as np
 from sculpt import *
 
 
-def finish(m, seed=1, clean=None, veins=None, crackle=1.0, scale=1.0, light=1.0):
+def finish(m, seed=1, clean=None, veins=None, crackle=1.0, scale=1.0, light=1.0, warmth=1.0):
     """Refines the mesh, carves the small forms and paints. clean(p): 0–1, where the hide stays smoother (belly, inside of limbs);
     veins(p): where thin burning cracks spread by themselves (what the game's camera sees: back and shoulders); scale: size of the small forms;
-    light: how pale the bone is."""
+    light: how pale the bone is; warmth: how hot everything burns."""
     hot, pale = m.pop('hot'), m.pop('pale'); m = refine(m); v, f = m['v'], m['f']
     S = Smoother(len(v), f); n = normals(v, f)
     v = S(v, 1)
@@ -71,6 +71,7 @@ def finish(m, seed=1, clean=None, veins=None, crackle=1.0, scale=1.0, light=1.0)
     ember = thin * np.maximum(smoothstep(.40, .90, halo + .25 * patch) * .70, vein * smoothstep(.02, .32, patch + .25 * halo) * .60) + c2 * tough * smoothstep(.62, 1.0, halo) * .35
     h = np.clip(np.maximum(h, hide * ember) * (1 + .8 * fbm_at(w, 38, seed + 81, 3)), 0, 1)
     h = np.maximum(h, .05 * halo ** 2 * hide)
+    h *= warmth
     rough = .74 * hide - .20 * hide * high + .10 * hide * ash + bone_only * (.52 + .16 * tone + .2 * low) + tooth * .30 + inner * .9
     occ = np.clip((1 - .5 * low) * (.15 + .85 * np.clip(S(m['open'], 2), 0, 1)), 0, 1)
     return {'v': v, 'f': f, 'color': np.clip(col, 0, 1).astype('f4'), 'orm': np.stack([occ, np.clip(rough, .2, 1), np.zeros(len(v))], 1).astype('f4'), 'heat': h.astype('f4')}
