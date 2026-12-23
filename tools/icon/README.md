@@ -8,8 +8,8 @@
 
 ```sh
 python3 tools/forge/brood/brute.py monster.npz .005
-python3 tools/icon/scene.py icon monster.npz icon.png 1024 1024 96
+python3 tools/icon/scene.py icon monster.npz icon.png 1024 1024 80
 python3 tools/icon/appicon.py icon.png.exr
 ```
 
-Needs Python with `bpy`, `numpy`, `scipy` and `Pillow`. Everything is drawn or modelled here; no outside artwork.
+Needs Python with `bpy`, `numpy`, `scipy` and `Pillow`. The outlines are our own; the sources of the models and textures in the icon are in `docs/CREDITS.md`.

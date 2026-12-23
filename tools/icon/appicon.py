@@ -1,6 +1,6 @@
 """Grades the rendered icon three ways, for the light, dark and tinted Home Screens.
 
-    python3 tools/icon/scene.py icon monster.npz icon.png 1024 1024 96
+    python3 tools/icon/scene.py icon monster.npz icon.png 1024 1024 80
     python3 tools/icon/appicon.py icon.png.exr"""
 import json
 import sys
