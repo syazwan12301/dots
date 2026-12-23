@@ -162,7 +162,7 @@ final class Haptics {
         case .freed:
             // Rock cracks open and falls away.
             score.tap(at: 0, 0.85, sharpness: 0.6)
-            for (time, strength) in [(0.12, 0.45), (0.24, 0.35), (0.42, 0.25)] {
+            for (time, strength) in [(0.21, 0.5), (0.49, 0.35), (0.66, 0.25)] {
                 score.tap(at: time, Float(strength), sharpness: 0.8)
             }
         case .undo: score.hum(at: 0, for: 0.18, 0.35, sharpness: 0.3, fades: true)
@@ -204,13 +204,14 @@ final class Haptics {
             score.tap(at: BoardTiming.rise, 1, sharpness: 0.2)
             score.tap(at: BoardTiming.rise + 0.1, 0.4, sharpness: 0.6)
         case .twist:
-            for index in 0..<7 { score.tap(at: Double(index) * 0.06, 0.35, sharpness: 0.8) }
+            // Stone drags on stone, then seats.
+            score.hum(at: 0, for: BoardTiming.twist - 0.02, 0.5, sharpness: 0.6)
             score.tap(at: BoardTiming.twist, 0.9, sharpness: 0.3)
         case .bounty:
             score.tap(at: 0, 0.4, sharpness: 1)
             // The brand comes down.
-            score.tap(at: 0.28, 0.85, sharpness: 0.35)
-            score.hum(at: 0.3, for: 0.4, 0.3, sharpness: 0.8, fades: true)
+            score.tap(at: 0.34, 0.85, sharpness: 0.35)
+            score.hum(at: 0.36, for: 0.4, 0.3, sharpness: 0.8, fades: true)
         case .suicide:
             score.tap(at: 0, 0.65, sharpness: 0.5)
             score.hum(at: 0.03, for: 0.8, 0.4, sharpness: 0.7, fades: true)

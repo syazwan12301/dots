@@ -28,7 +28,8 @@ players choose the score to win and who starts.
 - Tap to place, drag to move around, pinch to zoom.
 - Each player brings up to 3 skills, chosen from the home or setup screen. The
   computer gets as many, picked by chance. A turn allows one skill, used before placing the dot; it doesn't use
-  up the turn. Cooldowns count the owner's own placed dots.
+  up the turn. Cooldowns count the owner's own turns with a placed
+  dot, so the two dots of Double count once.
   - Clone (5): summons dots on the four corners around the player's last dot.
   - Devour (8): turns one free enemy dot into the player's.
   - Ghost Dot (15): a captured dot can form loops again but still counts as
