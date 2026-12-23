@@ -203,10 +203,11 @@ class Sculpt:
         self.part = 0     # which part of the body is being made; the rig reads it back
         self.zoom = None  # (centre, factor): everything is made larger about a spot, thickness included
         self.gain = 1.0   # thickens what follows
+        self.slim = 1.0   # narrows what follows, left to right
         self.base = None  # the shape before the fissures, for the low-poly model
 
     def placed(self, points):
-        p = np.asarray(points, 'f8').reshape(-1, 3)
+        p = np.asarray(points, 'f8').reshape(-1, 3) * (self.slim, 1, 1)
         return p if self.zoom is None else self.zoom[0] + (p - self.zoom[0]) * self.zoom[1]
 
     def sweep(self, points, r, flat=1.0, up=(0, 0, 1), k=0.01, mat=HIDE, op=0, p=2.0, fibres=0, depth=0.0, twist=0.0,

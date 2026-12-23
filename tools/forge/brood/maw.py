@@ -1,37 +1,37 @@
-"""Maw: squat and wide, a furnace with a jaw round it. The mouth gapes upwards, so the fire shows from the game's high camera."""
+"""Maw: a jaw with a creature behind it. The jaw is wider than the body that drags it, so the trap shows from every side, and it gapes
+upwards, so the fire shows from the game's high camera."""
 import numpy as np
 from sculpt import *
 import brute
 
 J = {
-    'hips': (0, .150, .245), 'spine': (0, .140, .310), 'chest': (0, .110, .385), 'neck': (0, .100, .430), 'head': (0, .120, .470), 'jaw': (0, .100, .345),
-    'shoulder.L': (.255, .080, .395), 'elbow.L': (.372, .135, .265), 'wrist.L': (.365, -.045, .135), 'knuckle.L': (.350, -.130, .080),
-    'shoulder.R': (-.255, .070, .395), 'elbow.R': (-.370, .105, .260), 'wrist.R': (-.375, -.085, .140), 'knuckle.R': (-.362, -.165, .085),
-    'hip.L': (.155, .150, .250), 'knee.L': (.262, .035, .205), 'ankle.L': (.250, .195, .080), 'ball.L': (.272, .085, .028),
-    'hip.R': (-.155, .150, .250), 'knee.R': (-.265, .050, .200), 'ankle.R': (-.255, .215, .080), 'ball.R': (-.280, .110, .028),
+    'hips': (0, .118, .245), 'spine': (0, .112, .310), 'chest': (0, .092, .385), 'neck': (0, .085, .430), 'head': (0, .100, .470), 'jaw': (0, .085, .345),
+    'shoulder.L': (.160, .100, .345), 'elbow.L': (.278, .200, .225), 'wrist.L': (.335, .000, .130), 'knuckle.L': (.335, -.092, .080),
+    'shoulder.R': (-.160, .095, .345), 'elbow.R': (-.280, .180, .225), 'wrist.R': (-.345, -.035, .138), 'knuckle.R': (-.340, -.120, .085),
+    'hip.L': (.105, .130, .245), 'knee.L': (.232, .030, .205), 'ankle.L': (.232, .195, .080), 'ball.L': (.258, .085, .028),
+    'hip.R': (-.105, .130, .245), 'knee.R': (-.236, .045, .200), 'ankle.R': (-.238, .215, .080), 'ball.R': (-.266, .110, .028),
 }
 J = {k: np.array(v, 'f8') for k, v in J.items()}
 # The rims the teeth stand in, from its left hinge round the front to its right one. They sag towards the corners and hang lower on
 # its left, where the jaw was once broken: rims that rise at the corners make it grin.
-LOWER = [(.295, .085, .385), (.336, -.030, .282), (.262, -.165, .258), (.142, -.285, .296), (-.022, -.368, .334), (-.158, -.272, .326), (-.268, -.160, .294), (-.338, -.030, .306), (-.295, .085, .392)]
-UPPER = [(.292, .070, .448), (.298, -.020, .488), (.228, -.104, .552), (.118, -.182, .606), (-.014, -.246, .612), (-.112, -.176, .622), (-.216, -.098, .592), (-.292, -.020, .530), (-.292, .070, .468)]
+LOWER = [(.340, .115, .400), (.378, .000, .300), (.290, -.165, .260), (.146, -.285, .296), (-.022, -.368, .334), (-.162, -.272, .326), (-.296, -.160, .298), (-.380, .000, .322), (-.340, .115, .408)]
+UPPER = [(0.257, 0.070, 0.448), (0.262, -0.020, 0.488), (0.201, -0.104, 0.552), (0.104, -0.182, 0.606), (-0.012, -0.246, 0.612), (-0.099, -0.176, 0.622), (-0.190, -0.098, 0.592), (-0.257, -0.020, 0.530), (-0.257, 0.070, 0.468)]
 
 
 def body(s):
     y, z = (0, 1, 0), (0, 0, 1)
-    s.sweep([(-.13, .130, .290), (0, .150, .300), (.13, .130, .290)], [.150, .165, .150], .95, y, k=.04)
-    s.sweep([(-.17, .100, .400), (0, .140, .430), (.17, .100, .400)], [.130, .165, .130], .95, y, k=.05)
-    for i, (h, r) in enumerate(((.27, .030), (.33, .034), (.39, .034))):     # flanks: slabs of muscle that carry the jaw
-        s.muscle([(.10, .285 - i * .006, h), (.215, .225, h + .012), (.285, .120, h + .025), (.262, .045, h + .02)], [.016, r, r, .014], .55, [(0, 1, 0), (.6, .8, 0), (1, .2, 0), (1, -.2, 0)], fibres=6)
-    s.muscle([(.050, .290, .20), (.062, .305, .33), (.075, .285, .47), (.080, .200, .585)], [.022, .036, .038, .020], .7, y, fibres=5, k=.012)
-    s.muscle([(.160, .245, .50), (.215, .160, .52), (.262, .085, .46)], [.020, .042, .022], .6, (.5, .5, .7), fibres=6)
+    # what drags the jaw along is only a stalk of a body, low behind and narrow, with a waist between it and the hinge
+    s.sweep([(-.035, .112, .270), (0, .120, .278), (.035, .112, .270)], [.088, .102, .088], 1.0, y, k=.035)
+    s.sweep([(-.050, .075, .395), (0, .090, .420), (.050, .075, .395)], [.082, .104, .082], 1.0, y, k=.045)
+    for h, r in ((.265, .020), (.320, .024), (.375, .024)):     # flanks: ropes of muscle that carry the jaw
+        s.muscle([(.040, .205, h), (.105, .165, h + .008), (.180, .090, h + .020), (.275, .045, h + .015)], [.012, r, r, .012], .6, [(0, 1, 0), (.6, .8, 0), (1, .2, 0), (1, -.2, 0)], fibres=5)
     s.muscle([(.05, -.02, .175), (.14, .04, .180), (.20, .13, .215)], [.02, .04, .02], .6, (0, 0, -1), fibres=5)
 
 
 def skull(s):
-    s.part = HEAD
+    s.part = HEAD; s.slim = .88      # narrower than the jaw below it, so that there is daylight between the two
     # a flat wedge like a snapping turtle's: broad snout of bare bone, a ridge down the middle, jaw muscle on both sides of it
-    s.sweep([(-.155, .100, .525), (0, .100, .545), (.155, .100, .525)], [.105, .125, .105], .78, (0, .1, 1), k=.05)
+    s.sweep([(-.085, .050, .532), (0, .050, .552), (.085, .050, .532)], [.080, .102, .080], .80, (0, .1, 1), k=.05)
     s.sweep([(0, .080, .585), (0, -.060, .612), (0, -.140, .632), (0, -.215, .628)], [.195, .215, .150, .055], [.42, .32, .28, .34], (0, .22, 1), k=.025, mat=BONE, p=2.6, rough=.005, freq=20)
     s.sweep([(.268, .010, .540), (.190, -.072, .598), (.090, -.150, .636), (0, -.192, .646), (-.085, -.148, .648), (-.180, -.068, .624), (-.264, .015, .566)], [.040, .056, .054, .046, .050, .052, .038], .82, (0, -.5, 1), k=.028, mat=BONE, rough=.012, freq=15)      # the face above the lip
     s.sweep([(0, -.250, .636), (.004, -.130, .672), (0, .0, .705), (-.004, .100, .705), (0, .190, .635)], [.007, .011, .017, .024, .012], [.8, .9, 1.1, 1.3, 1.0], (0, 0, 1), k=.024, mat=BONE, p=1.7, rough=.007, freq=36)
@@ -47,16 +47,17 @@ def skull(s):
     s.sweep([(-.126, -.180, .672), (-.134, -.125, .662), (-.132, -.080, .640)], [.0215, .0170, .0110], [.8, .9, 1], (-.4, 0, 1), k=.004, op=1, rough=.007, freq=55)
     s.sweep([(-.134, -.110, .650), (-.130, -.085, .642)], [.0085, .0070], k=.001, mat=HOT, heat=.70, reach=.001)
     s.sweep([(-.104, -.105, .722), (-.150, -.085, .712), (-.165, -.060, .712)], [.004, .016, .004], .7, k=.008, op=1, rough=.008, freq=50)      # where the shelf broke off
+    s.slim = 1.0
     rng = np.random.default_rng(17)
     for i in range(16):     # vessels once ran out of the bone above the teeth
-        t = -.92 + 1.84 * (i + rng.uniform(.2, .8)) / 16; p, n = (q[0] for q in s.snap((t * .245, -.255 + .235 * t * t, .640 - .045 * abs(t) + rng.uniform(-.012, .014))))
+        t = -.92 + 1.84 * (i + rng.uniform(.2, .8)) / 16; p, n = (q[0] for q in s.snap((t * .216, -.255 + .235 * t * t, .640 - .045 * abs(t) + rng.uniform(-.012, .014))))
         s.sweep([p + n * .004, p - n * .010], [rng.uniform(.0045, .0070), .003], k=.003, op=1)
     s.sweep([(.016, -.262, .624), (.024, -.225, .648), (.022, -.180, .668)], [.008, .011, .002], .8, (1, 0, 0), k=.004, op=1, mirror=True)
     for i in range(5): s.sweep([(-.050 + i * .004, -.128 - i * .017, .664 - i * .006), (.003, -.142 - i * .018, .672 - i * .007), (.050 - i * .004, -.128 - i * .017, .664 - i * .006)], [.002, .0055, .002], k=.005, mat=BONE, rough=.002, freq=60)
-    s.sweep(UPPER, [.014, .018, .022, .018, .021, .016, .019, .016, .013], 1.15, (0, 0, 1), k=.024, mat=BONE, p=2.2, rough=.012, freq=34, n=44)      # the ridge the teeth stand in
+    s.slim = 1.0; s.sweep(UPPER, [.014, .018, .022, .018, .021, .016, .019, .016, .013], 1.15, (0, 0, 1), k=.024, mat=BONE, p=2.2, rough=.012, freq=34, n=44)      # the ridge the teeth stand in
     # the bite: the thickest muscles it has, from the ridge of the skull down to the lower jaw
-    for a, b, c, r in (((.205, .105, .610), (.300, .080, .530), (.330, .040, .395), .044), ((.250, .040, .600), (.318, .012, .510), (.345, -.040, .365), .034), ((.165, .170, .600), (.262, .150, .510), (.305, .100, .400), .044)):
-        s.muscle([a, b, c], [.018, r, .018], .6, [(0, 0, 1), (1, 0, .5), (1, 0, 0)], fibres=6, k=.008, depth=.0045)
+    for a, b, c, r in (((.122, .070, .610), (.236, .062, .545), (.345, .040, .405), .024), ((.220, .040, .600), (.290, .012, .500), (.362, -.030, .365), .024)):
+        s.muscle([a, b, c], [.018, r, .018], .7, [(0, 0, 1), (1, 0, .5), (1, 0, 0)], fibres=5, k=.008, depth=.004)      # cords with daylight between them: the corner of the mouth is open
     s.part = 0
 
 
@@ -81,7 +82,7 @@ def furnace(s):
     s.sweep([(-.12, -.090, .400), (0, -.115, .400), (.12, -.090, .400)], [.108, .135, .108], .95, (0, 0, 1), k=.012, op=1, mat=HOT, heat=.66, reach=.105)
     s.sweep([(-.14, -.03, .455), (.14, -.03, .455)], .100, .95, (0, 0, 1), k=.012, op=1, mat=HOT, heat=.45, reach=.120)
     # The roof of the furnace goes with the skull, so that skin only has to stretch at the back, close to the hinge.
-    s.part = HEAD; s.sweep([(-.145, -.028, .478), (.145, -.028, .478)], .102, .92, (0, 0, 1), k=.012, op=1, mat=HOT, heat=.42, reach=.120); s.part = JAW
+    s.part = HEAD; s.sweep([(-.108, -.030, .478), (.108, -.030, .478)], .096, .92, (0, 0, 1), k=.012, op=1, mat=HOT, heat=.42, reach=.120); s.part = JAW
     s.sweep([(0, -.05, .410), (0, .05, .400), (0, .13, .385)], [.082, .062, .030], op=1, k=.014, mat=HOT, heat=.80, reach=.095, fibres=8, depth=.022, rough=.012, freq=24)      # the gullet
     s.sweep([(0, .08, .398), (0, .15, .385)], [.018, .022], op=2, heat=1.0, reach=.055)
     for x, y in ((0, -.10), (.12, -.08), (-.12, -.08), (0, .06)): s.hot.append((x, y, .42, .045))
@@ -90,7 +91,7 @@ def furnace(s):
 
 def gullet(s):
     # burnt ribs stand out against the light: over the palate, and up the walls from the gullet to the teeth
-    for i, (y, w, z) in enumerate(((-.150, .150, .565), (-.110, .185, .556), (-.068, .205, .545), (-.024, .215, .530), (.020, .200, .505))):
+    for i, (y, w, z) in enumerate(((-.150, .132, .565), (-.110, .163, .556), (-.068, .180, .545), (-.024, .189, .530), (.020, .176, .505))):
         s.part = HEAD; s.sweep([(-w * 1.12, y + .01, z - .075), (-w * .6, y - .004, z - .012), (.004, y, z + .004), (w * .6, y - .004, z - .012), (w * 1.12, y + .01, z - .075)], [.0075, .0098, .0110, .0098, .0075], .9, k=.005, rough=.004, freq=50, fibres=3, depth=.0015, n=26)
     s.part = JAW
     for i in range(11):
@@ -104,23 +105,36 @@ def gullet(s):
 
 def teeth(s, inner=False):
     rng = np.random.default_rng(21)
-    def row(rim, part, up, sizes, inset, base, back):
+    def row(rim, part, up, sizes, inset, base, back, flare=0.0, reach=.80):
         s.part = part; c = curve(np.array(rim, 'f8'), 200); n = len(sizes)
         for i, ln in enumerate(sizes):
             if not ln: continue
-            u = .10 + .80 * (i + .5) / n + rng.normal(0, .006); p = c[int(u * 199)].copy(); out = p - (0, -.06, p[2]); out[2] = 0; out /= np.linalg.norm(out) + 1e-9
+            u = .5 - reach / 2 + reach * (i + .5) / n + rng.normal(0, .006); p = c[int(u * 199)].copy(); out = p - (0, -.06, p[2]); out[2] = 0; out /= np.linalg.norm(out) + 1e-9
             p -= out * inset; p[2] += base; ln *= rng.uniform(.85, 1.15); r = .0062 + ln * .098; d = np.array((0, 0, up)) * ln
-            side = np.array((-out[1], out[0], 0)); lean = side * ln * rng.normal(0, .20)       # each has grown its own way
+            side = np.array((-out[1], out[0], 0)); lean = side * ln * rng.normal(0, .20) + out * ln * flare * smoothstep(.15, .32, abs(p[0]))       # each has grown its own way
             if not inner and rng.random() < .30:     # snapped, with a slanted edge
                 s.horn([p - d / ln * .020, p + d * .30 + out * .006, p + d * .52 + lean * .5], [r, r * .90, r * .66], mat=TOOTH, rings=60, ring=.0008, k=.003, flat=.85, up=tuple(out), rough=.004, freq=90)
                 q = p + d * .56 + lean * .5; s.sweep([q - side * r * 1.6 + d / ln * .006, q + side * r * 1.6 - d / ln * .005], r * .55, k=.001, op=1, mat=TOOTH, rough=.003, freq=110)
             else:
                 s.horn([p - d / ln * .020, p + d * .45 + out * .010 + lean * .3, p + d - out * back * ln + lean], [r, r * .82, .0008], mat=TOOTH, rings=60, ring=.0008, k=.003, flat=.85, up=tuple(out))
-    if not inner: row(LOWER, JAW, 1, [.046, .070, .0, .104, .060, .128, .050, .0, .092, .076, .118, .054, .0, .108, .064, .0, .098, .058, .044], .000, .034, .16)
+    if not inner: row(LOWER, JAW, 1, [.062, .096, .070, .0, .122, .078, .104, .060, .128, .050, .0, .092, .076, .118, .054, .0, .108, .064, .094, .0, .126, .080, .100, .058], .000, .034, .16, .62, .93)
     if inner: row(LOWER, JAW, 1, [0, .040, .048, .036, .050, .040, .054, .042, .036, .048, .040, .050, .036, .044, .038, 0], .040, .024, .30)
     if not inner: row(UPPER, HEAD, -1, [.040, .062, .096, .050, .0, .110, .058, .084, .0, .066, .122, .052, .0, .074, .104, .048, .0, .070, .042], -.002, -.018, .06)
     if inner: row(UPPER, HEAD, -1, [0, .034, .042, .036, .046, .034, .042, .038, .046, .036, .042, .034, 0], .036, -.010, .16)
     if inner: return
+    # the corners of the jaw grow on past the hinge as hooks, and a great tusk stands out on each side: what shows of the mouth from behind
+    s.part = JAW
+    for sd, up, tip in ((1, 1.0, .0010), (-1, .86, .0010)):
+        s.horn([(.325 * sd, .040, .365), (.370 * sd, .100, .395), (.398 * sd, .122, .490 * up + .055 * (1 - up)), (.412 * sd, .105, .650 * up), (.372 * sd, .070, .830 * up)], [.050, .046, .037, .024, tip], rings=52, ring=.0035, k=.012, flat=.80, up=(0, 1, .3), fibres=5, depth=.005, rough=.004, freq=44)
+        # teeth on the inside of the hook, as on a trap: from behind they are what tells a jaw from a horn
+        hook = curve(np.array([(.370 * sd, .100, .395), (.398 * sd, .122, .490 * up + .055 * (1 - up)), (.412 * sd, .105, .650 * up), (.372 * sd, .070, .830 * up)]), 40)
+        for t, ln in ((.08, .080), (.24, .110), (.40, .070), (.56, .095), (.72, .055)) if sd > 0 else ((.04, .085), (.22, .060), (.38, .094), (.66, .062)):
+            q = hook[int(t * 39)]; d = np.array((-sd * .92, .10, .42)); r = .010 + ln * .09
+            s.horn([q - d * .004, q + d * ln * .55 + (0, 0, -.004), q + d * ln + (0, 0, ln * .14)], [r * 1.15, r * .85, .0010], rings=60, ring=.0008, k=.005, flat=.85, mat=TOOTH)
+        s.pale += [(.400 * sd, .110, .420, .10), (.400 * sd, .120, .560, .12), (.350 * sd, .020, .330, .08), (.385 * sd, .080, .720, .12)]
+    s.horn([(.345, -.055, .285), (.394, -.070, .335), (.414, -.060, .440), (.400, -.030, .580)], [.036, .032, .022, .0010], rings=55, ring=.003, mat=TOOTH, k=.008, fibres=4, depth=.002)
+    s.horn([(-.345, -.060, .300), (-.394, -.078, .345), (-.415, -.070, .430), (-.410, -.050, .505)], [.037, .034, .026, .017], rings=55, ring=.003, mat=TOOTH, k=.008, fibres=4, depth=.002)
+    s.sweep([(-.450, -.050, .505), (-.410, -.055, .520), (-.370, -.050, .488)], [.016, .020, .014], k=.001, op=1, mat=TOOTH, rough=.010, freq=70)
     # tusks that close outside the lip; the right one snapped long ago, on a slant
     s.part = JAW
     s.horn([(.225, -.205, .270), (.284, -.262, .312), (.314, -.275, .400), (.300, -.262, .505)], [.033, .029, .019, .0008], rings=55, ring=.003, mat=TOOTH, k=.006, fibres=4, depth=.002)
@@ -131,8 +145,8 @@ def teeth(s, inner=False):
 
 def sinew(s):
     """Hide torn open to the hinge: ropes still hold at the corners, the rest hangs in strips. They hide where the rims meet."""
-    for top, low, r, bow in (((.262, -.055, .520), (.300, -.090, .285), .0125, .012), ((.292, .000, .478), (.325, -.030, .300), .0165, .010), ((.236, -.098, .545), (.262, -.150, .275), .0085, -.010),
-                             ((-.285, -.010, .520), (-.320, -.035, .320), .0165, .008), ((-.246, -.070, .565), (-.292, -.110, .312), .0095, -.014)):
+    for top, low, r, bow in (((.231, -.055, .520), (.332, -.080, .290), .0125, .012), ((.257, .000, .478), (.362, -.010, .305), .0165, .010), ((.208, -.098, .545), (.288, -.145, .275), .0085, -.010),
+                             ((-.251, -.010, .520), (-.362, -.010, .322), .0165, .008), ((-.216, -.070, .565), (-.325, -.095, .312), .0095, -.014)):
         top, low = np.array(top), np.array(low); mid = (top + low) / 2; out = np.array((np.sign(top[0]) * .8, -.6, 0)) * bow
         s.part = HEAD; s.sweep([top + (0, 0, .015), top * .75 + low * .25 + out * .6, mid + out], [r * 1.9, r * 1.1, r * .8], .65, (np.sign(top[0]), -.8, 0), k=.010, fibres=4, depth=.002, rough=.003, freq=60)
         s.part = JAW; s.sweep([mid + out, top * .25 + low * .75 + out * .6, low - (0, 0, .010)], [r * .8, r * 1.1, r * 2.0], .65, (np.sign(top[0]), -.8, 0), k=.010, fibres=4, depth=.002, rough=.003, freq=60)
@@ -142,20 +156,22 @@ def sinew(s):
     s.part = 0
 
 
-def carapace(s):
-    # the back: courses of slag plate, and a broken row of thorns instead of horns
+def keel(s):
+    """No shell: ribs, and one crooked ridge of spines from the brow to the tail."""
     s.part = 0
-    for row_, (z, y, xs, w) in enumerate(((.23, .32, (-.13, 0, .13), .062), (.32, .33, (-.19, -.065, .065, .19), .066), (.42, .31, (-.15, .0, .15), .076), (.52, .25, (-.20, -.07, .07, .20), .066))):
-        for x in xs:
-            yy = y - .9 * x * x
-            s.plate([(x * .92, yy - .015, z + .050), (x, yy, z), (x * 1.04, yy, z - .055)], [w * .75, w, w * .95, w * .45], [.014, .019, .016, .008], [.002, .006, .011, .016], mat=HIDE, rough=.005)
-    rng = np.random.default_rng(9)
-    for i, (x, y, z, ln, r) in enumerate(((-.262, .085, .610, .150, .030), (-.185, .185, .640, .095, .026), (-.095, .200, .690, .185, .035), (.015, .190, .700, .080, .024), (.090, .200, .690, .130, .031), (.175, .185, .650, .195, .036), (.258, .110, .600, .085, .025))):
-        s.part = HEAD; q, n = (a[0] for a in s.snap((x, y, z))); d = n * .45 + np.array((x * 2.2, .80, .30)); d /= np.linalg.norm(d)
-        tip = q + d * ln + (0, -.05 * ln, .42 * ln)
-        s.horn([q - d * .015, q + d * ln * .5, tip], [r, r * .74, .001 if i not in (1, 4) else r * .5], rings=60, ring=.003, k=.010, fibres=4, depth=.003, rough=.003, freq=50)
-        s.part = 0; q, n = (a[0] for a in s.snap((x * .85, y + .085, z - .13))); d = n * .8 + np.array((x, .5, .25)); d /= np.linalg.norm(d)
-        s.horn([q - d * .01, q + d * ln * .30, q + d * ln * .55 + (0, 0, .015)], [r * .72, r * .55, .001], rings=60, ring=.002, k=.008, fibres=4, depth=.002, mat=BONE if i % 3 == 0 else HIDE)
+    for i, (z, r) in enumerate(((.470, .0165), (.405, .0185), (.340, .0175), (.280, .0155))):
+        for sd in (1, -1):
+            j = .008 * np.sin(i * 5.1 + sd); q = s.snap([(.008 * sd, .30, z + .022), (.070 * sd, .24, z + .010 + j), (.125 * sd, .16, z - .010 + j), (.150 * sd, .06, z - .030)], depth=-.004)[0]
+            s.sweep(q, [r * .9, r, r * .85, .006], .85, (0, .6, .5), k=.009, fibres=4, depth=.003, rough=.004, freq=44)
+    rng = np.random.default_rng(14)
+    for i, (y, z, ln, x) in enumerate(((-.010, .705, .150, .014), (.045, .705, .290, -.012), (.105, .660, .090, .014), (.155, .595, .235, -.010), (.200, .500, .085, .012), (.225, .410, .165, -.008), (.230, .330, .060, .008))):
+        s.part = HEAD if i < 3 else 0
+        q, n = (a[0] for a in s.snap((x, y, z))); d = np.array((rng.normal(0, .13), -.12 + .10 * i, 1.0)); d /= np.linalg.norm(d); w = .020 + ln * .125; along = np.array((0, 1, -.4 - .15 * i)); bent = np.array((rng.normal(0, .10), .10, -.02)) * ln
+        s.sweep([q - d * .030, q + d * ln * .28, q + d * ln * .66 + bent * .35, q + d * ln + bent], [w * 1.25, w, w * .60, .0012], [.62, .52, .50, .6], (1, 0, 0), k=.014, mat=BONE, p=1.7, rings=60, ring=.002, fibres=4, depth=.004, rough=.005, freq=42)
+        s.pale.append((*(q + d * ln + bent), ln * .45))
+    for x, y, z, ln, r in ((-.196, .000, .615, .120, .031), (-.150, .010, .680, .265, .034), (-.075, .000, .700, .085, .026), (.095, -.005, .700, .200, .028), (.165, .015, .670, .095, .034), (.202, .000, .608, .190, .028)):      # and on both sides of it, so that the skull never closes to a dome
+        s.part = HEAD; q, n = (a[0] for a in s.snap((x, y, z))); stub = ln in (.120, .095); d = np.array((x * 2.3 + rng.normal(0, .16), -.06, 1.0)); d /= np.linalg.norm(d)
+        s.horn([q - d * .015, q + d * ln * .5, q + d * ln + (.06 * x, .02 * ln, .16 * ln)], [r, r * .78, r * .52 if stub else .001], rings=60, ring=.003, k=.010, fibres=4, depth=.003, rough=.003, freq=50)
     s.part = 0
 
 
@@ -166,7 +182,7 @@ def fissures(s):
     c([(-.120, -.170, .690), (-.100, -.215, .655), (-.105, -.225, .630)], .0060, 15, 2, .03); c([(-.140, -.140, .695), (-.125, -.080, .720), (-.090, -.020, .735)], .0070, 16, 4, .035); c([(-.155, -.140, .680), (-.200, -.085, .665), (-.240, -.040, .620)], .0055, 17, 3, .03)
     c([(.19, -.03, .70), (.23, .05, .66), (.24, .12, .60)], .007, 13); c([(-.17, -.02, .71), (-.22, .04, .67), (-.27, .05, .58)], .0075, 14)
     s.part = 0
-    c([(-.03, .33, .55), (-.05, .35, .44), (-.02, .34, .34), (-.05, .33, .25)], .0085, 21, 5); c([(.10, .30, .56), (.14, .31, .46), (.12, .31, .36)], .0085, 22, 5); c([(-.16, .27, .54), (-.21, .25, .44), (-.24, .22, .33)], .0075, 23)
+    c([(.035, .20, .52), (.040, .24, .43), (.036, .25, .34)], .0070, 21, 2); c([(-.040, .23, .46), (-.042, .25, .37), (-.036, .24, .29)], .0065, 22, 1)      # along the keel, not across the back
     s.part = JAW
     c([(.08, -.35, .31), (.15, -.29, .27), (.23, -.22, .26)], .0065, 31, 3, .035); c([(-.04, -.38, .30), (-.10, -.33, .25), (-.13, -.27, .21)], .0070, 32, 3, .035); c([(.34, -.10, .33), (.36, -.03, .34), (.33, .05, .38)], .0065, 33, 3, .035)
     s.part = 0
@@ -175,17 +191,17 @@ def fissures(s):
 
 
 def settle(p):
-    return np.array(p, 'f8') * (.945, .945, .955) + (0, .018, .006)
+    return np.array(p, 'f8') * (.922, .922, .955) + (0, .018, .006)
 
 
 def build(vox=.004):
     s = Sculpt((-.50, -.44, -.02), (.50, .52, 1.0), vox)
-    body(s); s.gain = .92
+    body(s); s.gain = .74
     for sd, b in ((1, 1.0), (-1, 1.08)): brute.arm(s, sd, b, J, {1: 1.0, -1: 1.12})
-    s.gain = 1.16
+    s.gain = .98
     for sd in (1, -1): brute.leg(s, sd, J)
     s.gain = 1.0
-    skull(s); jaw(s); furnace(s); carapace(s); teeth(s); sinew(s); s.keep_base(); gullet(s); teeth(s, inner=True); fissures(s)
+    skull(s); jaw(s); furnace(s); keel(s); teeth(s); sinew(s); s.keep_base(); gullet(s); teeth(s, inner=True); fissures(s)
     return finished(s, settle)
 
 
@@ -243,4 +259,4 @@ def clips(rig, arm):
 
 if __name__ == '__main__':
     import detail
-    detail.main(build, scale=.9, seed=9, light=.85, clean=lambda p: smoothstep(.25, .15, p[:, 2]), veins=lambda p: np.maximum(smoothstep(.48, .62, p[:, 2]), smoothstep(.14, .24, p[:, 1]) * smoothstep(.18, .30, p[:, 2])))
+    detail.main(build, scale=.9, seed=9, light=.85, clean=lambda p: smoothstep(.25, .15, p[:, 2]), veins=lambda p: smoothstep(.48, .62, p[:, 2]))
