@@ -17,7 +17,7 @@ struct TrialTests {
         #expect(trial.keeperSkills.count <= Loadout.slotCount)
         #expect(Set(trial.keeperSkills).count == trial.keeperSkills.count)
         #expect((3...8).contains(trial.target))
-        #expect(!trial.line.contains(/\b(dots?|stones|loops?|Onyx|Ember)\b/))
+        #expect(!trial.line.contains(/\b(dots?|stones|loops?|crossings?|Onyx|Ember)\b/))
 
         let mood = trial.mood
         #expect(abs((mood.sunDirection * mood.sunDirection).sum() - 1) < 0.001)

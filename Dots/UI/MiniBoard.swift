@@ -1,36 +1,63 @@
 import SwiftUI
 
-/// A small still picture of a board, seen from straight above, for the rules.
+/// A small plan of the field, seen from straight above, for the rules. The crests stand for fighters.
 struct MiniBoard: View {
     let board: Board
     let columns: Int
     let rows: Int
-    /// An empty crossing to point out.
+    /// An empty square to point out.
     var mark: Point?
-    /// A closed loop that hasn't captured anything, in order.
-    var emptyLoop: [Point] = []
+    /// A closed ring that hasn't captured anything, in order.
+    var emptyRing: [Point] = []
 
     var body: some View {
-        ZStack {
-            // The floor, lit in the middle.
-            EllipticalGradient(
-                stops: [
-                    .init(color: Theme.slate.opacity(0.9), location: 0),
-                    .init(color: Theme.basalt.opacity(0.7), location: 0.55),
-                    .init(color: Theme.basalt.opacity(0), location: 1)
-                ])
-                .padding(.vertical, -20)
-            MiniGrid(columns: columns, rows: rows)
-                .stroke(Theme.bronze.opacity(0.6), lineWidth: 1)
-                .mask { fade(from: .leading, to: .trailing) }
-                .mask { fade(from: .top, to: .bottom) }
-            Canvas { context, size in
-                draw(in: &context, step: size.width / CGFloat(columns))
+        GeometryReader { geometry in
+            let step = geometry.size.width / CGFloat(columns)
+            ZStack {
+                // The floor, lit in the middle.
+                EllipticalGradient(
+                    stops: [
+                        .init(color: Theme.slate.opacity(0.9), location: 0),
+                        .init(color: Theme.basalt.opacity(0.7), location: 0.55),
+                        .init(color: Theme.basalt.opacity(0), location: 1)
+                    ])
+                    .padding(.vertical, -20)
+                MiniGrid(columns: columns, rows: rows)
+                    .stroke(Theme.bronze.opacity(0.5), lineWidth: 1)
+                    .mask { fade(from: .leading, to: .trailing) }
+                    .mask { fade(from: .top, to: .bottom) }
+                Canvas { context, _ in draw(in: context, step: step) }
+                ForEach(fighters, id: \.point) { fighter in
+                    crest(of: fighter, step: step)
+                        .position(center(of: fighter.point, step: step))
+                }
             }
         }
         .aspectRatio(CGFloat(columns) / CGFloat(rows), contentMode: .fit)
         .environment(\.layoutDirection, .leftToRight)
         .accessibilityHidden(true)
+    }
+
+    private struct Fighter {
+        let point: Point
+        let player: Player
+        let isCaptured: Bool
+    }
+
+    private var fighters: [Fighter] {
+        board.dots.map { Fighter(point: $0.key, player: $0.value, isCaptured: board.isCaptured($0.key)) }
+    }
+
+    /// Captured fighters are stone: both forces the same grey, and smaller.
+    private func crest(of fighter: Fighter, step: CGFloat) -> some View {
+        let grey = fighter.player == .black ? -0.32 : 0.2
+        return ForceMark(player: fighter.player, size: step * (fighter.isCaptured ? 0.5 : 0.6))
+            .grayscale(fighter.isCaptured ? 1 : 0)
+            .brightness(fighter.isCaptured ? grey : 0)
+    }
+
+    private func center(of point: Point, step: CGFloat) -> CGPoint {
+        CGPoint(x: (CGFloat(point.column) + 0.5) * step, y: (CGFloat(point.row) + 0.5) * step)
     }
 
     private func fade(from start: UnitPoint, to end: UnitPoint) -> some View {
@@ -44,79 +71,71 @@ struct MiniBoard: View {
             startPoint: start, endPoint: end)
     }
 
-    private func draw(in context: inout GraphicsContext, step: CGFloat) {
-        func position(_ point: Point) -> CGPoint {
-            CGPoint(x: (CGFloat(point.column) + 0.5) * step, y: (CGFloat(point.row) + 0.5) * step)
-        }
-
+    private func draw(in context: GraphicsContext, step: CGFloat) {
         for capture in board.captures {
             let outline = CaptureOutline(capture)
             var ground = Path()
             for piece in outline.pieces {
-                ground.addLines(piece.map { position($0) })
+                ground.addLines(piece.map { center(of: $0, step: step) })
                 ground.closeSubpath()
             }
-            var border = Path()
+            var ring = Path()
             for line in outline.lines {
-                border.move(to: position(line.start))
-                border.addLine(to: position(line.end))
+                ring.move(to: center(of: line.start, step: step))
+                ring.addLine(to: center(of: line.end, step: step))
             }
-            let centers = capture.region.map { position($0) }
             if capture.player == .black {
-                drawWater(ground, centers: centers, border: border, in: context, step: step)
+                drawLight(on: ground, ring: ring, in: context, step: step)
             } else {
-                drawCracks(ground, centers: centers, border: border, in: context, step: step)
+                drawCracks(
+                    in: ground, centers: capture.region.map { center(of: $0, step: step) },
+                    ring: ring, in: context, step: step)
             }
         }
 
-        if !emptyLoop.isEmpty {
-            var loop = Path()
-            loop.addLines(emptyLoop.map { position($0) })
-            loop.closeSubpath()
+        if !emptyRing.isEmpty {
+            var ring = Path()
+            ring.addLines(emptyRing.map { center(of: $0, step: step) })
+            ring.closeSubpath()
             context.stroke(
-                loop, with: .color(Theme.corona.opacity(0.8)),
-                style: StrokeStyle(lineWidth: 1.3, dash: [4, 5]))
+                ring, with: .color(Theme.corona.opacity(0.8)),
+                style: StrokeStyle(lineWidth: 1.5, dash: [4, 5]))
         }
 
-        if let mark {
-            let center = position(mark)
-            context.stroke(circle(at: center, radius: step * 0.3), with: .color(Theme.bone), lineWidth: 1.5)
-            context.stroke(
-                circle(at: center, radius: step * 0.48), with: .color(Theme.bone.opacity(0.35)), lineWidth: 1)
-        }
+        if let mark { drawMark(at: center(of: mark, step: step), in: context, step: step) }
 
-        for (point, player) in board.dots {
-            let center = position(point)
-            let isCaptured = board.isCaptured(point)
-            if player == .black {
-                drawOnyx(at: center, radius: step * 0.3, isCaptured: isCaptured, in: context)
-            } else {
-                drawEmber(at: center, radius: step * 0.3, isCaptured: isCaptured, in: context)
-            }
+        // Keeps the ring and the marks on the ground from running through the crests.
+        for point in board.dots.keys {
+            let middle = center(of: point, step: step)
+            let radius = step * (board.isCaptured(point) ? 0.32 : 0.37)
+            let disc = Path(ellipseIn: CGRect(
+                x: middle.x - radius, y: middle.y - radius, width: radius * 2, height: radius * 2))
+            context.fill(disc, with: .color(Theme.basalt))
         }
     }
 
-    /// Onyx sinks the floor under still black water.
-    private func drawWater(
-        _ ground: Path, centers: [CGPoint], border: Path, in context: GraphicsContext, step: CGFloat
-    ) {
-        context.fill(ground, with: .color(Color(red: 0.008, green: 0.012, blue: 0.016)))
-        var glints = Path()
-        for center in centers {
-            glints.move(to: CGPoint(x: center.x - step * 0.42, y: center.y + step * 0.4))
-            glints.addLine(to: CGPoint(x: center.x - step * 0.12, y: center.y + step * 0.4))
-            glints.move(to: CGPoint(x: center.x + step * 0.04, y: center.y + step * 0.46))
-            glints.addLine(to: CGPoint(x: center.x + step * 0.32, y: center.y + step * 0.46))
+    /// The Vigil's captured ground lies under pale light, hatched like an engraving.
+    private func drawLight(on ground: Path, ring: Path, in context: GraphicsContext, step: CGFloat) {
+        context.fill(ground, with: .color(Theme.corona.opacity(0.1)))
+        var hatching = Path()
+        let bounds = ground.boundingRect
+        var x = bounds.minX - bounds.height
+        while x < bounds.maxX {
+            hatching.move(to: CGPoint(x: x, y: bounds.maxY))
+            hatching.addLine(to: CGPoint(x: x + bounds.height, y: bounds.minY))
+            x += step / 7
         }
-        context.stroke(glints, with: .color(Theme.corona.opacity(0.3)), lineWidth: 1)
+        var inside = context
+        inside.clip(to: ground)
+        inside.stroke(hatching, with: .color(Theme.corona.opacity(0.2)), lineWidth: 0.7)
         var glow = context
         glow.addFilter(.shadow(color: Theme.corona.opacity(0.7), radius: 5))
-        glow.stroke(border, with: .color(Theme.corona), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+        glow.stroke(ring, with: .color(Theme.corona), style: StrokeStyle(lineWidth: 2, lineCap: .round))
     }
 
-    /// Ember breaks the floor open.
+    /// The Brood breaks the ground open.
     private func drawCracks(
-        _ ground: Path, centers: [CGPoint], border: Path, in context: GraphicsContext, step: CGFloat
+        in ground: Path, centers: [CGPoint], ring: Path, in context: GraphicsContext, step: CGFloat
     ) {
         context.fill(ground, with: .color(Color(red: 0.2, green: 0.05, blue: 0.025)))
         var cracks = Path()
@@ -128,60 +147,34 @@ struct MiniBoard: View {
             cracks.addLines([spot(-0.25, -0.1), spot(0.2, 0.3), spot(1, 0.1)])
             cracks.addLines([spot(0.2, 0.3), spot(-0.1, 1)])
         }
-        context.stroke(cracks, with: .color(Theme.ember.opacity(0.8)), lineWidth: 1.3)
+        var inside = context
+        inside.clip(to: ground)
+        inside.stroke(cracks, with: .color(Theme.ember.opacity(0.6)), lineWidth: 1.2)
         var glow = context
         glow.addFilter(.shadow(color: Theme.ember, radius: 6))
-        glow.stroke(border, with: .color(Theme.ember), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+        glow.stroke(ring, with: .color(Theme.ember), style: StrokeStyle(lineWidth: 3, lineCap: .round))
     }
 
-    /// A black disc inside a ring of light. Its light goes out when it's captured.
-    private func drawOnyx(at center: CGPoint, radius: CGFloat, isCaptured: Bool, in context: GraphicsContext) {
-        let disc = circle(at: center, radius: radius)
-        if isCaptured {
-            context.fill(disc, with: .color(Theme.basalt))
-            context.stroke(disc, with: .color(Theme.ash.opacity(0.8)), lineWidth: 1.5)
-            return
+    /// Lights the whole square, held in its corners as on the field.
+    private func drawMark(at center: CGPoint, in context: GraphicsContext, step: CGFloat) {
+        let half = step / 2 - 2
+        let arm = step * 0.2
+        let square = CGRect(x: center.x - half, y: center.y - half, width: half * 2, height: half * 2)
+        context.fill(Path(square), with: .color(Theme.corona.opacity(0.16)))
+        var corners = Path()
+        for (x, y) in [(-1.0, -1.0), (1, -1), (1, 1), (-1, 1)] {
+            let corner = CGPoint(x: center.x + x * half, y: center.y + y * half)
+            corners.addLines([
+                CGPoint(x: corner.x - x * arm, y: corner.y),
+                corner,
+                CGPoint(x: corner.x, y: corner.y - y * arm)
+            ])
         }
-        context.fill(disc, with: .radialGradient(
-            Gradient(colors: [Theme.slate, Theme.void]),
-            center: CGPoint(x: center.x - radius * 0.3, y: center.y - radius * 0.4),
-            startRadius: 0, endRadius: radius * 1.2))
-        var glow = context
-        glow.addFilter(.shadow(color: Theme.corona.opacity(0.6), radius: 4))
-        glow.stroke(disc, with: .color(Theme.corona), lineWidth: radius * 0.18)
-    }
-
-    /// A glowing core. It turns to ash when it's captured.
-    private func drawEmber(at center: CGPoint, radius: CGFloat, isCaptured: Bool, in context: GraphicsContext) {
-        let disc = circle(at: center, radius: radius)
-        if isCaptured {
-            context.fill(disc, with: .color(Color(red: 0.29, green: 0.275, blue: 0.267)))
-            context.fill(
-                circle(at: center, radius: radius * 0.4),
-                with: .color(Color(red: 0.16, green: 0.15, blue: 0.147)))
-            return
-        }
-        context.fill(circle(at: center, radius: radius * 1.65), with: .radialGradient(
-            Gradient(colors: [Theme.ember.opacity(0.45), Theme.ember.opacity(0)]),
-            center: center, startRadius: radius * 0.8, endRadius: radius * 1.65))
-        context.fill(disc, with: .radialGradient(
-            Gradient(stops: [
-                .init(color: Theme.corona, location: 0),
-                .init(color: Color(red: 1, green: 0.7, blue: 0.35), location: 0.24),
-                .init(color: Theme.ember, location: 0.5),
-                .init(color: Theme.deepEmber, location: 0.78),
-                .init(color: Color(red: 0.15, green: 0.035, blue: 0.024), location: 1)
-            ]),
-            center: center, startRadius: 0, endRadius: radius))
-    }
-
-    private func circle(at center: CGPoint, radius: CGFloat) -> Path {
-        Path(ellipseIn: CGRect(
-            x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2))
+        context.stroke(corners, with: .color(Theme.bone), lineWidth: 2)
     }
 }
 
-/// Inlaid lines with a stud at each crossing.
+/// The joints between the slabs, with a stud wherever two meet.
 private nonisolated struct MiniGrid: Shape {
     let columns: Int
     let rows: Int
@@ -189,17 +182,17 @@ private nonisolated struct MiniGrid: Shape {
     func path(in rect: CGRect) -> Path {
         Path { path in
             let step = rect.width / CGFloat(columns)
-            for column in 0..<columns {
-                let x = (CGFloat(column) + 0.5) * step
+            for column in 0...columns {
+                let x = CGFloat(column) * step
                 path.move(to: CGPoint(x: x, y: rect.minY))
                 path.addLine(to: CGPoint(x: x, y: rect.maxY))
             }
-            for row in 0..<rows {
-                let y = (CGFloat(row) + 0.5) * step
+            for row in 0...rows {
+                let y = CGFloat(row) * step
                 path.move(to: CGPoint(x: rect.minX, y: y))
                 path.addLine(to: CGPoint(x: rect.maxX, y: y))
-                for column in 0..<columns {
-                    let x = (CGFloat(column) + 0.5) * step
+                for column in 0...columns {
+                    let x = CGFloat(column) * step
                     path.addEllipse(in: CGRect(x: x - 1, y: y - 1, width: 2, height: 2))
                 }
             }
@@ -208,7 +201,7 @@ private nonisolated struct MiniGrid: Shape {
 }
 
 extension Board {
-    /// Builds a still position from dots placed in order: red's, then black's, then any more of red's.
+    /// Builds a still position from fighters placed in order: red's, then black's, then any more of red's.
     init(black: [(Int, Int)], red: [(Int, Int)], thenRed: [(Int, Int)] = []) {
         self.init(target: 100)
         for (column, row) in red { place(at: Point(column: column, row: row), by: .red) }

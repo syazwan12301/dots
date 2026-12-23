@@ -1,4 +1,4 @@
-"""The nine skill sigils and the wordmark, as numbers.
+"""The skill sigils, the crests and the wordmark, as numbers.
 
 A sigil is one solid mass, or several, divided by cuts of the same width, in a box 100
 units wide. A shield stands for one fighter of either side. Nothing is outlined, so all nine keep one weight."""
@@ -151,15 +151,41 @@ def bowl():
     return ring(52, 150, 53.5, 41, 4.5, 0)
 
 
-def letter_R():
-    spine = spline(
-        ((12, 46), (30, 45), (46, 44), (60, 44)), ((60, 44), (84, 44), (97, 60), (97, 81)),
-        ((97, 81), (97, 104), (82, 121), (57, 122)), ((57, 122), (43, 122), (30, 121), (16, 120)))
-    top = blade(spine, lambda t: 10 + 10 * sin(pi * t) ** 2.2, 20)
-    leg = blade(
-        spline(((52, 118), (70, 140), (90, 172), (117, 200))), lambda t: 15 + 7 * t ** 2, 8,
-        end_cut=-11)
-    return [stem(18, 40.6, head=23, foot=24, waist=18, cut=0), top, leg], 134
+def letter_V():
+    left = blade(
+        spline(((9, 40), (26, 94), (44, 148), (62, 203))), lambda t: 23 - 9 * t ** 0.7 - 3 * t ** 6, 8,
+        start_cut=-3.8, end_cut=-2)
+    right = blade(
+        spline(((113, 40), (96, 94), (80, 148), (62, 203))), lambda t: 17 - 6 * t ** 0.7, 8,
+        start_cut=2.8, end_cut=2)
+    return [left, right], 121
+
+
+def letter_B():
+    def lobe(top, bottom, reach, wide):
+        middle = (top + bottom) / 2
+        h, k = (bottom - top) / 2 * 0.56, reach - 48
+        spine = spline(
+            ((12, top + 1.5), (26, top + 0.5), (38, top), (48, top)),
+            ((48, top), (48 + k * 0.62, top), (reach, middle - h), (reach, middle)),
+            ((reach, middle), (reach, middle + h), (48 + k * 0.62, bottom), (48, bottom)),
+            ((48, bottom), (38, bottom), (26, bottom - 0.5), (12, bottom - 1)))
+        return blade(spine, lambda t: 9.5 + wide * sin(pi * t) ** 2.4, 20)
+    return [stem(18, 40.6, head=23, foot=24, waist=18, cut=0), lobe(45.5, 114, 82, 9), lobe(114, 196, 95, 11)], 104
+
+
+def letter_d():
+    return [bowl(), stem(103, 25, foot=22)], 114
+
+
+def letter_r():
+    ear = blade(
+        spline(((12, 150), (15, 124), (30, 104), (60, 106))), lambda t: 7 + 11 * t ** 1.6, 10, end_cut=3)
+    return [stem(12, 98, head=21, foot=21), ear], 62
+
+
+def letter_o():
+    return [ring(52, 150, 53.5, 41, 2.5, 3)], 104
 
 
 def letter_i():
@@ -182,14 +208,6 @@ def letter_g():
         spine, lambda t: 21 - 5 * min(1, t / 0.2) - 4 * sin(pi * max(0, t - 0.3) / 0.7) ** 2 + 4 * t ** 6,
         18, start_cut=-5)
     return [tail], 113
-
-
-def letter_f():
-    spine = spline(
-        ((84, 41), (76, 34), (69, 31.5), (62, 31.5)), ((62, 31.5), (42, 31.5), (34, 48), (34, 74)),
-        ((34, 74), (34, 116), (34, 158), (34, 201)))
-    hook = blade(spine, lambda t: 10 + 7 * min(1, t / 0.5) ** 1.5 + 7 * (1 - t) ** 9 + 5 * max(0, (t - 0.6) / 0.4) ** 2.6, 18)
-    return [hook, polygon((1, 113), (15, 101.5), (70, 101.5), (67, 113))], 74
 
 
 def letter_a():
@@ -224,28 +242,50 @@ def worn(parts, extra=(), chips=()):
     return result
 
 
-def spark():
-    """The point over the i: an ember, cut as a lozenge."""
-    return polygon((10, 57), (20.5, 69), (10, 81), (-0.5, 69))
+def lozenge(cx, cy, half, height):
+    return polygon((cx, cy - height), (cx + half, cy), (cx, cy + height), (cx - half, cy))
 
 
-# Where each letter is chipped, in its own units.
-CHIPS = {0: [(7, 172, 9, 4.5)], 2: [(76, 172, 8, 3.6)], 6: [(2, 84, 8, 3.6)], 7: [(18, 160, 9, 4)]}
+# Where a letter is chipped, by its place in the title, in its own units.
+CHIPS = {"V": [(30, 100, 9, 4)], "l": [(2, 84, 8, 3.6)], "B": [(7, 168, 9, 4.5)], "last d": [(112, 78, 9, 4)]}
+SPACE = 25
+
+
+def word(text, chips=True):
+    """The letters in bone, the ring in the g, and the width."""
+    letters, rings, x = [], [], 0
+    make = {
+        "V": letter_V, "i": letter_i, "g": letter_g, "l": letter_l, "a": letter_a, "n": letter_n,
+        "d": letter_d, "B": letter_B, "r": letter_r, "o": letter_o}
+    for index, name in enumerate(text):
+        parts, width = make[name]()
+        parts = [part.moved(x, 0) for part in parts]
+        loop = [bowl().moved(x, 0)] if name == "g" else []
+        key = "last d" if name == "d" and index == len(text) - 1 else name
+        struck = [(cx + x, *rest) for cx, *rest in CHIPS.get(key, [])] if chips else []
+        letters += worn(parts, loop, struck)
+        if name == "i":
+            letters.append(lozenge(x + 10, 68, 10, 13))
+        rings += worn(loop)
+        x += width + SPACE + {"V": -19, "g": -6, "r": -13, "o": -3}.get(name, 0)
+    return letters, rings, x - SPACE
+
+
+def eyes():
+    """The two o's of Brood hold a slit of fire each."""
+    first = 104 + SPACE + 62 + SPACE - 13
+    second = first + 104 + SPACE - 3
+    return [lozenge(x + 53.5, 151, 7.5, 24) for x in (first, second)]
 
 
 def wordmark():
-    """The letters, the ring in the g, the ember over the i, and the box round them all."""
-    letters, extras, x = [], {}, 0
-    spacing = 25
-    for index, (name, (parts, width)) in enumerate((
-            ("R", letter_R()), ("i", letter_i()), ("n", letter_n()), ("g", letter_g()),
-            ("f", letter_f()), ("a", letter_a()), ("l", letter_l()), ("l", letter_l()))):
-        chips = [(cx + x, *rest) for cx, *rest in CHIPS.get(index, [])]
-        letters += worn(
-            [part.moved(x, 0) for part in parts], [bowl().moved(x, 0)] if name == "g" else [], chips)
-        if name == "i":
-            extras["ember"] = spark().moved(x, 0)
-        if name == "g":
-            extras["ring"] = worn([bowl().moved(x, 0)], chips=[(x + 14, 188, 9, 4)])[0]
-        x += width + spacing + {"R": -14, "n": -2, "g": -9, "f": -12}.get(name, 0)
-    return letters, extras["ring"], extras["ember"], (0, 18, x - spacing + 2, 262)
+    """The whole title on one line: letters, ring, eyes, the small "and", and the box."""
+    vigil, rings, width = word("Vigil")
+    small, _, narrow = word("and", chips=False)
+    brood, _, wide = word("Brood")
+    k, gap = 0.44, 42
+    small = [part.scaled(k, 0, 200).moved(width + gap, 0) for part in small]
+    start = width + gap * 2 + narrow * k
+    return (
+        vigil + [part.moved(start, 0) for part in brood], rings,
+        [eye.moved(start, 0) for eye in eyes()], small, (-4, 18, start + wide + 3, 262))

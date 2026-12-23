@@ -107,8 +107,9 @@ struct SettingsView: View {
     private var notes: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("""
-                Ringfall collects no data. Settings and results stay on your device and go when you \
-                delete the app. There are no accounts, ads or analytics.
+                The game collects no data. Your settings and match history are kept on your device, and in \
+                your own backup if you make one. Deleting the app removes them from the device. There are \
+                no accounts, ads or analytics.
                 """)
             Text("Version \(version)")
         }

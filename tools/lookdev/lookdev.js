@@ -136,7 +136,7 @@ function buildMaps(state) {
     for (const [name, value] of Object.entries(values)) {
       const slot = { kind: 0, presence: 1, captured: 2, ghost: 3 }[name];
       if (slot !== undefined) cellA[at + slot] = value;
-      else cellB[at + { bounty: 0, flash: 1, mark: 2, lift: 3 }[name]] = value;
+      else cellB[at + { bounty: 0, flash: 1, mark: 2, press: 3 }[name]] = value;
     }
   }
   return { cellA, cellB, ground, stones };

@@ -221,7 +221,7 @@ nonisolated struct Motion: Equatable, Sendable {
 // MARK: - Variety
 
 nonisolated extension Point {
-    /// A number from 0 up to 1 that is always the same for this crossing.
+    /// A number from 0 up to 1 that is always the same for this square.
     func chance(_ salt: UInt64) -> Double {
         var x = UInt64(bitPattern: Int64(column)) &* 0x9E37_79B9_7F4A_7C15
         x ^= UInt64(bitPattern: Int64(row)) &* 0xC2B2_AE3D_27D4_EB4F
@@ -238,24 +238,25 @@ nonisolated extension Point {
     }
 }
 
-/// Broken blades, bones and rubble between the crossings. Always the same in one place.
+/// Broken blades, bones and rubble where the corners of squares meet, so that every
+/// empty square looks empty. Always the same in one place.
 nonisolated enum Dressing {
-    /// Props in the squares around a point. `kinds` is how many models there are.
+    /// Props at the corners around a point. `kinds` is how many models there are.
     static func props(around center: Point, reach: Int, kinds: Int) -> [PlacedUnit] {
         guard kinds > 0 else { return [] }
         var props: [PlacedUnit] = []
         for row in center.row - reach..<center.row + reach {
             for column in center.column - reach..<center.column + reach {
-                let square = Point(column: column, row: row)
-                guard square.chance(10) < 0.12 else { continue }
-                // Near the middle of the square, clear of the four crossings.
-                let x = Double(column) + 0.5 + (square.chance(11) - 0.5) * 0.24
-                let z = Double(row) + 0.5 + (square.chance(12) - 0.5) * 0.24
+                // The corner at the lower right of this square.
+                let corner = Point(column: column, row: row)
+                guard corner.chance(10) < 0.12 else { continue }
+                let x = Double(column) + 0.5 + (corner.chance(11) - 0.5) * 0.24
+                let z = Double(row) + 0.5 + (corner.chance(12) - 0.5) * 0.24
                 var instance = UnitInstance()
-                instance.place = SIMD4(Float(x), 0, Float(z), Float(square.chance(13) * 2 * .pi))
-                instance.pose.w = Float(0.8 + 0.35 * square.chance(14))
-                instance.look.y = Float(square.chance(15))
-                props.append(PlacedUnit(model: .prop(min(Int(square.chance(16) * Double(kinds)), kinds - 1)), instance: instance))
+                instance.place = SIMD4(Float(x), 0, Float(z), Float(corner.chance(13) * 2 * .pi))
+                instance.pose.w = Float(0.8 + 0.35 * corner.chance(14))
+                instance.look.y = Float(corner.chance(15))
+                props.append(PlacedUnit(model: .prop(min(Int(corner.chance(16) * Double(kinds)), kinds - 1)), instance: instance))
             }
         }
         return props

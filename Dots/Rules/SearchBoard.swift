@@ -1,10 +1,10 @@
 /// A compact copy of the board for reading ahead, many times faster than `Board`.
 ///
-/// It covers 64 × 64 crossings, one bit each, and follows the same rules for placing
+/// It covers 64 × 64 squares, one bit each, and follows the same rules for placing
 /// dots. Skills are left out: apply those to a `Board` first.
 nonisolated struct SearchBoard: Sendable {
     static var size: Int { 64 }
-    /// Dots closer to the edge than this could need crossings that aren't there.
+    /// Dots closer to the edge than this could need squares that aren't there.
     static var margin: Int { Window.reach + 1 }
 
     typealias Rows = [UInt64]
@@ -16,12 +16,12 @@ nonisolated struct SearchBoard: Sendable {
         let worth: Int
         /// Dots still missing from that loop, or `Window.limit + 1` if it takes more.
         var distance: Int
-        /// The empty crossings that would finish it, as bits of the window around `cell`.
+        /// The empty squares that would finish it, as bits of the window around `cell`.
         var missing: UInt128
-        /// Whether a second crossing would finish a loop at once, so that one block won't do.
+        /// Whether a second square would finish a loop at once, so that one block won't do.
         var hasSpare = false
 
-        /// Calls `body` with each missing crossing.
+        /// Calls `body` with each missing square.
         func forEachMissing(_ body: (Int) -> Void) {
             var rest = missing
             while rest != 0 {
@@ -31,7 +31,7 @@ nonisolated struct SearchBoard: Sendable {
         }
     }
 
-    /// The crossing at the top left.
+    /// The square at the top left.
     let origin: Point
     let target: Int
     /// Players are 0 for black and 1 for red.
@@ -49,7 +49,7 @@ nonisolated struct SearchBoard: Sendable {
     private var land: [Rows]
     private(set) var active: [Rows]
     private var walls: Rows
-    /// Empty crossings that are in play.
+    /// Empty squares that are in play.
     private(set) var open: Rows
     private var ghosts: Rows
     private var bounties: Rows
@@ -149,7 +149,7 @@ nonisolated struct SearchBoard: Sendable {
 
     // MARK: - Placing
 
-    /// The same steps as `Board.place(at:)`. The crossing must be open.
+    /// The same steps as `Board.place(at:)`. The square must be open.
     mutating func place(at cell: Int) {
         let (player, rival) = (current, 1 - current)
         dots[player].insert(cell)
@@ -236,7 +236,7 @@ nonisolated struct SearchBoard: Sendable {
 
     private static var rowRange: Range<Int> { 0..<size }
 
-    /// Works out a row's active dots and open crossings again after its land has changed.
+    /// Works out a row's active dots and open squares again after its land has changed.
     private mutating func refresh(_ row: Int) {
         for player in 0..<2 {
             active[player][row] = dots[player][row] & (~land[1 - player][row] | ghosts[row])
@@ -442,10 +442,10 @@ nonisolated extension UInt64 {
     }
 }
 
-/// The crossings around one dot, for finding the loop its opponent could finish soonest.
+/// The squares around one dot, for finding the loop its opponent could finish soonest.
 ///
 /// The idea is the same as in `LoopFinder`: a path goes around the dot exactly when it
-/// crosses a line drawn from it an odd number of times. Here a whole set of crossings
+/// crosses a line drawn from it an odd number of times. Here a whole set of squares
 /// moves one step at a time, as the bits of one number.
 nonisolated struct Window: Sendable {
     /// How far from the dot a loop may reach.
@@ -454,7 +454,7 @@ nonisolated struct Window: Sendable {
     /// Loops missing more dots than this aren't worth knowing about yet.
     static var limit: Int { 4 }
 
-    /// Crossings the player holds, and ones they could still take.
+    /// Squares the player holds, and ones they could still take.
     private let own: UInt128
     private var open: UInt128
 
@@ -485,7 +485,7 @@ nonisolated struct Window: Sendable {
         return 1 << UInt128(row * width + column)
     }
 
-    /// The crossings missing from the shortest loop, or nil if it takes more than `limit`.
+    /// The squares missing from the shortest loop, or nil if it takes more than `limit`.
     func shortestLoop(limit: Int = Self.limit) -> UInt128? {
         var best: UInt128?
         var limit = limit
@@ -499,12 +499,12 @@ nonisolated struct Window: Sendable {
         return best
     }
 
-    /// The crossings missing from the shortest loop through one crossing.
+    /// The squares missing from the shortest loop through one square.
     func loop(through start: UInt128, limit: Int) -> UInt128? {
         guard (own | open) & start != 0 else { return nil }
         let toll = open & start != 0 ? 1 : 0
         guard toll <= limit else { return nil }
-        // Crossings reached after crossing the line an even and an odd number of times.
+        // Squares reached after crossing the line an even and an odd number of times.
         var reached = Sides(even: start, odd: 0)
         var entries = Entries()
         while true {
@@ -525,7 +525,7 @@ nonisolated struct Window: Sendable {
         }
     }
 
-    /// Walks back from the end of a loop, noting the empty crossing taken at each step.
+    /// Walks back from the end of a loop, noting the empty square taken at each step.
     private func missing(from start: UInt128, entries: Entries) -> UInt128 {
         var missing = open & start
         var here = Sides(even: 0, odd: start)
@@ -551,7 +551,7 @@ nonisolated struct Window: Sendable {
         return missing
     }
 
-    /// The crossings first reached at each cost. A plain array would need memory of its
+    /// The squares first reached at each cost. A plain array would need memory of its
     /// own thousands of times a move.
     private struct Entries {
         private var storage = (Sides.none, Sides.none, Sides.none, Sides.none)
@@ -609,7 +609,7 @@ nonisolated struct Window: Sendable {
         private static var all: UInt128 { 0x1ffffffffffffffffffffffffffffff }
         private static var firstColumn: UInt128 { 0x4008010020040080100200400801 }
         private static var lastColumn: UInt128 { 0x1002004008010020040080100200400 }
-        /// The crossings just above and just below the line.
+        /// The squares just above and just below the line.
         private static var upper: UInt128 { 0x3e000000000000000 }
         private static var lower: UInt128 { 0x1f800000000000000000 }
     }

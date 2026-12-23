@@ -277,7 +277,7 @@ struct BoardStageTests {
 
     // MARK: Fingers
 
-    @Test func tapsMeanTheCrossingUnderTheFinger() {
+    @Test func tapsMeanTheSquareUnderTheFinger() {
         for size in [SIMD2(390.0, 844.0), SIMD2(1194, 834)] {
             let stage = makeStage(width: size.x, height: size.y)
             stage.advance(by: 0.1)
@@ -301,7 +301,7 @@ struct BoardStageTests {
         }
     }
 
-    @Test func aFighterDoesNotTakeTheTapMeantForTheCrossingBehindIt() {
+    @Test func aFighterDoesNotTakeTheTapMeantForTheSquareBehindIt() {
         let stage = makeStage()
         var board = Board()
         play([(0, -3)], on: &board, stage: stage)
@@ -345,8 +345,9 @@ struct BoardStageTests {
         stage.advance(by: 0.1)
         stage.advance(by: 0.1)
         #expect(cell(1, 1, on: stage).a == SIMD4(1, 0.5, 0, 0))
+        #expect(cell(1, 1, on: stage).b == SIMD4(0, 0, 0, 1))
         #expect(stage.units().map(\.instance.state.w) == [0.5])
-        // Sliding onto another crossing moves it.
+        // Sliding onto another square moves it.
         stage.pressBegan(at: spot(2, 1, on: stage))
         #expect(cell(1, 1, on: stage).a == .zero)
         stage.advance(by: 0.1)
@@ -760,14 +761,14 @@ struct BoardStageTests {
         #expect(unit(0, 0, on: stage)?.state.w ?? 1 < 1)
     }
 
-    @Test func dressingStaysOffTheCrossings() {
+    @Test func dressingLiesAtTheCornersOfSquares() {
         let props = Dressing.props(around: Point(column: 16, row: -32), reach: 40, kinds: 3)
         #expect(props.count > 400 && props.count < 1_200)
         #expect(props == Dressing.props(around: Point(column: 16, row: -32), reach: 40, kinds: 3))
         for prop in props {
             let place = SIMD2(prop.instance.place.x, prop.instance.place.z)
-            let offset = place - place.rounded(.toNearestOrEven)
-            #expect((offset * offset).sum() > 0.25)
+            let corner = place - place.rounded(.down) - 0.5
+            #expect(abs(corner.x) < 0.13 && abs(corner.y) < 0.13)
         }
         #expect(Dressing.props(around: Point(column: 0, row: 0), reach: 40, kinds: 0).isEmpty)
     }

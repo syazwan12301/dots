@@ -4,7 +4,7 @@ import SwiftUI
 struct Gain: Identifiable {
     let id = UUID()
     let points: Int
-    /// The crossing nearest the middle of the captured ground.
+    /// The square nearest the middle of the captured ground.
     let spot: Point
     /// How long the board takes until the ground gives way, in seconds.
     let delay: Double

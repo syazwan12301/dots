@@ -155,20 +155,32 @@ final class BoardRenderer: NSObject, MTKViewDelegate {
     // MARK: - Pictures
 
     /// Draws the stage as it is now into a picture. For sharing, and for tests, which
-    /// can't take a snapshot of a Metal view. Waits for the GPU.
-    static func image(of stage: BoardStage, width: Int, height: Int, quality: Int = 2) -> CGImage? {
-        guard width > 0, height > 0, let device = MTLCreateSystemDefaultDevice(),
-              let resources = try? BoardResources.shared ?? BoardResources(device: device),
-              let queue = device.makeCommandQueue(), let commands = queue.makeCommandBuffer(),
-              let slot = FrameSlot(device: device), let shadows = ShadowMaps(device: device),
-              let textures = FrameTextures(device: device, width: width, height: height, scale: 1, upscales: false, usesTileMemory: false),
-              let picture = device.makeTexture(descriptor: .target(.bgra8Unorm, width: width, height: height))
-        else { return nil }
+    /// can't take a snapshot of a Metal view. Waits for the GPU. Throws what went wrong.
+    static func image(of stage: BoardStage, width: Int, height: Int, quality: Int = 2) throws -> CGImage {
+        /// Says what is missing, or a failure would be hard to find on another computer.
+        func need<Value>(_ value: Value?, _ name: String) throws -> Value {
+            guard let value else { throw PictureProblem.missing(name) }
+            return value
+        }
+        guard width > 0, height > 0 else { throw PictureProblem.missing("a size") }
+        let device = try need(MTLCreateSystemDefaultDevice(), "a Metal device")
+        let resources = try BoardResources.shared ?? BoardResources(device: device)
         BoardResources.shared = resources
         stage.catalog = resources.library.catalog
-        guard let work = FrameWork(
-            stage: stage, resources: resources, textures: textures, shadows: shadows, slot: slot, quality: quality, seed: 0.5)
-        else { return nil }
+        let commands = try need(device.makeCommandQueue()?.makeCommandBuffer(), "a command buffer")
+        let slot = try need(FrameSlot(device: device), "the maps")
+        let shadows = try need(ShadowMaps(device: device), "a shadow map")
+        let textures = try need(
+            FrameTextures(
+                device: device, width: width, height: height, scale: 1, upscales: false, usesTileMemory: false),
+            "the textures to draw into")
+        let picture = try need(
+            device.makeTexture(descriptor: .target(.bgra8Unorm, width: width, height: height)), "the picture")
+        let work = try need(
+            FrameWork(
+                stage: stage, resources: resources, textures: textures, shadows: shadows, slot: slot,
+                quality: quality, seed: 0.5),
+            "the frame's buffers")
         work.encodeScene(into: commands)
         let target = MTLRenderPassDescriptor()
         target.colorAttachments[0].texture = picture
@@ -178,8 +190,9 @@ final class BoardRenderer: NSObject, MTKViewDelegate {
 
         // Private textures can't be read directly on every device, but buffers can.
         let rowBytes = (width * 4 + 255) / 256 * 256
-        guard let buffer = device.makeBuffer(length: rowBytes * height, options: .storageModeShared),
-              let copy = commands.makeBlitCommandEncoder() else { return nil }
+        let buffer = try need(
+            device.makeBuffer(length: rowBytes * height, options: .storageModeShared), "a buffer to read from")
+        let copy = try need(commands.makeBlitCommandEncoder(), "a blit encoder")
         copy.copy(
             from: picture, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0),
             sourceSize: MTLSize(width: width, height: height, depth: 1), to: buffer,
@@ -188,18 +201,23 @@ final class BoardRenderer: NSObject, MTKViewDelegate {
         commands.commit()
         commands.waitUntilCompleted()
         guard commands.status == .completed else {
-            logger.error("The picture failed: \(String(describing: commands.error))")
-            return nil
+            throw PictureProblem.failed(String(describing: commands.error))
         }
 
         let data = Data(bytes: buffer.contents(), count: rowBytes * height)
-        guard let provider = CGDataProvider(data: data as CFData),
-              let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let provider = try need(CGDataProvider(data: data as CFData), "a data provider")
+        let space = try need(CGColorSpace(name: CGColorSpace.sRGB), "a color space")
         let info = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue
-        return CGImage(
+        let image = CGImage(
             width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: rowBytes,
             space: space, bitmapInfo: CGBitmapInfo(rawValue: info), provider: provider, decode: nil,
             shouldInterpolate: true, intent: .defaultIntent)
+        return try need(image, "an image")
+    }
+
+    enum PictureProblem: Error {
+        case missing(String)
+        case failed(String)
     }
 }
 
@@ -277,7 +295,7 @@ nonisolated struct BoardResources {
 
     /// Loads them off the main thread.
     @concurrent static func build() async throws -> sending BoardResources {
-        guard let device = MTLCreateSystemDefaultDevice() else { throw BoardPipelines.Unavailable() }
+        guard let device = MTLCreateSystemDefaultDevice() else { throw BoardPipelines.Unavailable(what: "a Metal device") }
         return try BoardResources(device: device)
     }
 }
@@ -308,7 +326,9 @@ nonisolated struct BoardPipelines {
     let solid: any MTLDepthStencilState
     let seeThrough: any MTLDepthStencilState
 
-    struct Unavailable: Error {}
+    struct Unavailable: Error {
+        let what: String
+    }
 
     static let sceneFormat = MTLPixelFormat.rgba16Float
     static let depthFormat = MTLPixelFormat.depth32Float
@@ -327,10 +347,10 @@ nonisolated struct BoardPipelines {
     private enum Blending { case none, add, over }
 
     init(device: any MTLDevice) throws {
-        guard let library = device.makeDefaultLibrary() else { throw Unavailable() }
+        guard let library = device.makeDefaultLibrary() else { throw Unavailable(what: "the shaders") }
 
         func function(_ name: String) throws -> any MTLFunction {
-            guard let function = library.makeFunction(name: name) else { throw Unavailable() }
+            guard let function = library.makeFunction(name: name) else { throw Unavailable(what: name) }
             return function
         }
 
@@ -398,9 +418,9 @@ nonisolated struct BoardPipelines {
         let depth = MTLDepthStencilDescriptor()
         depth.depthCompareFunction = .lessEqual
         depth.isDepthWriteEnabled = true
-        guard let solid = device.makeDepthStencilState(descriptor: depth) else { throw Unavailable() }
+        guard let solid = device.makeDepthStencilState(descriptor: depth) else { throw Unavailable(what: "a depth state") }
         depth.isDepthWriteEnabled = false
-        guard let seeThrough = device.makeDepthStencilState(descriptor: depth) else { throw Unavailable() }
+        guard let seeThrough = device.makeDepthStencilState(descriptor: depth) else { throw Unavailable(what: "a depth state") }
         self.solid = solid
         self.seeThrough = seeThrough
     }

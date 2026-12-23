@@ -310,7 +310,7 @@ nonisolated enum ComputerPlayer {
         return (lead - reply.gain) * 100 + Int(Double(nextThreat * 25) * style.attack) + shape
     }
 
-    /// Scores intersections that would extend the computer's shortest loops or
+    /// Scores squares that would extend the computer's shortest loops or
     /// break the opponent's. The closer a loop is to done, the more it matters.
     private static func planValues(on board: Board, style: Style) -> [Point: Int] {
         let me = board.current

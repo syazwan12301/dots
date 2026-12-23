@@ -44,7 +44,7 @@ final class BoardStage {
     var selectedSkill: Skill? {
         didSet { if selectedSkill != oldValue { onChange?() } }
     }
-    /// Called when VoiceOver uses a skill on a crossing.
+    /// Called when VoiceOver uses a skill on a square.
     @ObservationIgnored var onSkill: ((Skill, Point) -> Void)?
 
     private(set) var board = Board()
@@ -89,7 +89,7 @@ final class BoardStage {
     @ObservationIgnored var reducesMotion = false {
         didSet { if reducesMotion != oldValue { camera.reducesMotion = reducesMotion } }
     }
-    /// Keeps the camera from breathing, so that crossings stay under a VoiceOver finger.
+    /// Keeps the camera from breathing, so that squares stay under a VoiceOver finger.
     @ObservationIgnored var holdsStill: Bool {
         get { camera.holdsStill }
         set { camera.holdsStill = newValue }
@@ -230,28 +230,28 @@ final class BoardStage {
             ], margin: controlsHeight)
     }
 
-    /// Glides until a crossing is in the middle. The camera keeps the zoom from then on.
+    /// Glides until a square is in the middle. The camera keeps the zoom from then on.
     func focus(on point: Point, zoom: Double? = nil) {
         camera.look(at: point.spot, zoom: zoom)
     }
 
-    /// Where a crossing is in the view right now, in points from the top left. Nil when
+    /// Where a square is in the view right now, in points from the top left. Nil when
     /// it is off screen, while the menus show, and before the first frame.
     func screenPoint(of point: Point) -> CGPoint? {
         clock == 0 ? nil : place(of: point, in: camera.sight)
     }
 
-    /// Where a crossing is once the camera has come to rest.
+    /// Where a square is once the camera has come to rest.
     func restingPoint(of point: Point) -> CGPoint? {
         place(of: point, in: camera.settledSight(at: camera.destination))
     }
 
-    /// The crossing at a place in the view once the camera has come to rest.
-    func restingCrossing(at place: CGPoint) -> Point {
+    /// The square at a place in the view once the camera has come to rest.
+    func restingSquare(at place: CGPoint) -> Point {
         Point(nearest: camera.settledSight(at: camera.destination).floor(at: SIMD2(place.x, place.y)))
     }
 
-    /// Brings a crossing into the clear part of the view at once.
+    /// Brings a square into the clear part of the view at once.
     func show(_ point: Point) {
         guard !isVisible(point) else { return }
         camera.look(at: point.spot)
@@ -367,7 +367,7 @@ final class BoardStage {
     /// Turns fighters towards their enemies. A ring that closes strikes, then braces, and
     /// the winners cheer.
     private func updatePoses(isAnimated: Bool, prisoners: [Point], delay: Double, outlines: [CaptureOutline]) {
-        // The middle of the captured crossings next to each member of a ring.
+        // The middle of the captured squares next to each member of a ring.
         var insides: [Point: SIMD2<Double>] = [:]
         for (capture, outline) in zip(board.captures, outlines) {
             for point in Set(outline.lines.flatMap { [$0.start, $0.end] }) where insides[point] == nil {
@@ -510,6 +510,8 @@ final class BoardStage {
             a.x = Piece.Kind.fighter(board.current).code
             a.y = Float(0.5 * press.strength.value(at: clock))
         }
+        // The whole slab under a finger lights up.
+        if let press, press.point == point { b.w = Float(press.strength.value(at: clock)) }
         if targets.contains(point) {
             b.z = hasSmallTargets && press?.point != point ? 0.5 : 1
         }
@@ -617,27 +619,27 @@ final class BoardStage {
 
     // MARK: - Fingers
 
-    /// The crossing a tap at a spot in the view means, or nil if it lands on something
+    /// The square a tap at a spot in the view means, or nil if it lands on something
     /// that can't be chosen.
     func choice(at spot: SIMD2<Double>) -> Point? {
         guard acceptsMoves, !isHero, !board.isFinished else { return nil }
         let sight = camera.sight
         let ray = sight.ray(through: spot)
         let floor = sight.floor(at: spot)
-        let crossing = Point(nearest: floor)
+        let square = Point(nearest: floor)
         // The ground comes first: fighters are tall, and one in front mustn't take a tap
-        // meant for the crossing behind it.
-        guard !targets.isEmpty else { return board.isLegal(crossing) ? crossing : nil }
-        if targets.contains(crossing) { return crossing }
-        return pieceHit(by: ray, from: sight.position, near: crossing)
+        // meant for the square behind it.
+        guard !targets.isEmpty else { return board.isLegal(square) ? square : nil }
+        if targets.contains(square) { return square }
+        return pieceHit(by: ray, from: sight.position, near: square)
     }
 
     /// The closest target a ray hits before it reaches the ground.
-    private func pieceHit(by ray: SIMD3<Double>, from start: SIMD3<Double>, near crossing: Point) -> Point? {
+    private func pieceHit(by ray: SIMD3<Double>, from start: SIMD3<Double>, near square: Point) -> Point? {
         var closest: (point: Point, depth: Double)?
         for row in -2...2 {
             for column in -2...2 {
-                let point = Point(column: crossing.column + column, row: crossing.row + row)
+                let point = Point(column: square.column + column, row: square.row + row)
                 guard targets.contains(point), let piece = pieces[point], !piece.isLeaving else { continue }
                 let (radius, height) = (0.32, 1.0)
                 // An upright cylinder: where the ray passes between its floor and top.
@@ -685,7 +687,7 @@ final class BoardStage {
         }
     }
 
-    /// Does what a tap on a crossing does.
+    /// Does what a tap on a square does.
     func choose(_ point: Point) {
         guard acceptsMoves, !isHero, !board.isFinished else { return }
         if targets.isEmpty {
@@ -853,7 +855,8 @@ private nonisolated extension UnitInstance {
     }
 }
 
-/// Captured ground at one crossing and in the square to its lower right.
+/// Captured ground at one square, and in the patch between its middle and those of the
+/// squares to the right, below, and to the lower right.
 private nonisolated struct Ground: Equatable, Sendable {
     struct Shape: Equatable, Sendable {
         /// For each player, the part of the square they hold: 0 none, 1 all of it, and
@@ -912,7 +915,7 @@ private nonisolated extension [Point: Ground.Shape] {
 }
 
 /// The three pictures the shader reads the board from: 128×128 texels that repeat, so
-/// a crossing's texel is its column and row modulo 128.
+/// a square's texel is its column and row modulo 128.
 nonisolated struct BoardMaps: Sendable {
     typealias Texel = SIMD4<Float16>
 

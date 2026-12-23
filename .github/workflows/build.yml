@@ -48,7 +48,26 @@ jobs:
           TEST_RUNNER_SNAPSHOT_DIR="$RUNNER_TEMP/shots" xcodebuild test \
             -project Dots.xcodeproj -scheme Dots \
             -destination "id=$regular" -destination "id=$duo" -destination "id=$ipad" \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO
+            -derivedDataPath build -resultBundlePath "$RUNNER_TEMP/tests.xcresult" CODE_SIGNING_ALLOWED=NO
+
+      - name: Explain failed tests
+        if: failure()
+        run: |
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/tests.xcresult" \
+            | jq -r '.testFailures[]? | [.testName, .failureText] | @tsv' | sort | uniq -c | cut -c1-600
+
+      # Small copies in the log, so they can be seen even when artifact storage is full.
+      # Decode one with: base64 -d
+      - name: Pictures
+        if: "!cancelled()"
+        run: |
+          mkdir -p "$RUNNER_TEMP/small"
+          for shot in "$RUNNER_TEMP"/shots/*.png; do
+            [ -e "$shot" ] || continue
+            name=$(basename "$shot" .png)
+            sips -s format jpeg -s formatOptions 60 -Z 1000 "$shot" --out "$RUNNER_TEMP/small/$name.jpg" > /dev/null
+            echo "PICTURE $name $(base64 -i "$RUNNER_TEMP/small/$name.jpg" | tr -d '\n')"
+          done
 
       - name: Build for iPhone (unsigned)
         run: |
@@ -60,10 +79,13 @@ jobs:
           (cd dist && zip -qry Dots-unsigned.ipa Payload)
           ditto -c -k --keepParent build/Build/Products/Debug-iphonesimulator/Dots.app dist/Dots-simulator.zip
 
+      # Storage for these is limited, so a full one shouldn't fail the build.
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: "!cancelled()"
+        continue-on-error: true
         with:
           name: dots
+          retention-days: 7
           path: |
             ${{ runner.temp }}/shots/*.png
             dist/*.ipa

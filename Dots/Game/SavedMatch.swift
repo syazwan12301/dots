@@ -12,7 +12,7 @@ nonisolated struct FinishedMatch: Codable, Equatable, Sendable {
     let winner: Player
     let blackScore: Int
     let redScore: Int
-    /// Dots placed by hand, not counting those a skill added.
+    /// Fighters placed by hand, not counting those a skill added.
     let length: Int
     /// For playing it again, or nil if it comes from a version with other rules.
     let record: MatchRecord?
@@ -58,7 +58,7 @@ nonisolated struct MatchSummary: Codable, Equatable, Sendable {
     /// Wins against the computer or a Keeper since the last loss to one.
     private(set) var streak = 0
     private(set) var bestStreak = 0
-    /// The fewest dots, from both sides, in such a win.
+    /// The fewest fighters, from both sides, in such a win.
     private(set) var shortestWin: Int?
 
     fileprivate mutating func add(_ match: FinishedMatch) {

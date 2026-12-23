@@ -7,7 +7,7 @@ import Testing
 struct FeedbackTests {
     @Test(arguments: Feedback.Sound.allCases.flatMap(\.files))
     func soundIsInTheApp(name: String) throws {
-        let url = try #require(Bundle.main.url(forResource: name, withExtension: "wav"))
+        let url = try #require(Bundle.main.url(forResource: name, withExtension: "m4a"))
         let file = try AVAudioFile(forReading: url)
         #expect(file.length > 0)
         #expect(file.processingFormat.sampleRate == 48_000)

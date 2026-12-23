@@ -1,8 +1,9 @@
-"""Builds the things lying between the crossings, with one shared set of textures.
+"""Builds the things lying where the corners of squares meet, with one shared set of textures.
 
     python3 props.py <cache folder> <file with Blender's human base meshes> [--draft | --look <picture>] [names]
 
-Everything is low (under 0.25) and stays within 0.36 of the middle of its square.
+They are modelled a little large, for sharper shapes, and shrunk on export to fit between four fighters: within 0.28 of the
+corner and under 0.16 tall.
 """
 import math
 import os
@@ -22,6 +23,7 @@ import stone  # noqa: E402
 
 CACHE = sys.argv[1]
 TRIANGLES = 1450
+SHRINK = 0.66
 
 
 # Materials
@@ -174,11 +176,11 @@ def place(ob, at=(0, 0, 0), turn=(0, 0, 0), scale=1.0):
     return ob
 
 
-def cut(ob, at, normal, keep="below"):
+def cut(ob, at, normal, keep="below", fill=True):
     stone.select([ob])
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.mesh.bisect(plane_co=at, plane_no=normal, use_fill=True, clear_outer=keep == "below", clear_inner=keep != "below")
+    bpy.ops.mesh.bisect(plane_co=at, plane_no=normal, use_fill=fill, clear_outer=keep == "below", clear_inner=keep != "below")
     bpy.ops.object.mode_set(mode="OBJECT")
     return ob
 
@@ -318,22 +320,18 @@ def bones(rng):
         ob.matrix_world = worlds[name]
         for m in ob.modifiers:
             if m.type == "SUBSURF":
-                m.levels = 0 if len(ob.data.polygons) > 9000 else 1
+                m.levels = m.render_levels = 0 if len(ob.data.polygons) > 9000 else 1
     bone = paint("bone", (0.27, 0.245, 0.2), 0.75, 0, 0.3, tint=(1, 1, 1), amount=0.95, low=0.035)
 
     def group(name, *keys):
         found = [o for n, o in parts.items() if any(k in n.lower() for k in keys)]
+        points, faces = [], []
         for ob in found:
-            for m in list(ob.modifiers):
-                if m.type not in ("SUBSURF", "MIRROR"):
-                    ob.modifiers.remove(m)
-            stone.select([ob])
-            bpy.ops.object.convert(target="MESH")
-        one = stone.joined(found, name)
-        one.data.materials.clear()
-        one.data.materials.append(bone)
-        for f in one.data.polygons:
-            f.material_index = 0
+            solid = ob.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh()
+            faces += [[v + len(points) for v in f.vertices] for f in solid.polygons]
+            points += [ob.matrix_world @ v.co for v in solid.vertices]
+            ob.to_mesh_clear()
+        one = mesh(name, points, faces, bone)
         box = np.array([v.co for v in one.data.vertices])
         place(one, tuple(-(box.min(0) + box.max(0)) / 2))
         return one
@@ -343,7 +341,7 @@ def bones(rng):
     ribs = group("ribs", "ripcage", "spine_thoracic")
     place(ribs, turn=(math.radians(-84), 0, 0), scale=0.72)
     ribs = place(ribs, (0.07, 0.08, 0.015), (math.radians(4), math.radians(10), math.radians(38)))
-    cut(ribs, (0, 0, 0.0), (0, 0, 1), "above")
+    cut(ribs, (0, 0, 0.0), (0, 0, 1), "above", False)  # filling so many holes takes gigabytes
     thigh = group("thigh", "femur.l")
     place(thigh, (0.19, -0.13, 0.02), (math.radians(90), 0, math.radians(62)), 0.62)
     arm = group("arm", "humerus.r")
@@ -507,9 +505,10 @@ if __name__ == "__main__":
             bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
         low = lighten(high, "prop-" + make.__name__, way)
         points = np.array([v.co for v in low.data.vertices])
-        assert np.ptp(points, axis=0).max() < 1, low.name
-        print(low.name, "triangles", sum(len(f.vertices) - 2 for f in low.data.polygons), "tall %.3f" % points[:, 2].max(),
-              "reach %.3f" % np.hypot(points[:, 0], points[:, 1]).max(), flush=True)
+        if np.ptp(points, axis=0).max() > 1:
+            raise ValueError(low.name + " is too big")
+        print(low.name, "triangles", sum(len(f.vertices) - 2 for f in low.data.polygons), "tall %.3f" % (points[:, 2].max() * SHRINK),
+              "reach %.3f" % (np.hypot(points[:, 0], points[:, 1]).max() * SHRINK), flush=True)
         # Side by side, so that no ray meets a neighbour.
         for ob in [low, *high]:
             ob.location = (len(lows) % 3 * 0.85, -(len(lows) // 3) * 0.85, 0)
@@ -524,4 +523,4 @@ if __name__ == "__main__":
     bake.bake(lows, "props", high=highs, size=1024 if draft else 2048, cage=0.012, rays=0.03, occlusion=8 if draft else 14)
     for low in lows:
         low.location = (0, 0, 0)
-        export.export_prop([low], f"{HERE}/../../../Dots/Models/{low.name}.unit")
+        export.export_prop([low], f"{HERE}/../../../Dots/Models/{low.name}.unit", scale=SHRINK)

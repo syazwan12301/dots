@@ -51,7 +51,7 @@ nonisolated extension Board {
 // MARK: - Saving
 
 /// The actions are saved as one line of text, which is far smaller than a list of
-/// objects: `3,-4` places a dot, `devour@3,-4` and `clone` use a skill, and `-` is a
+/// objects: `3,-4` places a fighter, `devour@3,-4` and `clone` use a skill, and `-` is a
 /// missed turn.
 nonisolated extension MatchRecord: Codable {
     private enum CodingKeys: String, CodingKey {
@@ -171,7 +171,7 @@ nonisolated extension MatchRecord.Action {
 
 nonisolated extension Point {
     /// Farther out than anyone will drag the board. Damaged numbers beyond it could
-    /// overflow, or take forever to search for loops.
+    /// overflow, or take forever to search for rings.
     private static let reach = -100_000...100_000
 
     fileprivate init?(code: Substring) {
@@ -197,7 +197,7 @@ nonisolated struct MatchReplay: Sequence, IteratorProtocol, Sendable {
         let action: MatchRecord.Action
         let before: Board
         let board: Board
-        /// Whether this set one of the winning loop's stones, or closed it.
+        /// Whether this placed one of the winning ring's fighters, or closed it.
         let isKey: Bool
         /// How long to wait before showing this step.
         let pause: Duration
@@ -218,21 +218,21 @@ nonisolated struct MatchReplay: Sequence, IteratorProtocol, Sendable {
         self.init(record, from: 0, keys: [], start: record.start)
     }
 
-    /// From the first stone of the winning loop to the end, or nil if nobody has won.
+    /// From the first fighter of the winning ring to the end, or nil if nobody has won.
     init?(winningLoopOf record: MatchRecord) {
         guard let end = record.board(), let winner = end.winner else { return nil }
         var last = record.start
         for action in record.actions.dropLast() { _ = last.apply(action) }
 
-        // The areas the last action took, and the stones that close them.
+        // The areas the last action took, and the fighters round them.
         let taken = end.captures.filter { $0.player == winner && !last.captures.contains($0) }
         let loop = Set(taken.flatMap { capture in
             capture.region.flatMap(\.sideNeighbors).filter { !capture.region.contains($0) }
         })
         guard !loop.isEmpty else { return nil }
 
-        // When each of those stones came to stay. One that was lost and set again
-        // counts from the last time.
+        // When each of those fighters came to stay. One that was lost and placed
+        // again counts from the last time.
         var arrivals: [Point: Int] = [:]
         var board = record.start
         for (index, action) in record.actions.enumerated() {
@@ -259,7 +259,7 @@ nonisolated struct MatchReplay: Sequence, IteratorProtocol, Sendable {
         self.keys = keys
         actions = record.actions
         board = start
-        // The loop's own stones get time to land, and the rest pass quickly. A long
+        // The ring's own fighters get time to land, and the rest pass quickly. A long
         // match speeds up, so that it stays worth watching.
         let others = actions.count - index - keys.count
         if keys.isEmpty {

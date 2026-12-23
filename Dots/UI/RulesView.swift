@@ -54,8 +54,8 @@ struct RulesView: View {
 
 /// Every rule with a real position from the game, then every skill. Two columns where there is room.
 struct RulesContent: View {
-    /// A loop with room for two dots inside.
-    private static let loop = [(3, 0), (4, 1), (4, 2), (3, 3), (2, 2), (2, 1)]
+    /// A ring with room for two fighters inside.
+    private static let ring = [(3, 0), (4, 1), (4, 2), (3, 3), (2, 2), (2, 1)]
 
     private let columns = [GridItem(.adaptive(minimum: 320, maximum: 480), spacing: 40, alignment: .top)]
 
@@ -63,33 +63,33 @@ struct RulesContent: View {
         VStack(spacing: 44) {
             LazyVGrid(columns: columns, spacing: 44) {
                 RuleSection(
-                    title: "Place a dot",
-                    text: "Take turns. Tap any empty crossing to place one dot. The board never ends: drag to move, pinch to zoom."
+                    title: "Send a fighter",
+                    text: "Take turns. Tap any empty square to send one fighter there. The field never ends: drag to move, pinch to zoom."
                 ) {
                     MiniBoard(
                         board: Board(black: [(2, 1), (3, 2)], red: [(4, 1), (2, 3), (5, 2)]),
                         columns: 7, rows: 4, mark: Point(column: 3, row: 1))
                 }
                 RuleSection(
-                    title: "Close a loop",
-                    text: "Dots link in all eight directions. Close a loop around enemy dots and you capture them, 1 point each. Captured ground is out of play."
+                    title: "Close the ring",
+                    text: "Your fighters link with every neighbor, corners too. Close a ring around enemies and they are captured: turned to stone, 1 point each. Captured ground is out of play."
                 ) {
                     MiniBoard(
-                        board: Board(black: Self.loop, red: [(3, 1), (3, 2), (5, 3), (1, 0), (5, 0)]),
+                        board: Board(black: Self.ring, red: [(3, 1), (3, 2), (5, 3), (1, 0), (5, 0)]),
                         columns: 7, rows: 4)
                 }
                 RuleSection(
-                    title: "An empty loop waits",
-                    text: "You can still play inside it. An enemy dot placed there is captured, unless it captures part of the loop first."
+                    title: "An empty ring waits",
+                    text: "You can still play inside it. An enemy sent there is captured, unless it captures part of the ring first."
                 ) {
                     MiniBoard(
-                        board: Board(black: Self.loop, red: [(1, 1), (5, 2)]),
+                        board: Board(black: Self.ring, red: [(1, 1), (5, 2)]),
                         columns: 7, rows: 4,
-                        emptyLoop: Self.loop.map { Point(column: $0.0, row: $0.1) })
+                        emptyRing: Self.ring.map { Point(column: $0.0, row: $0.1) })
                 }
                 RuleSection(
                     title: "Take them back",
-                    text: "Capture an enemy loop and your own dots inside go free. A loop that loses a dot opens too. Captured dots can’t be part of a loop."
+                    text: "Capture an enemy ring and your own fighters inside go free. A ring that loses a fighter opens too. Captured fighters can’t hold a ring."
                 ) {
                     MiniBoard(
                         board: Board(
@@ -98,17 +98,17 @@ struct RulesContent: View {
                         columns: 7, rows: 5)
                 }
                 RuleSection(
-                    title: "Reach the target first",
-                    text: "You choose the target before the match. Your score is the dots you hold captured now, so it can fall again. The first light to reach the middle wins."
+                    title: "Reach the score first",
+                    text: "You choose the score to win before the match. It counts the enemies you hold captured now, so it can fall again. The first light to reach the middle wins."
                 ) {
                     ScoreView(
                         target: 5, scores: [.black: 4, .red: 2],
-                        names: [.black: "Onyx", .red: "Ember"], current: .black)
+                        names: [.black: "Vigil", .red: "Brood"], current: .black)
                         .padding(.vertical, 24)
                 }
                 RuleSection(
                     title: "Frenzy",
-                    text: "You have 2 seconds a move. When the light round your mark burns out, the turn passes and no skill cools down. The clock starts after the first dot, and again after a skill."
+                    text: "You have 2 seconds a move. When the light round your crest burns out, the turn passes and no skill cools down. The clock starts after the first fighter, and again after a skill."
                 ) {
                     ForceMark(player: .red, size: 64)
                         .background {
@@ -119,7 +119,7 @@ struct RulesContent: View {
             }
             RuleSection(
                 title: "Use your skills",
-                text: "Bring up to 3. Use one a turn, then place your dot. A used skill comes back once you have placed enough dots of your own. Hold a seal during a match to read what it does."
+                text: "Bring up to 3. Use one a turn, then send your fighter. A used skill comes back once you have sent enough fighters of your own. Hold a seal during a match to read what it does."
             ) {
                 HStack(alignment: .top, spacing: 26) {
                     seal(.clone, .ready, "Ready")

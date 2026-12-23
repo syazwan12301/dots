@@ -6,7 +6,7 @@ nonisolated enum Player: Identifiable, Sendable {
     var opponent: Player { self == .black ? .red : .black }
 }
 
-/// A grid intersection. Rows count downward.
+/// A square of the grid. Rows count downward.
 nonisolated struct Point: Hashable, Comparable, Sendable {
     var column: Int
     var row: Int
@@ -23,7 +23,7 @@ nonisolated struct Capture: Equatable, Sendable {
 
 /// The complete game state and rules.
 ///
-/// Players take turns placing one dot on an empty intersection of an endless grid.
+/// Players take turns placing one dot on an empty square of an endless grid.
 /// Dots connect to their eight neighbors. When a closed loop of one player's dots
 /// surrounds enemy dots, those dots are captured and the area is out of play.
 /// The first player to hold `target` enemy dots wins.

@@ -30,16 +30,19 @@ extension UserDefaults {
 /// Plays sounds, music, ambience and haptics, following the player's settings.
 final class Feedback {
     nonisolated enum Sound: String, CaseIterable {
-        // Interface: stone for small things, bronze for the ones that matter.
+        // Interface: leather and parchment for small things, bronze for the ones that matter.
         case tap, confirm, back, denied
         // The match.
+        /// A fighter on the way in, heard at once. The landing follows when their feet hit the ground.
+        case stirBlack = "stir-black"
+        case stirRed = "stir-red"
         case placeBlack = "place-black"
         case placeRed = "place-red"
-        /// One captured stone losing its light.
-        case dim
+        /// A ring closing: the Vigil's shields lock one after another, or the Brood's growls rise.
+        case lock, snarl
         case captureBlack = "capture-black"
         case captureRed = "capture-red"
-        /// The low toll added to a capture when it goes against the person playing.
+        /// Stone creeping over the fallen, added when the capture goes against the person playing.
         case captured
         case matchPoint = "match-point"
         case freed, undo
@@ -52,12 +55,13 @@ final class Feedback {
         var files: [String] {
             switch self {
             case .placeBlack, .placeRed: (1...4).map { "\(rawValue)-\($0)" }
-            case .dim: (1...3).map { "\(rawValue)-\($0)" }
+            case .lock, .snarl: (1...3).map { "\(rawValue)-\($0)" }
+            case .stirBlack, .stirRed: (1...2).map { "\(rawValue)-\($0)" }
             default: [rawValue]
             }
         }
 
-        /// Buttons sound close to the ear. Everything else happens out on the floor.
+        /// Buttons sound close to the ear. Everything else happens out on the field.
         var isInterface: Bool {
             switch self {
             case .tap, .confirm, .back, .denied: true
@@ -69,6 +73,8 @@ final class Feedback {
         var duck: (level: Float, duration: Duration)? {
             switch self {
             case .captureBlack, .captureRed: (-7, .seconds(1.3))
+            // The silence after the stone has closed is the point.
+            case .captured: (-16, .seconds(2.2))
             case .bomb: (-8, .seconds(0.9))
             case .matchPoint: (-6, .seconds(1.6))
             case .timeout: (-4, .seconds(0.5))
@@ -139,7 +145,12 @@ final class Feedback {
     }
 
     func play(_ sound: Sound) {
-        play(sound, after: sound == .placeBlack || sound == .placeRed ? BoardTiming.fall : 0)
+        switch sound {
+        case .placeBlack, .placeRed:
+            play(sound == .placeBlack ? .stirBlack : .stirRed, after: 0)
+            play(sound, after: BoardTiming.fall)
+        default: play(sound, after: 0)
+        }
     }
 
     private func play(_ sound: Sound, after delay: TimeInterval) {
@@ -163,9 +174,10 @@ final class Feedback {
         play(sound)
     }
 
-    /// The closing stone lands, the captured stones go dark one by one, then the floor gives way:
-    /// Onyx sinks it into black water, Ember cracks and burns it. Announces a match point too.
-    /// - Parameter isPlaced: Whether a placed stone closed the loop. A skill has its own sound.
+    /// The closing fighter lands and the ring tightens as the captured turn to stone one by one. Then
+    /// the ground changes hands: it mends for the Vigil, and splits and burns for the Brood.
+    /// Announces a match point too.
+    /// - Parameter isPlaced: Whether a placed fighter closed the ring. A skill has its own sound.
     func play(_ impact: Impact, isLoss: Bool, isPlaced: Bool) {
         let hit = playCapture(impact, isLoss: isLoss, isPlaced: isPlaced)
         if impact.isMatchPoint { play(.matchPoint, after: hit + 0.8) }
@@ -177,17 +189,19 @@ final class Feedback {
         play(isLoss ? .lose : .win, after: hit.map { $0 + 0.9 } ?? 0)
     }
 
-    /// Returns when the floor gives way.
+    /// Returns when the ground changes hands.
     @discardableResult
     private func playCapture(_ impact: Impact, isLoss: Bool, isPlaced: Bool) -> TimeInterval {
         stop(.hurry)
-        if isPlaced { play(impact.player == .black ? .placeBlack : .placeRed) }
+        let isVigil = impact.player == .black
+        if isPlaced { play(isVigil ? .placeBlack : .placeRed) }
         let timing = BoardTiming.capture(stones: impact.stones)
         if UserDefaults.standard.isOn(StorageKey.sounds) {
             for (index, time) in timing.dims.enumerated() {
-                sounds?.play(.dim, after: time, rate: 1 - 0.03 * Float(index))
+                // Each a little higher than the last, so the ring is heard to tighten.
+                sounds?.play(isVigil ? .lock : .snarl, after: time, rate: 1 + 0.03 * Float(index))
             }
-            sounds?.play(impact.player == .black ? .captureBlack : .captureRed, after: timing.hit)
+            sounds?.play(isVigil ? .captureBlack : .captureRed, after: timing.hit)
             if isLoss { sounds?.play(.captured, after: timing.hit) }
         }
         if UserDefaults.standard.isOn(StorageKey.haptics) {

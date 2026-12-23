@@ -8,6 +8,7 @@ import numpy as np
 
 nb.set_num_threads(2)
 HIDE, BONE, TOOTH, HOT = 0, 1, 2, 3
+HEAD, JAW = 1, 2      # parts of the body that follow one bone
 
 
 # ---------------------------------------------------------------- noise
@@ -196,6 +197,7 @@ class Sculpt:
         self.lo = np.asarray(lo, 'f8'); self.vox = vox
         n = np.ceil((np.asarray(hi) - self.lo) / vox).astype(int) + 1
         self.d = np.full(n, 0.2, 'f4'); self.mat = np.zeros(n, 'i1'); self.heat = np.zeros(n, 'f4')
+        self.pale = []    # (point, reach) where bone is worn bright: the tips of horns and claws
         self.hot = []     # (point, reach) where heat leaks into the hide round a fissure
         self.seed = 1
         self.part = 0     # which part of the body is being made; the rig reads it back
@@ -224,6 +226,8 @@ class Sculpt:
         self.sweep(points, r, flat, up, k, fibres=fibres, depth=depth, mirror=mirror, **a)
 
     def horn(self, points, r, k=0.006, mirror=False, rings=75, ring=0.0035, flat=0.85, mat=BONE, **a):
+        q = np.asarray(points, 'f8'); reach = .30 * np.linalg.norm(np.diff(q, axis=0), axis=1).sum()
+        for sd in ([1, -1] if mirror else [1]): self.pale.append((*(q[-1] * (sd, 1, 1)), reach))
         self.sweep(points, r, flat, k=k, mat=mat, rings=rings, ring=ring, mirror=mirror, **a)
 
     def cut(self, points, r, flat=1.0, up=(0, 0, 1), k=0.006, mat=HOT, heat=1.0, reach=0.012, leak=0.08, mirror=False, rough=0.004, **a):
@@ -243,7 +247,7 @@ class Sculpt:
             p = p - g * np.clip(val(p) + depth, -.02, .02)[:, None] * .8
         return p, g
 
-    def crack(self, points, r, leak=0.05, branches=3, jag=0.009, depth=1.5, seed=0, _level=0):
+    def crack(self, points, r, leak=0.05, branches=3, jag=0.009, depth=1.5, seed=0, sinew=True, _level=0):
         """A split that runs over the surface through the points, wandering and forking like a crack in slag."""
         rng = np.random.default_rng(seed + 100 * _level); q = curve(points, max(5, 4 * len(points)))
         q, nrm = self.snap(q)
@@ -253,7 +257,7 @@ class Sculpt:
         w = spread(r, len(q)) * rng.uniform(.45, 1.15, len(q))
         self.sweep(q, w, depth, nrm, k=.0035, mat=HOT, op=1, heat=1.0, reach=.0165, rough=.0045, freq=85, n=len(q), p=1.5, straight=True)
         self.hot += [(*x, leak * (.35 + .65 * a / max(w))) for x, a in zip(q, w)]
-        for i in range(1, len(q) - 1):    # burnt sinew still holds the lips together
+        for i in range(1, len(q) - 1) if sinew else ():    # burnt sinew still holds the lips together
             if w[i] > .0075 and rng.random() < .75:
                 a, b = q[i] + (side[i] + t[i] * rng.uniform(-.7, .7)) * w[i] * 1.5, q[i] - (side[i] + t[i] * rng.uniform(-.7, .7)) * w[i] * 1.5
                 self.sweep([a + nrm[i] * .001, (a + b) / 2 - nrm[i] * w[i] * rng.uniform(.3, .8), b + nrm[i] * .001], [.0042, rng.uniform(.0018, .003), .0042], k=.004, rough=.001, freq=90)
@@ -261,12 +265,12 @@ class Sculpt:
             for _ in range(branches):
                 i = rng.integers(1, len(q) - 1); d = t[i] * rng.uniform(.4, 1.1) + side[i] * rng.choice([-1, 1]) * rng.uniform(.6, 1.1); d /= np.linalg.norm(d)
                 L = rng.uniform(.03, .065) * (.7 if _level else 1)
-                self.crack([q[i], q[i] + d * L * .5, q[i] + d * L], [w[i] * .7, w[i] * .5, .0008], leak * .7, 1 if _level == 0 else 0, jag * .7, depth, seed + 7 + int(rng.integers(1e6)), _level + 1)
+                self.crack([q[i], q[i] + d * L * .5, q[i] + d * L], [w[i] * .7, w[i] * .5, .0008], leak * .7, 1 if _level == 0 else 0, jag * .7, depth, seed + 7 + int(rng.integers(1e6)), sinew, _level + 1)
 
-    def plate(self, points, w, thick=0.012, lift=0.002, p=3.2, rough=0.0035, freq=22, k=0.003, **a):
+    def plate(self, points, w, thick=0.012, lift=0.002, p=3.2, rough=0.0035, freq=22, k=0.003, mat=BONE, **a):
         """A slab of bone grown out of the hide; it lies on the surface below the points, `lift` above it along its length."""
         q, nrm = self.snap(curve(points, 9)); w = spread(w, 9); nrm = nrm + nrm.mean(0); nrm /= np.linalg.norm(nrm, axis=1, keepdims=True)
-        self.sweep(q + nrm * spread(lift, 9)[:, None], w, np.minimum(spread(thick, 9) / w, .9), nrm, k=k, mat=BONE, p=p, rough=rough, freq=freq, fibres=5, depth=.003, n=18, **a)
+        self.sweep(q + nrm * spread(lift, 9)[:, None], w, np.minimum(spread(thick, 9) / w, .9), nrm, k=k, mat=mat, p=p, rough=rough, freq=freq, fibres=5, depth=.003, n=18, **a)
 
     def press(self, points, r, amount, soft=0.03, **a):
         """Moves the surface in (amount > 0) or out softly, for hollows and swellings."""
@@ -286,12 +290,53 @@ class Sculpt:
     def keep_base(self):
         self.base = self.d.copy()
 
-    def low(self):
+    def low(self, step=.0072):
         """The shape to reduce to a low-poly, with the part each vertex belongs to."""
-        d = self.d if self.base is None else self.base
-        v, f = _nets(d)
-        i = np.clip(np.round(v).astype(int), 0, np.array(d.shape) - 1)
-        return {'v': (v * self.vox + self.lo).astype('f4'), 'f': f, 'part': (self.mat[tuple(i.T)] >> 2).astype('f4')}
+        d = (self.d if self.base is None else self.base); z = self.vox / step
+        from scipy.ndimage import gaussian_filter, zoom
+        d = gaussian_filter(np.clip(d, -.03, .03), .6)
+        g = zoom(d, z, order=1, grid_mode=False); g[[0, -1]] = g[:, [0, -1]] = g[:, :, [0, -1]] = .01
+        v, f = _tetrahedra(g)
+        i = v * ((np.array(d.shape) - 1) / (np.array(g.shape) - 1)); w = i * self.vox + self.lo
+        i = np.clip(np.round(i).astype(int), 0, np.array(d.shape) - 1)
+        return {'v': w.astype('f4'), 'f': f, 'part': (self.mat[tuple(i.T)] >> 2).astype('f4')}
+
+
+@nb.njit(cache=True)
+def _tetrahedra(d):
+    """A closed surface in which every edge has exactly two faces, which the reduction to a low-poly needs."""
+    paths = ((1, 3), (1, 5), (2, 3), (2, 6), (4, 5), (4, 6))
+    idx = np.full((d.shape[0], d.shape[1], d.shape[2], 7), -1, np.int32); vs = []; fs = []
+    def_val = np.zeros(8); q = np.zeros(4, np.int64)
+    for i in range(d.shape[0] - 1):
+        for j in range(d.shape[1] - 1):
+            for k in range(d.shape[2] - 1):
+                neg = 0
+                for a in range(8):
+                    def_val[a] = d[i + (a & 1), j + (a >> 1 & 1), k + (a >> 2)]; neg += def_val[a] < 0
+                if neg == 0 or neg == 8: continue
+                for m0, m1 in paths:
+                    c = (0, m0, m1, 7); ins = [x for x in c if def_val[x] < 0]; out = [x for x in c if def_val[x] >= 0]
+                    if len(ins) == 0 or len(out) == 0: continue
+                    if len(ins) == 2: pairs = [(ins[0], out[0]), (ins[0], out[1]), (ins[1], out[1]), (ins[1], out[0])]
+                    elif len(ins) == 1: pairs = [(ins[0], out[0]), (ins[0], out[1]), (ins[0], out[2])]
+                    else: pairs = [(ins[0], out[0]), (ins[1], out[0]), (ins[2], out[0])]
+                    for n, (a, b) in enumerate(pairs):
+                        lo, hi = min(a, b), max(a, b); e = hi - lo
+                        x, y, z = i + (lo & 1), j + (lo >> 1 & 1), k + (lo >> 2)
+                        if idx[x, y, z, e - 1] < 0:
+                            t = def_val[lo] / (def_val[lo] - def_val[hi]); t = min(.94, max(.06, t))
+                            idx[x, y, z, e - 1] = len(vs); vs.append((x + t * (e & 1), y + t * (e >> 1 & 1), z + t * (e >> 2)))
+                        q[n] = idx[x, y, z, e - 1]
+                    A, B, C = vs[q[0]], vs[q[1]], vs[q[2]]
+                    ux, uy, uz, wx, wy, wz = B[0] - A[0], B[1] - A[1], B[2] - A[2], C[0] - A[0], C[1] - A[1], C[2] - A[2]
+                    ox = oy = oz = 0.0
+                    for x in out: ox += (x & 1) / len(out); oy += (x >> 1 & 1) / len(out); oz += (x >> 2) / len(out)
+                    for x in ins: ox -= (x & 1) / len(ins); oy -= (x >> 1 & 1) / len(ins); oz -= (x >> 2) / len(ins)
+                    r = (uy * wz - uz * wy) * ox + (uz * wx - ux * wz) * oy + (ux * wy - uy * wx) * oz > 0
+                    fs.append((q[0], q[1], q[2]) if r else (q[0], q[2], q[1]))
+                    if len(pairs) == 4: fs.append((q[0], q[2], q[3]) if r else (q[0], q[3], q[2]))
+    return np.array(vs, np.float32), np.array(fs, np.int32)
 
 
 @nb.njit(cache=True)
@@ -346,12 +391,21 @@ def _sample(g, v):
     return out
 
 
+class Frame:
+    """Places points along a bone: t along it, then outward and forward."""
+    def __init__(self, a, b, side, fwd=(0, -1, 0), size=1.0):
+        self.a, self.b, self.size = a, b, size; d = (b - a) / np.linalg.norm(b - a)
+        f = np.array(fwd, 'f8'); f -= d * f.dot(d); self.f = f / np.linalg.norm(f)
+        o = np.cross(d, self.f); self.o = o * np.sign(o[0] * side or 1)
+    def __call__(self, t, o=0, f=0): return self.a + (self.b - self.a) * t + (self.o * o + self.f * f) * self.size
+
+
 # ---------------------------------------------------------------- mesh tools
 def drop_islands(m, share=0.002):
     """Forgets bits that float free of the body (teeth and claws overlap it, so they stay)."""
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
-    v, f = m['v'], m['f']; a = f[:, [0, 1, 2, 3]].ravel(); b = f[:, [1, 2, 3, 0]].ravel()
+    v, f = m['v'], m['f']; a = f.ravel(); b = np.roll(f, -1, 1).ravel()
     _, lab = connected_components(coo_matrix((np.ones(len(a), 'i1'), (a, b)), shape=(len(v),) * 2), directed=False)
     big = np.bincount(lab); keep = big[lab] > share * len(v)
     remap = np.cumsum(keep) - 1
@@ -406,3 +460,16 @@ class Smoother:
 
 def smoothstep(a, b, x):
     t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
+
+
+def finished(s, warp):
+    """The meshes and points the next steps need, after a last change of posture."""
+    m = s.mesh(); n = normals(m['v'], m['f']); shade = np.zeros(len(n), 'f4')
+    for h, w in ((.010, .30), (.025, .35), (.050, .35), (.090, .30)):      # how closed in each spot is, from the distance field
+        shade += w * np.clip(1 - _sample(s.d, ((m['v'] + n * h - s.lo) / s.vox).clip(0)) / h, 0, 1)
+    m['open'] = 1 - np.clip(shade, 0, 1) ** 1.2
+    m = drop_islands(m); m['v'] = warp(m['v']).astype('f4')
+    for name in ('hot', 'pale'):
+        q = np.array(getattr(s, name), 'f8'); q[:, :3] = warp(q[:, :3]); m[name] = q.astype('f4')
+    m['low'] = drop_islands(s.low()); m['low']['v'] = warp(m['low']['v']).astype('f4')
+    return m

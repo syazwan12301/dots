@@ -17,15 +17,15 @@ struct TurnClock: Equatable {
 struct Impact: Equatable {
     /// Who closed the loop.
     let player: Player
-    /// Enemy stones newly taken.
+    /// Enemy fighters newly taken: turned to stone.
     let stones: Int
     /// What they are worth: more than `stones` if a bounty was among them.
     let points: Int
-    /// The player's own captured stones that this set free.
+    /// The player's own captured fighters that this set free.
     let freed: Int
-    /// Every crossing that newly changed hands, stones or not.
+    /// Every square that newly changed hands, with a fighter on it or not.
     let region: Set<Point>
-    /// The stone or skill target that closed the loop, or nil if it had none.
+    /// The new fighter or skill target that closed the loop, or nil if it had none.
     let origin: Point?
     /// Whether it turned a deficit into the lead.
     let isComeback: Bool
@@ -136,7 +136,7 @@ final class GameModel {
             lastTurnWasMissed = step.action == .missTurn
             board = step.board
         }
-        isWaitingToResume = isFrenzy && isUnderway
+        isWaitingToResume = isFrenzy && hasFirstDot && !board.isFinished
     }
 
     var isComputerTurn: Bool {
@@ -155,6 +155,12 @@ final class GameModel {
 
     /// Whether the player has just won the Trial they are playing.
     var hasBeatenTrial: Bool { options.trial != nil && board.winner == .black }
+
+    /// Whether anyone has placed a dot yet. A bomb can empty the board later on, so the
+    /// dots alone don't tell.
+    private var hasFirstDot: Bool {
+        record.actions.contains { if case .place = $0 { true } else { false } }
+    }
 
     var isUnderway: Bool { !board.dots.isEmpty && !board.isFinished }
 
@@ -220,7 +226,7 @@ final class GameModel {
     /// Goes back to the start of the player's last turn, with any skill they used in it.
     func undo() {
         guard canUndo, let last = history.popLast() else { return }
-        stop()
+        callOff()
         recentSkill = nil
         selectedSkill = nil
         lastImpact = nil
@@ -242,7 +248,14 @@ final class GameModel {
         start()
     }
 
+    /// Ends all activity until `start()`.
     func stop() {
+        hasStarted = false
+        callOff()
+    }
+
+    /// Drops whatever was about to happen: the computer's move, the clock and the hold.
+    private func callOff() {
         computerTurn?.cancel()
         computerTurn = nil
         countdown?.cancel()
@@ -269,7 +282,7 @@ final class GameModel {
     private func resetClock() {
         countdown?.cancel()
         clock = nil
-        guard let limit = options.turnLimit, isUnderway, !isComputerTurn, !isWaitingToResume else { return }
+        guard let limit = options.turnLimit, hasFirstDot, !board.isFinished, !isComputerTurn, !isWaitingToResume else { return }
         clock = TurnClock(remaining: limit)
         if !isPaused { runClock() }
     }

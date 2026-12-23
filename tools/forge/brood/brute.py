@@ -14,18 +14,6 @@ J = {  # joints, left side +x; the right side is written out because the pose is
 J = {k: np.array(v, 'f8') for k, v in J.items()}
 
 
-HEAD, JAW = 1, 2
-
-
-class Frame:
-    """Places points along a bone: t along it, then outward and forward."""
-    def __init__(self, a, b, side, fwd=(0, -1, 0), size=1.0):
-        self.a, self.b, self.size = a, b, size; d = (b - a) / np.linalg.norm(b - a)
-        f = np.array(fwd, 'f8'); f -= d * f.dot(d); self.f = f / np.linalg.norm(f)
-        o = np.cross(d, self.f); self.o = o * np.sign(o[0] * side or 1)
-    def __call__(self, t, o=0, f=0): return self.a + (self.b - self.a) * t + (self.o * o + self.f * f) * self.size
-
-
 def torso(s):
     y = (0, 1, 0)
     s.sweep([(0, .075, .54), (0, .055, .64), (0, .02, .76), (0, -.01, .84)], [.10, .165, .195, .13], .80, y, k=.03)
@@ -218,37 +206,35 @@ def plates(s):
     # spine: hooked blades of bone, tallest over the hump, uneven like a broken comb
     rng = np.random.default_rng(11)
     line, nrm = s.snap(curve([(0, .165, .44), (0, .165, .54), (0, .205, .66), (0, .212, .78), (0, .150, .89), (0, .045, .95)], 9))
-    size = [.026, .040, .058, .066, .100, .120, .096, .112, .060]
+    size = [.018, .024, .036, .040, .066, .098, .060, .084, .034]
     for i, (q, d, h) in enumerate(zip(line, nrm, size)):
         d = d * (0, 1, 1); d /= np.linalg.norm(d); lean = rng.normal(0, .10); w = .022 + h * .16
         back = np.array((0, .35, -.6)) if i < 5 else np.array((0, .85, .1))
         s.sweep([q - d * .035, q + d * .008, q + d * h * .55 + (lean * h, 0, 0), q + d * h + back * h * .55 + (lean * h * 2, 0, 0)],
-                [w * 1.15, w, w * .62, .0012], [.62, .5, .42, .5], (1, 0, 0), k=.012, mat=BONE, p=1.6, fibres=4, depth=.003, rough=.005, freq=42)
-        for sd in (1, -1): s.sweep([q + (.004 * sd, 0, 0), q + (.034 * sd, 0, 0) - d * .008], [.014, .007], .8, d, k=.010, mat=BONE, rough=.003, freq=50)
-    # shoulders: shingles grown out of the hide, points outward, heavier on the right
-    for sd, g in ((1, 1.0), (-1, 1.18)):
-        X = lambda x, y, z: (x * sd + rng.normal(0, .007), y + rng.normal(0, .010), z + rng.normal(0, .008))
-        w = lambda k: [.030 * g * k, .050 * g * k, .046 * g * k, .030 * g * k, .004]; th = [.012 * g, .017 * g, .015 * g, .010, .003]; up = [.0, .004, .010, .016, .020]
-        if sd > 0: s.plate([X(.300, .02, .80), X(.330, .015, .745), X(.335, .015, .68)], w(.86), th, up)
-        s.plate([X(.235, .055, .86), X(.300, .060, .80), X(.330, .075, .73)], w(.80), th, up)
-        s.plate([X(.245, -.03, .87), X(.300, -.035, .83), X(.335, -.04, .765)], w(.84), th, np.add(up, .004))
-        s.plate([X(.175, .025, .92), X(.250, .015, .90), X(.325, .005, .845)], w(1.18), np.multiply(th, 1.25), np.add(up, .010))
-        if sd < 0: s.plate([X(.125, .085, .90), X(.180, .095, .885), X(.245, .110, .83)], w(.86), th, np.add(up, .004))
-    for a, b, c, r in (((-.250, .025, .900), (-.300, .035, .950), (-.325, .070, .985), .024), ((-.300, .005, .855), (-.352, .010, .885), (-.380, .030, .915), .018), ((-.215, .06, .90), (-.232, .085, .955), (-.225, .125, .985), .016),
-                       ((.262, .025, .890), (.305, .040, .925), (.322, .072, .948), .018)):
+                [w * 1.15, w, w * .62, .0012], [.62, .5, .42, .5], (1, 0, 0), k=.012, mat=BONE if h > .055 else HIDE, p=1.6, fibres=4, depth=.003, rough=.005, freq=42)
+        for sd in (1, -1): s.sweep([q + (.004 * sd, 0, 0), q + (.034 * sd, 0, 0) - d * .008], [.014, .007], .8, d, k=.010, mat=HIDE, rough=.003, freq=50)
+    # shoulders: bone has grown over the right one; on the left only burnt hide has hardened
+    def cap(sd, g, mat, rows):
+        X = lambda x, y, z: (x * sd, y, z)
+        w = lambda k: [.030 * g * k, .050 * g * k, .046 * g * k, .030 * g * k, .004]; th = [.012 * g, .017 * g, .015 * g, .010, .003]; up = [.0, .004, .010, .015, .018]
+        for q, k, more in rows: s.plate([X(*x) for x in q], w(k), np.multiply(th, 1 + more * 12), np.add(up, more), mat=mat)
+    cap(-1, 1.18, BONE, [([(.245, -.035, .87), (.300, -.030, .83), (.330, -.045, .77)], .80, .004), ([(.170, .030, .92), (.250, .012, .90), (.322, .010, .845)], 1.15, .010)])
+    cap(-1, 1.10, HIDE, [([(.300, .020, .79), (.325, .030, .74), (.330, .020, .68)], .85, .0), ([(.130, .090, .90), (.185, .100, .88), (.250, .105, .83)], .90, .003)])
+    cap(1, 1.0, HIDE, [([(.298, .020, .80), (.322, .010, .745), (.325, .015, .69)], .86, .0), ([(.180, .020, .92), (.250, .020, .90), (.312, .0, .845)], 1.05, .006), ([(.235, .060, .86), (.295, .065, .80), (.318, .075, .74)], .75, .0)])
+    for a, b, c, r in (((-.250, .025, .900), (-.290, .035, .950), (-.300, .070, .990), .024), ((-.215, .06, .90), (-.232, .085, .950), (-.225, .120, .975), .015)):
         s.horn([a, b, c], [r, r * .8, .001], rings=60, ring=.002, k=.009, fibres=4, depth=.003)
     # the right forearm: a club of fused plates and spikes
     l = Frame(J['elbow.R'], J['wrist.R'], -1, (0, -1, .6), FORE[-1])
     for t, o, f, w in ((.72, .06, .015, .044), (.44, .08, .012, .052), (.16, .08, .0, .050), (-.08, .06, -.02, .042)):
-        s.plate([l(t - .14, o, f - .004), l(t + .08, o, f), l(t + .36, o, f + .004)], [w * .7, w * 1.05, w, w * .7, .004], [.014, .020, .018, .012, .003], [.0, .005, .010, .018, .024])
-    for t, r, ln in ((.05, .017, .06), (.36, .022, .095), (.66, .017, .06)):
+        s.plate([l(t - .14, o, f - .004), l(t + .08, o, f), l(t + .36, o, f + .004)], [w * .7, w * 1.05, w, w * .7, .004], [.012, .016, .014, .010, .003], [.0, .003, .006, .010, .013], mat=HIDE)
+    for t, r, ln in ((.10, .015, .040), (.40, .020, .055)):
         s.horn([l(t, .060, .0), l(t - .06, .072 + ln * .45, -.012), l(t - .24, .074 + ln * .8, -.03)], [r, r * .8, .001], rings=70, ring=.0018, k=.007, fibres=4, depth=.002)
     l = Frame(J['elbow.L'], J['wrist.L'], 1, (0, -1, .6), FORE[1])
     for t, w in ((.15, .032), (.50, .034), (.82, .024)):
-        s.plate([l(t - .16, .07, 0), l(t + .04, .07, 0), l(t + .28, .06, 0)], [w * .7, w, w * .9, w * .5, .003], [.010, .014, .012, .008, .003], [.0, .003, .007, .012, .016])
+        s.plate([l(t - .16, .07, 0), l(t + .04, .07, 0), l(t + .28, .06, 0)], [w * .7, w, w * .9, w * .5, .003], [.010, .013, .011, .008, .003], [.0, .002, .005, .008, .010], mat=HIDE)
     for kk, sd in (('.L', 1), ('.R', -1)):   # knees and shins
         c = Frame(J['knee' + kk], J['ankle' + kk], sd)
-        s.plate([c(-.16, 0, .05), c(.05, 0, .05), c(.60, 0, .03)], [.022, .031, .024, .015, .003], .012, [.002, .006, .005, .004, .004])
+        s.plate([c(-.16, 0, .05), c(.05, 0, .05), c(.60, 0, .03)], [.022, .031, .024, .015, .003], .012, [.002, .006, .005, .004, .004], mat=HIDE)
 
 
 def furnace(s):
@@ -277,7 +263,12 @@ def fissures(s):
     u = Frame(k('shoulder', -1), k('elbow', -1), -1); l = Frame(k('elbow', -1), k('wrist', -1), -1, (0, -1, .6), FORE[-1])
     s.crack([u(.55, .02, .06), u(.95, .0, .05), l(.25, -.022, .062)], [.001, .0085, .001], .035, 3, seed=64)
     s.crack([l(.48, .012, .062), l(.80, -.004, .055), l(1.12, .010, .040)], [.001, .0095, .001], .035, 2, seed=67)
-    s.crack([(.03, -.165, .915), (.055, -.13, .965), (.045, -.05, .99)], [.0006, .0035, .0006], .012, 2, jag=.005, seed=77)       # split skull
+    for q, w, sd in (([(-.02, .215, .80), (.03, .175, .87), (.055, .10, .915), (.03, .03, .94)], .0065, 81), ([(-.16, .12, .88), (-.19, .05, .91), (-.23, -.03, .895)], .006, 82), ([(.17, .13, .85), (.215, .08, .88), (.25, .01, .89)], .0065, 83),
+                     ([(.27, .04, .84), (.31, .03, .78), (.32, .01, .70)], .006, 84), ([(-.03, .215, .70), (-.10, .19, .72), (-.16, .15, .74)], .006, 85), ([(.02, .20, .66), (.07, .18, .60), (.08, .155, .53)], .005, 86),
+                     ([(.10, .02, .925), (.17, -.02, .915), (.22, -.05, .87)], .0055, 87)):
+        s.crack(q, [.001, w, w * .8, .001], .032, 4, seed=sd, sinew=False, depth=1.9)
+    s.crack([(.012, -.175, .915), (.045, -.14, .960), (.040, -.06, .99)], [.0006, .0050, .0006], .022, 3, jag=.006, seed=77, sinew=False)       # split skull
+    s.crack([(-.02, -.22, .96), (-.055, -.17, .97), (-.05, -.12, .98)], [.0006, .0035, .0006], .016, 2, jag=.005, seed=78, sinew=False)
 
 
 def crouch(p):
@@ -288,7 +279,7 @@ def crouch(p):
     p[..., 2] = z - .080 * ((1 - limb) * smoothstep(.03, .40, z) + limb * smoothstep(.28, .72, z)) - .022 * front
     p[..., 0] *= 1 + .06 * smoothstep(.55, .75, z) * (1 - smoothstep(.13, .30, x) * .6)
     p[..., 1] += .030 - .030 * smoothstep(.45, .85, z) - .022 * front
-    return p
+    return p * (.885, .885, .95)
 
 
 def build(vox=.004):
@@ -296,10 +287,7 @@ def build(vox=.004):
     torso(s)
     for sd, b in ((1, 1.04), (-1, 1.14)): arm(s, sd, b); leg(s, sd)
     plates(s); head(s); furnace(s); s.keep_base(); fissures(s)
-    m = drop_islands(s.mesh()); hot = np.array(s.hot, 'f8')
-    m['v'] = crouch(m['v']).astype('f4'); hot[:, :3] = crouch(hot[:, :3]); m['hot'] = hot.astype('f4')
-    m['low'] = drop_islands(s.low()); m['low']['v'] = crouch(m['low']['v']).astype('f4')
-    return m
+    return finished(s, crouch)
 
 
 JOINTS = {k: crouch(v) for k, v in J.items()}
@@ -347,12 +335,12 @@ def clips(rig, arm):
             at_foot__L=foot('.L'), at_foot__R=foot('.R'))
     sink = {**hit, 'move:hips': (0, .0, -.085), 'chest': (22, 0, 0), 'head': (-14, 0, 0), 'jaw': (-6, 0, 0)}
     rest = P(upper_arm__L=(0, 0, 0), upper_arm__R=(0, 0, 0), forearm__L=(0, 0, 0), forearm__R=(0, 0, 0), at_foot__L=foot('.L'), at_foot__R=foot('.R'))
-    brace = P(move_hips=(0, -.015, -.045), hips=(5, 0, 0), chest=(9, 0, 0), head=(-16, 0, 0), jaw=(-13, 0, 0), upper_arm__L=(-16, -14, 0), upper_arm__R=(-20, 14, 0), forearm__L=(-16, 0, 12), forearm__R=(-14, 0, -12),
+    brace = P(move_hips=(0, -.015, -.045), hips=(5, 0, 0), chest=(9, 0, 0), head=(-16, 0, 0), jaw=(-13, 0, 0), upper_arm__L=(-18, -3, 0), upper_arm__R=(-22, 2, 0), forearm__L=(-16, 0, 12), forearm__R=(-14, 0, -12),
               fingers__L=(-18, 0, 0), fingers__R=(-18, 0, 0))
     wind = P(move_hips=(-.01, .05, .012), hips=(-4, 0, -10), chest=(-12, 0, -26), neck=(0, 0, 8), head=(-4, 0, 20), jaw=(8, 0, 0), upper_arm__R=(-150, 16, -12), forearm__R=(-42, 0, 0), upper_arm__L=(-22, -16, 0), forearm__L=(-24, 0, 0))
     blow = P(move_hips=(.01, -.05, -.065), hips=(10, 0, 10), chest=(24, 0, 24), neck=(-4, 0, -8), head=(-18, 0, -16), jaw=(20, 0, 0), upper_arm__R=(-52, -6, 8), forearm__R=(-6, 0, 0), upper_arm__L=(24, -18, 0), forearm__L=(-20, 0, 0))
     after = {**blow, 'chest': (26, 0, 27), 'move:hips': (.012, -.052, -.072), 'jaw': (12, 0, 0)}
-    roar = P(move_hips=(0, .02, .0), hips=(-4, 0, 0), chest=(-15, 0, 0), neck=(-10, 0, 0), head=(-20, 0, 0), jaw=(17, 0, 0), upper_arm__L=(-18, -32, 0), upper_arm__R=(-20, 32, 0), forearm__L=(-46, 0, 0), forearm__R=(-44, 0, 0), fingers__L=(24, 0, 0), fingers__R=(24, 0, 0))
+    roar = P(move_hips=(0, .02, .0), hips=(-4, 0, 0), chest=(-15, 0, 0), neck=(-10, 0, 0), head=(-20, 0, 0), jaw=(17, 0, 0), upper_arm__L=(-62, -8, 14), upper_arm__R=(-70, 8, -14), forearm__L=(-62, 0, 0), forearm__R=(-58, 0, 0), fingers__L=(24, 0, 0), fingers__R=(24, 0, 0))
     turn = {**roar, 'head': (-24, 0, 16), 'chest': (-17, 0, 8), 'jaw': (20, 0, 0)}
     back = {**roar, 'head': (-22, 0, -16), 'chest': (-16, 0, -8), 'jaw': (18, 0, 0)}
     shake = lambda t: {'jaw': (1.8 * np.sin(T * t * 9), 0, 0), 'head': (.7 * np.sin(T * t * 8 + 1), 0, .9 * np.sin(T * t * 7)), 'chest': (.5 * np.sin(T * t * 8), 0, 0)}
@@ -369,4 +357,5 @@ def clips(rig, arm):
 
 if __name__ == '__main__':
     import detail
-    detail.main(build, clean=lambda p: smoothstep(-.02, .05, -p[:, 1]) * smoothstep(.30, .45, p[:, 2]) * (np.abs(p[:, 0]) < .2))
+    detail.main(build, clean=lambda p: smoothstep(-.02, .05, -p[:, 1]) * smoothstep(.30, .45, p[:, 2]) * (np.abs(p[:, 0]) < .2),
+                veins=lambda p: smoothstep(.52, .72, p[:, 2]) * smoothstep(-.16, .02, p[:, 1] + .3 * np.abs(p[:, 0])))

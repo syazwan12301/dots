@@ -76,9 +76,12 @@ struct GameViewTests {
         let model = GameModel(options: MatchOptions(
             opponent: .friend, skills: Loadout.standard.skills, turnLimit: .milliseconds(900)))
         defer { model.stop() }
-        play(Array(capture.prefix(7)), on: model)
+        // No capture yet, because the clock waits while one sinks in.
+        play(Array(capture.prefix(6)), on: model)
         try await showMatch(model, named: "4 match missed")
-        #expect(model.lastTurnWasMissed)
+        #expect(
+            model.lastTurnWasMissed,
+            "clock \(String(describing: model.clock)), paused \(model.isPaused), current \(model.board.current)")
     }
 
     @Test func resultAppears() async throws {
@@ -166,30 +169,47 @@ struct GameViewTests {
 
     /// A fighter must show up where a tap would hit it, and nowhere else.
     @Test func fightersAreDrawnWhereTapsHitThem() throws {
-        let stage = BoardStage()
-        stage.size = SIMD2(200, 400)
-        stage.reducesMotion = true
-        stage.finishMovements()
-        var board = Board()
-        let empty = try #require(brightness(of: BoardRenderer.image(of: stage, width: 200, height: 400)))
-        board.place(at: Point(column: 1, row: 2), by: .red)
-        stage.show(board, acceptsMoves: true)
-        stage.finishMovements()
-        let full = try #require(brightness(of: BoardRenderer.image(of: stage, width: 200, height: 400)))
-        #expect(empty.count == full.count)
-
-        func change(near point: Point) throws -> Double {
-            let place = try #require(stage.screenPoint(of: point))
-            var total = 0.0
-            for y in Int(place.y) - 8...Int(place.y) + 8 {
-                for x in Int(place.x) - 8...Int(place.x) + 8 { total += abs(full[y * 200 + x] - empty[y * 200 + x]) }
-            }
-            return total
+        /// The same moment every time, so that only the fighter makes a difference.
+        func stage(showing board: Board) -> BoardStage {
+            let stage = BoardStage()
+            stage.size = SIMD2(200, 400)
+            stage.reducesMotion = true
+            stage.advance(by: 0.1)
+            stage.show(board, acceptsMoves: true)
+            for _ in 0..<30 { stage.advance(by: 0.1) }
+            return stage
         }
-        let fighter = try change(near: Point(column: 1, row: 2))
+
+        let point = Point(column: 1, row: 2)
+        var board = Board()
+        let emptyStage = stage(showing: board)
+        board.place(at: point, by: .black)
+        let fullStage = stage(showing: board)
+        let empty = try BoardRenderer.image(of: emptyStage, width: 200, height: 400)
+        let full = try BoardRenderer.image(of: fullStage, width: 200, height: 400)
+        try save(UIImage(cgImage: empty), named: "9 renderer empty")
+        try save(UIImage(cgImage: full), named: "9 renderer fighter")
+        let before = try #require(brightness(of: empty), "the picture has no pixels")
+        let after = try #require(brightness(of: full), "the picture has no pixels")
+        try #require(before.count == 200 * 400 && after.count == 200 * 400)
+
+        /// How much changed on the lower half of whoever stands there, for each pixel.
+        func change(near point: Point) throws -> Double {
+            let place = try #require(fullStage.screenPoint(of: point), "\(point) is off screen")
+            let columns = (Int(place.x) - 8...Int(place.x) + 8).clamped(to: 0...199)
+            let rows = (Int(place.y) - 20...Int(place.y) + 4).clamped(to: 0...399)
+            let changes = rows.flatMap { y in columns.map { x in abs(after[y * 200 + x] - before[y * 200 + x]) } }
+            return changes.reduce(0, +) / Double(changes.count)
+        }
+        let fighter = try change(near: point)
         let away = try change(near: Point(column: -1, row: -3))
-        #expect(fighter > 500)
-        #expect(fighter > away * 4)
+        let average = before.reduce(0, +) / Double(before.count)
+        let model = point.look(for: .black)
+        let isLoaded = fullStage.catalog.clips[model] != nil
+        let details: Comment = "fighter \(fighter), away \(away), empty field \(average) of 765, \(model) loaded: \(isLoaded)"
+        #expect(average > 2, details)
+        #expect(fighter > 6, details)
+        #expect(fighter > away * 4, details)
     }
 
     /// Without this, a file left out of the app would only show as a gap on the field.
@@ -197,20 +217,22 @@ struct GameViewTests {
     func everyModelAndTextureIsInTheApp() throws {
         let device = try #require(MTLCreateSystemDefaultDevice())
         let library = try UnitLibrary(device: device)
-        #expect(library.catalog.walls > 0)
-        #expect(library.catalog.props > 0)
-        #expect(library.sky.width > 1)
+        #expect(library.catalog.walls > 0, "no walls")
+        #expect(library.catalog.props > 0, "no props")
+        #expect(library.sky.width > 1, "no sky")
         var surfaces = ["ground": library.ground, "mud": library.mud]
         surfaces["wall"] = library.assets[.wall(0)]?.surface
         surfaces["prop"] = library.assets[.prop(0)]?.surface
         for model in UnitModel.fighters {
             let asset = library.assets[model]
-            #expect(asset?.skin != nil, "\(model)")
+            #expect(asset?.skin != nil, "no \(model)")
             surfaces["\(model)"] = asset?.surface
         }
         // What stands in for a missing picture is a single texel.
         for (name, surface) in surfaces {
-            for texture in [surface.color, surface.normal, surface.orm] { #expect(texture.width > 1, "\(name)") }
+            for (kind, texture) in [("color", surface.color), ("normal", surface.normal), ("orm", surface.orm)] {
+                #expect(texture.width > 1, "\(name) has no \(kind)")
+            }
         }
     }
 
@@ -295,12 +317,14 @@ struct GameViewTests {
             _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
         #expect(image.size == window.bounds.size)
+        try save(image, named: name)
+    }
+
+    private func save(_ image: UIImage, named name: String) throws {
         let environment = ProcessInfo.processInfo.environment
-        if let directory = environment["SNAPSHOT_DIR"] {
-            let device = environment["SIMULATOR_DEVICE_NAME"] ?? "device"
-            try image.pngData()?.write(
-                to: URL(filePath: directory).appending(path: "\(device) \(name).png"))
-        }
+        guard let directory = environment["SNAPSHOT_DIR"] else { return }
+        let device = environment["SIMULATOR_DEVICE_NAME"] ?? "device"
+        try image.pngData()?.write(to: URL(filePath: directory).appending(path: "\(device) \(name).png"))
     }
 
     /// Red, green and blue of every pixel, added up.

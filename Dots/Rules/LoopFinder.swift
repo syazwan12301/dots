@@ -4,20 +4,20 @@ nonisolated enum LoopFinder {
     private static let reach = 3
     private static let width = reach * 2 + 1
 
-    /// The empty intersections still missing from the shortest loop around `center`,
+    /// The empty squares still missing from the shortest loop around `center`,
     /// or nil if there is no way around it nearby.
     ///
     /// A closed path goes around the center exactly when it crosses a line drawn
     /// from the center an odd number of times. So this looks for the cheapest path
     /// from a point back to itself that has crossed that line once, where the
-    /// player's own dots are free and empty intersections cost one move.
+    /// player's own dots are free and empty squares cost one move.
     static func missingPoints(around center: Point, by player: Player, on board: Board) -> [Point]? {
         let cells = (0..<width * width).map { index in
             Point(
                 column: center.column + index % width - reach,
                 row: center.row + index / width - reach)
         }
-        // nil means the player can't use this intersection.
+        // nil means the player can't use this square.
         let costs: [Int?] = cells.map { cell in
             if cell == center { return nil }
             if board.isActive(cell, for: player) { return 0 }

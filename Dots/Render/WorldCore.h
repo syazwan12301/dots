@@ -299,7 +299,8 @@ FN float3 skyLight(float3 d, float blur, WORLD_ARGS) {
     color += sunColor(WORLD_PASS) * pow(facing, mix(90.0, 3.0, sqrt(blur))) * mix(1.0, 0.06, sqrt(blur));
     color *= 1.0 - 0.90 * U.hero.x;
     color += titleFire(d, blur, WORLD_PASS) * (2.4 - 1.4 * blur);
-    float3 below = U.mood2.xyz * 0.022 + sunColor(WORLD_PASS) * 0.010;
+    // What looks down sees the lit ground.
+    float3 below = (U.mood2.xyz * 0.075 + sunColor(WORLD_PASS) * 0.030) * (1.0 - 0.85 * U.hero.x);
     return mix(below, color, smoothstep(-0.25 * blur - 0.02, 0.30 * blur + 0.02, d.y));
 }
 
@@ -375,7 +376,7 @@ FN float sunShadow(float3 world, float3 n, WORLD_ARGS) {
     return light / float(taps);
 }
 
-// Light from the fighters on the nine nearest crossings, and how much of the sky they
+// Light from the fighters on the nine nearest squares, and how much of the sky they
 // hide. `own` is left out: a fighter doesn't light itself.
 FN float3 nearbyLight(float3 p, float3 n, int2 own, OUT(float) open, WORLD_ARGS) {
     int2 middle = int2(floor(p.xz + 0.5));
@@ -390,7 +391,7 @@ FN float3 nearbyLight(float3 p, float3 n, int2 own, OUT(float) open, WORLD_ARGS)
             if (kind == 0) { continue; }
             float2 flat2 = float2(cell) - p.xz;
             float away = length(flat2);
-            // Reaches zero before the next crossing out would come into play.
+            // Reaches zero before the next square out would come into play.
             float window = clamp(1.0 - away * away / 2.25, 0.0, 1.0);
             window *= window;
             open *= 1.0 - (kind == 3 ? 0.70 : 0.52) * a.y * exp(-max(away - 0.10, 0.0) * 4.5) * window * exp(-p.y * 2.0);
@@ -466,7 +467,7 @@ FN float3 lightSurface(Surface s, float3 world, float shadow, float3 local, WORL
     // Sky: a wide soft light from above, and its reflection.
     float3 fill = (U.mood2.xyz * (0.40 + 0.34 * s.normal.y) + sunColor(WORLD_PASS) * 0.030) * (1.0 - 0.92 * U.hero.x);
     fill += (U.mood2.xyz * 0.75 + U.mood.xyz * 0.25) * s.front * nv * (1.0 - 0.96 * U.hero.x);
-    color += (base + f0 * 0.5 * s.metal) * fill * s.occlusion;
+    color += (base + f0 * 0.22 * s.metal) * fill * s.occlusion;
     float4 r = rough * float4(-1.0, -0.0275, -0.572, 0.022) + float4(1.0, 0.0425, 1.04, -0.04);
     float bent = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
     float3 mirror = f0 * (-1.04 * bent + r.z) + (1.04 * bent + r.w);
@@ -474,17 +475,17 @@ FN float3 lightSurface(Surface s, float3 world, float shadow, float3 local, WORL
 
     // The title's fire stands where its sun is, so the one shadow serves both.
     local *= mix(1.0, 0.25 + 0.75 * shadow, U.hero.x);
-    color += (base + f0 * 0.6) * local * mix(1.0, s.occlusion, 0.6);
+    color += (base + f0 * 0.5) * local * mix(1.0, s.occlusion, 0.6);
     return color + s.emission;
 }
 
 // MARK: - Fighters: vertices
 
 FN float3 unpackOctahedral(float2 e) {
-    float3 n = float3(e.x, 1.0 - abs(e.x) - abs(e.y), e.y);
-    float t = max(-n.y, 0.0);
+    float3 n = float3(e, 1.0 - abs(e.x) - abs(e.y));
+    float t = max(-n.z, 0.0);
     n.x += n.x >= 0.0 ? -t : t;
-    n.z += n.z >= 0.0 ? -t : t;
+    n.y += n.y >= 0.0 ? -t : t;
     return normalize(n);
 }
 
@@ -504,7 +505,7 @@ FN UnitPoint placeModel(float3 p, float3 n, float3 t, float side, float2 uv, flo
     point.look = look;
     point.clip = U.viewProjection * float4(point.world, 1.0);
     float open;
-    // Seen from the edge of its own crossing, so light comes from the right side.
+    // Seen from the edge of its own square, so light comes from the right side.
     float3 from = float3(place.x + clamp(point.world.x - place.x, -0.45, 0.45), point.world.y,
                          place.z + clamp(point.world.z - place.z, -0.45, 0.45));
     point.glow = nearbyLight(from, point.normal, int2(floor(place.xz + 0.5)), open, WORLD_PASS);
@@ -591,10 +592,11 @@ FN float4 shadeUnit(UnitPoint p, SURFACE_ARGS) {
     Surface s;
     s.normal = mapNormal(p, SAMPLE(normalMap, p.uv).xyz);
     s.albedo = color.rgb;
-    s.occlusion = orm.x * (0.45 + 0.55 * smoothstep(-0.05, 0.40, p.local.y));
+    // Baked at rest, so parts that touched then would stay black once the arms move.
+    s.occlusion = (0.30 + 0.70 * orm.x) * (0.45 + 0.55 * smoothstep(-0.05, 0.40, p.local.y));
     s.rough = orm.y;
     s.metal = orm.z;
-    s.front = 1.05;
+    s.front = 0.85;
     s.emission = float3(0.0);
 
     // Stone climbs from the feet behind a bright front.
@@ -616,7 +618,7 @@ FN float4 shadeUnit(UnitPoint p, SURFACE_ARGS) {
         float up = clamp(0.35 - 0.65 * s.normal.y, 0.0, 1.0) * exp(-max(p.local.y, 0.0) * 2.6) * (1.0 - U.hero.x);
         s.emission += CORONA * living * (0.04 + 0.60 * color.rgb) * up * (0.55 + 0.9 * p.look.w + 5.0 * flash);
         s.emission += CORONA * living * color.a * (0.9 + 1.4 * p.look.w);
-        s.emission += mix(U.mood2.xyz * 0.16, float3(1.0, 0.30, 0.070) * 0.9, U.hero.x) * living * rim * rim * rim * orm.x;
+        s.emission += mix(U.mood2.xyz * 0.16, float3(1.0, 0.33, 0.085) * 1.7, U.hero.x) * living * rim * rim * rim * orm.x;
     } else {
         float flow = noise3(p.local * 6.0 + float3(0.0, -U.time.x * 0.35 * still, p.look.y * 17.0));
         float breath = 0.88 + 0.12 * sin(U.time.x * 1.7 + p.look.y * 40.0) * still;
@@ -629,12 +631,13 @@ FN float4 shadeUnit(UnitPoint p, SURFACE_ARGS) {
         // The body's own detail, carved in rock and dusted with ash.
         float shade = dot(color.rgb, float3(0.30, 0.59, 0.11));
         float worn = noise3(p.local * 23.0 + p.look.y * 9.0);
-        float3 rock = float3(0.235, 0.232, 0.226) * (0.62 + 0.9 * clamp(shade * 2.2, 0.0, 0.8)) * (0.72 + 0.56 * worn);
+        float3 rock = float3(0.128, 0.127, 0.125) * (0.62 + 0.9 * clamp(shade * 2.2, 0.0, 0.8)) * (0.72 + 0.56 * worn);
         float dust = smoothstep(0.35, 0.95, s.normal.y + 0.35 * (grain - 0.5));
-        rock = mix(rock, float3(0.33, 0.322, 0.305), dust * 0.6);
+        rock = mix(rock, float3(0.185, 0.180, 0.170), dust * 0.55);
         s.albedo = mix(s.albedo, rock, stone);
         s.rough = mix(s.rough, 0.93, stone);
         s.metal *= living;
+        s.front *= 1.0 - 0.45 * stone;
         if (U.access.y > 0.5) {
             // Without colour to go by, the dead still carry their force's pattern.
             float band = isVigil ? step(0.5, fract(p.local.y * 7.0)) : step(0.5, fract((p.local.x + p.local.y + p.local.z) * 5.0));
@@ -810,10 +813,12 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
         }
     }
 
+    // Fighters stand on whole coordinates, in the middle of a slab, so the joints run at half steps.
+    float2 paving = spot + 0.5;
     // Two layers: old paving, and the ash and mud that drown it.
-    float4 slab = SAMPLE(colorMap, spot / 8.0);
-    float3 slabNormal = SAMPLE(normalMap, spot / 8.0).xyz * 2.0 - 1.0;
-    float3 slabOrm = SAMPLE(ormMap, spot / 8.0).xyz;
+    float4 slab = SAMPLE(colorMap, paving / 8.0);
+    float3 slabNormal = SAMPLE(normalMap, paving / 8.0).xyz * 2.0 - 1.0;
+    float3 slabOrm = SAMPLE(ormMap, paving / 8.0).xyz;
     float2 askew = float2(spot.x * 0.8 + spot.y * 0.6, spot.y * 0.8 - spot.x * 0.6);
     float4 mud = SAMPLE(mudColor, askew / 4.3);
     float3 mudBump = SAMPLE(mudNormal, askew / 4.3).xyz * 2.0 - 1.0;
@@ -828,20 +833,23 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
     float middle2 = noise2(spot * 0.83 + 9.0);
     float drowned = smoothstep(0.34, 0.74, broad * 0.68 + middle2 * 0.32);
     // Mud fills the joints first, then climbs over the slabs. The Vigil's ground is swept clean.
-    float level = mix(0.18, 1.02, drowned) * (1.0 - 0.85 * vigil) + 0.10 * brood;
+    float level = mix(0.18, 1.02, drowned) * (1.0 - vigil) + 0.10 * brood;
     float cover = smoothstep(-0.10, 0.14, level + (mud.a - 0.5) * 0.30 - slab.a);
     float height = mix(slab.a, max(level, slab.a * 0.6) + (mud.a - 0.5) * 0.25, cover);
 
     float2 cell = floor(spot + 0.5);
     float2 local = spot - cell;
     float2 off = abs(local);
-    float studAway = length(local);
-    float tilt = hash1(floor(spot) + 0.5);
+    float middleAway = length(local);
+    float2 toJoint = 0.5 - off;
+    float2 toStud = paving - floor(paving + 0.5);
+    float studAway = length(toStud);
+    float tilt = hash1(cell + 0.5);
 
     Surface s;
     // A step darker than the maps, so that pale steel stands out from it.
     s.albedo = mix(slab.rgb * (0.66 + 0.26 * tilt), mud.rgb * 0.72, cover);
-    float2 lean = (hash2(floor(spot) + 7.0) - 0.5) * 0.10 * (1.0 - cover);
+    float2 lean = (hash2(cell + 7.0) - 0.5) * 0.10 * (1.0 - cover);
     // The maps' green points up the picture, which is towards smaller rows.
     float2 slope = mix(float2(slabNormal.x, -slabNormal.y),
                        float2(mudBump.x * 0.8 + mudBump.y * 0.6, -mudBump.y * 0.8 + mudBump.x * 0.6), cover) + lean;
@@ -852,9 +860,9 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
     s.emission = float3(0.0);
 
     // The grid must read through the mud: pale ash lies along every joint, over a shadowed groove.
-    float joint = min(off.x, off.y);
+    float joint = min(toJoint.x, toJoint.y);
     float groove = smoothstep(0.055, 0.015, joint);
-    float seam = max(hairline(off.x, 0.010, width), hairline(off.y, 0.010, width));
+    float seam = max(hairline(toJoint.x, 0.010, width), hairline(toJoint.y, 0.010, width));
     float bold = 1.0 + U.access.x;
     s.albedo *= 1.0 - 0.42 * groove;
     s.albedo = mix(s.albedo, float3(0.215, 0.200, 0.180) * bold, clamp(seam * (0.35 + 0.55 * middle2) * bold, 0.0, 1.0));
@@ -866,12 +874,12 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
     s.albedo *= 1.0 - 0.55 * damp;
     s.rough = mix(s.rough, s.rough * 0.55, damp);
 
-    // A worn metal stud at each crossing.
+    // A worn metal stud where joints meet.
     float stud = clamp((0.038 - studAway) / width + 0.5, 0.0, 1.0);
     s.albedo = mix(s.albedo, float3(0.30, 0.225, 0.145) * (0.6 + 0.4 * bold), stud);
     s.metal = mix(s.metal, 0.85, stud);
     s.rough = mix(s.rough, 0.42, stud);
-    slope = mix(slope, local / 0.038 * 0.45, stud);
+    slope = mix(slope, toStud / 0.038 * 0.45, stud);
     s.albedo *= 1.0 - 0.55 * smoothstep(0.020, 0.0, abs(studAway - 0.049)) * (1.0 - stud);
     water *= 1.0 - stud;
 
@@ -889,7 +897,7 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
 
     if (vigil > 0.0) {
         // Mended: pale, whole stone.
-        s.albedo = mix(s.albedo, s.albedo * 1.08 + 0.006, vigil);
+        s.albedo = mix(s.albedo, s.albedo * 1.45 + 0.030, vigil);
         s.rough = mix(s.rough, 0.55, vigil * (1.0 - stud));
     }
 
@@ -906,13 +914,13 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
     int kind = int(a.x + 0.5);
     float living = a.y * (1.0 - a.z);
     float turnAngle = ATAN2(local.y, local.x);
-    // Glows drawn for one crossing end before the next one begins.
+    // Glows drawn for one square end before the next one begins.
     float inside2 = smoothstep(0.50, 0.41, max(off.x, off.y));
     if (kind == 1 && living > 0.0) {
-        float ring = hairline(abs(studAway - 0.400), 0.0095, width);
+        float ring = hairline(abs(middleAway - 0.400), 0.0095, width);
         float around = 0.86 + 0.40 * sin(turnAngle + 2.4);
         s.emission += GILT * ring * living * around * (1.75 + 5.0 * b.y);
-        haze += GILT * living * inside2 * 0.13 * exp(-abs(studAway - 0.400) * 20.0);
+        haze += GILT * living * inside2 * 0.13 * exp(-abs(middleAway - 0.400) * 20.0);
     }
     if (kind == 2 && living > 0.0) {
         // The ground splits under a monster's weight: no two breaks alike, and dimmer than the monster.
@@ -921,12 +929,12 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
         float bend = 0.13 * (noise2(local * 5.0 + cell * 3.0) - 0.5) + 0.06 * (noise2(local * 15.0 + cell) - 0.5);
         float round2 = fract(turnAngle * 0.1591549 + lot.y + bend) * arms;
         float arm = floor(round2);
-        float spoke = abs(round2 - arm - 0.5) / arms * 6.2831853 * studAway;
+        float spoke = abs(round2 - arm - 0.5) / arms * 6.2831853 * middleAway;
         float span = 0.20 + 0.28 * hash1(cell * 1.7 + arm * 5.1);
-        float thin = 0.017 * smoothstep(span, 0.05, studAway) + 0.0005;
-        float crack = smoothstep(thin + width, thin * 0.3, spoke) * smoothstep(span, span * 0.6, studAway);
-        s.albedo *= 1.0 - 0.60 * living * smoothstep(0.50, 0.12, studAway);
-        s.emission += molten(0.20 + 0.55 * smoothstep(span, 0.04, studAway)) * crack * living * (0.75 + 2.0 * b.y);
+        float thin = 0.017 * smoothstep(span, 0.05, middleAway) + 0.0005;
+        float crack = smoothstep(thin + width, thin * 0.3, spoke) * smoothstep(span, span * 0.6, middleAway);
+        s.albedo *= 1.0 - 0.60 * living * smoothstep(0.50, 0.12, middleAway);
+        s.emission += molten(0.20 + 0.55 * smoothstep(span, 0.04, middleAway)) * crack * living * (0.75 + 2.0 * b.y);
     }
 
     if (brood > 0.0) {
@@ -963,12 +971,13 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
         s.emission += fire * brood;
     }
     if (vigil > 0.0) {
-        // Light runs in the cut lines: the joints, and an arc joining each four crossings.
-        float carved = max(hairline(off.x, 0.008, width), hairline(off.y, 0.008, width));
-        float arc = hairline(abs(studAway - 0.5), 0.005, width) * 0.55;
+        // Light runs in the cut lines: the joints, and a small ring round each stud.
+        float carved = max(hairline(toJoint.x, 0.008, width), hairline(toJoint.y, 0.008, width));
+        float arc = hairline(abs(studAway - 0.105), 0.006, width) * 0.8;
+        carved *= step(0.105, studAway);
         float run = 0.55 + 0.45 * sin((spot.x + spot.y) * 1.6 - U.time.x * 0.7 * (1.0 - U.time.z));
-        s.emission += GILT * max(carved, arc) * vigil * (0.26 + 0.34 * run);
-        haze += CORONA * 0.020 * exp(-joint * 20.0) * vigil;
+        s.emission += GILT * max(carved, arc) * vigil * (0.55 + 0.50 * run);
+        haze += CORONA * (0.018 + 0.060 * exp(-joint * 11.0)) * vigil;
     }
 
     float3 color = lightSurface(s, p.world, shadow, local2, WORLD_PASS);
@@ -977,7 +986,7 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
         float3 bounce = reflect(to / distance2, s.normal);
         // Exaggerated parallax, so that even a small puddle holds some cloud.
         float3 held = skyImage(normalize(bounce + float3(spot.x, 0.0, spot.y) * 0.22), 0.5, WORLD_PASS);
-        float3 sky = mix(float3(dot(held, float3(0.3, 0.6, 0.1))), held, 0.6);
+        float3 sky = mix(float3(dot(held, float3(0.3, 0.6, 0.1))), held, 0.35);
         sky = sky * sky * 0.17 * (1.0 - 0.75 * U.hero.x) + titleFire(bounce, 0.1, WORLD_PASS);
         // Whoever stands behind the water shows in it, as a dark shape or a burning one.
         float lean2 = length(bounce.xz) / max(bounce.y, 0.1);
@@ -1011,42 +1020,43 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
     if (b.x > 0.0) {
         // Bounty: a gold sigil, two rings with teeth between them, slowly turning.
         float angle = turnAngle + U.time.x * 0.10 * (1.0 - U.time.z);
-        float rings = max(hairline(abs(studAway - 0.492), 0.0095, width), hairline(abs(studAway - 0.400), 0.0095, width));
+        float rings = max(hairline(abs(middleAway - 0.492), 0.0095, width), hairline(abs(middleAway - 0.400), 0.0095, width));
         float tooth = abs(fract(angle * 1.9098593) - 0.5);
-        float teeth = smoothstep(0.17 + width, 0.17 - width, tooth + (studAway - 0.400) * 1.9)
-            * step(0.400, studAway) * step(studAway, 0.492);
+        float teeth = smoothstep(0.17 + width, 0.17 - width, tooth + (middleAway - 0.400) * 1.9)
+            * step(0.400, middleAway) * step(middleAway, 0.492);
         float seal = max(rings, teeth) * b.x;
         float3 gold = float3(1.0, 0.62, 0.20);
         color = mix(color, gold * 1.35, seal);
-        haze += gold * inside2 * 0.06 * exp(-abs(studAway - 0.445) * 20.0) * b.x;
+        haze += gold * inside2 * 0.06 * exp(-abs(middleAway - 0.445) * 20.0) * b.x;
+    }
+    // How far inside the slab's own edge, and the frame that follows that edge.
+    float inner = 0.455 - max(off.x, off.y);
+    float slabFace = clamp(inner / width + 0.5, 0.0, 1.0);
+    float3 stoneLight = 0.35 + 2.6 * slab.rgb;
+    if (b.w > 0.0) {
+        // The slab under the finger warms from its middle.
+        color += float3(1.0, 0.86, 0.66) * stoneLight * slabFace * b.w * 0.16;
+        color = mix(color, float3(1.0, 0.86, 0.66) * 1.1, hairline(abs(inner), 0.007 * bold, width) * b.w * 0.8);
     }
     if (b.z > 0.0) {
-        // Targets: small ones are a lit diamond, large ones four arcs that close in.
+        // Targets: the whole slab is lit and framed. Where few can be picked, heavy corners close in on it.
+        float strong = smoothstep(0.5, 1.0, b.z);
         float beat = 0.5 + 0.5 * sin(U.time.x * 3.2) * (1.0 - U.time.z);
-        float3 lit = float3(1.0, 0.86, 0.66) * (1.5 + 0.6 * beat);
-        float mark;
-        float glowAway;
-        if (b.z < 0.75) {
-            float diamond = off.x + off.y;
-            mark = clamp((0.135 - diamond) / width + 0.5, 0.0, 1.0);
-            mark = max(mark, hairline(abs(diamond - 0.215), 0.010 * bold, width));
-            glowAway = max(diamond - 0.12, 0.0);
-        } else {
-            float radius = 0.470 - 0.020 * beat;
-            float arc = smoothstep(0.13, 0.17, abs(fract(turnAngle * 0.6366198) - 0.5));
-            mark = hairline(abs(studAway - radius), 0.022 * bold, width) * arc;
-            glowAway = abs(studAway - radius);
-        }
-        color = mix(color, lit, mark);
-        haze += lit * inside2 * 0.09 * exp(-glowAway * 13.0);
+        float3 lit = float3(1.0, 0.86, 0.66);
+        color += lit * stoneLight * slabFace * mix(0.10, 0.17 + 0.07 * beat, strong);
+        float frame = hairline(abs(inner), mix(0.006, 0.007, strong) * bold, width) * 0.75;
+        float drawn = inner - 0.012 + 0.018 * beat;
+        float bracket = hairline(abs(drawn), 0.017 * bold, width) * step(0.27, min(off.x, off.y)) * strong;
+        color = mix(color, float3(1.0, 0.76, 0.46) * (1.05 + 0.45 * beat * strong), max(frame, bracket));
+        haze += lit * 0.05 * exp(-abs(inner) * 16.0) * strong;
     }
     if (U.turn.z > 0.5) {
-        // The last fighter to arrive: four short ticks, quiet and still.
+        // The last fighter to arrive: the four corners of its slab, quiet and still.
         float2 from = abs(spot - U.turn.xy);
-        float tick = max(hairline(from.x, 0.014 * bold, width) * step(0.44, from.y) * step(from.y, 0.56),
-                         hairline(from.y, 0.014 * bold, width) * step(0.44, from.x) * step(from.x, 0.56));
-        if (U.access.y > 0.5) { tick = hairline(abs(max(from.x, from.y) - 0.48), 0.014 * bold, width); }
-        color = mix(color, float3(0.92, 0.80, 0.62) * 1.1, tick * (1.0 - b.z));
+        float reach = max(from.x, from.y);
+        float corner = hairline(abs(reach - 0.445), 0.011 * bold, width) * step(0.32, min(from.x, from.y)) * step(reach, 0.5);
+        if (U.access.y > 0.5) { corner = hairline(abs(reach - 0.445), 0.014 * bold, width); }
+        color = mix(color, float3(0.92, 0.80, 0.62) * 1.1, corner * (1.0 - b.z));
     }
     if (U.pulse.z >= 0.0) {
         float3 tint = U.pulse.w < 0.5 ? CORONA : (U.pulse.w < 2.5 ? EMBER * 1.5 : CORONA * 0.7);
@@ -1079,7 +1089,7 @@ FN SparkPoint placeSpark(int vertexIndex, int sparkIndex, WORLD_ARGS) {
     float4 color = float4(0.0);
 
     if (sparkIndex < 616) {
-        // Two embers for each crossing near the middle of the view, lit where a monster stands.
+        // Two embers for each square near the middle of the view, lit where a monster stands.
         int slot = sparkIndex / 2;
         int2 cell = int2(floor(focus + 0.5)) + int2(slot % 14 - 7, slot / 14 - 11);
         float4 a = CELL_A(cell);

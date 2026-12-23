@@ -16,16 +16,17 @@ final class Haptics {
         if sound == .hurry { ticking = player }
     }
 
-    /// A light tap as each stone goes dark, then the floor gives way under one heavy hit.
+    /// A light tap as each of the captured turns to stone, then one heavy hit as the ground changes hands.
     func playCapture(dims: [TimeInterval], hit: TimeInterval, by player: Player) {
         var score = Score()
         for time in dims { score.tap(at: time, 0.45, sharpness: 0.75) }
         score.tap(at: hit, 1, sharpness: 0.25)
         if player == .black {
-            // Water closes over it.
-            score.hum(at: hit + 0.02, for: 0.5, 0.6, sharpness: 0.05, fades: true)
+            // Stone climbs, then settles.
+            score.hum(at: hit + 0.02, for: 0.9, 0.55, sharpness: 0.3, fades: true)
+            score.tap(at: hit + 1.02, 0.5, sharpness: 0.2)
         } else {
-            // The plates crack after the blow.
+            // The ground splits after the blow.
             for (time, strength) in [(0.09, 0.7), (0.16, 0.5), (0.27, 0.35)] {
                 score.tap(at: hit + time, Float(strength), sharpness: 0.9)
             }
@@ -148,36 +149,45 @@ final class Haptics {
         case .denied:
             score.tap(at: 0, 0.5, sharpness: 0.2)
             score.tap(at: 0.09, 0.35, sharpness: 0.2)
-        case .placeBlack: score.tap(at: 0, 0.75, sharpness: 0.55)
+        case .stirBlack, .stirRed: score.tap(at: 0, 0.25, sharpness: 0.5)
+        case .placeBlack:
+            // Boots, then the shield set down.
+            score.tap(at: 0, 0.8, sharpness: 0.45)
+            score.tap(at: 0.09, 0.4, sharpness: 0.75)
         case .placeRed:
-            score.tap(at: 0, 0.65, sharpness: 0.3)
-            score.hum(at: 0.02, for: 0.12, 0.25, sharpness: 0.1, fades: true)
-        case .dim: score.tap(at: 0, 0.45, sharpness: 0.75)
+            score.tap(at: 0, 0.95, sharpness: 0.15)
+            score.hum(at: 0.03, for: 0.22, 0.35, sharpness: 0.05, fades: true)
+        case .lock, .snarl: score.tap(at: 0, 0.45, sharpness: 0.75)
         case .captureBlack, .captureRed, .captured: score.tap(at: 0, 1, sharpness: 0.25)
         case .freed:
-            for (index, strength) in [Float(0.3), 0.45, 0.6].enumerated() {
-                score.tap(at: Double(index) * 0.09, strength, sharpness: 0.6)
+            // Rock cracks open and falls away.
+            score.tap(at: 0, 0.85, sharpness: 0.6)
+            for (time, strength) in [(0.12, 0.45), (0.24, 0.35), (0.42, 0.25)] {
+                score.tap(at: time, Float(strength), sharpness: 0.8)
             }
         case .undo: score.hum(at: 0, for: 0.18, 0.35, sharpness: 0.3, fades: true)
-        case .matchPoint:
-            for time in [0.0, 0.16, 0.9, 1.06] { score.tap(at: time, 0.6, sharpness: 0.1) }
+        case .matchPoint: score.hum(at: 0, for: 1.8, 0.35, sharpness: 0, fades: true)
         case .hurry:
-            for (time, strength) in [(0.0, 0.35), (0.34, 0.45), (0.6, 0.55), (0.8, 0.7)] {
-                score.tap(at: time, Float(strength), sharpness: 0.5)
+            // A war drum at the pace of a heart.
+            for (time, strength) in [(0.0, 0.5), (0.17, 0.3), (0.5, 0.75), (0.67, 0.45)] {
+                score.tap(at: time, Float(strength), sharpness: 0.1)
             }
         case .timeout:
             score.tap(at: 0, 0.9, sharpness: 0.15)
             score.hum(at: 0.02, for: 0.3, 0.5, sharpness: 0.05, fades: true)
         case .win:
-            score.hum(at: 0, for: 0.8, 0.6, sharpness: 0.15)
-            score.swell(until: 0.8)
-            score.tap(at: 0.8, 1, sharpness: 0.4)
-            score.hum(at: 0.82, for: 0.9, 0.5, sharpness: 0.1, fades: true)
+            // Every shield at once, then the horn.
+            score.hum(at: 0, for: 0.5, 0.4, sharpness: 0.3)
+            score.swell(until: 0.5)
+            score.tap(at: 0.5, 1, sharpness: 0.6)
+            score.tap(at: 0.52, 1, sharpness: 0.15)
+            score.hum(at: 1.25, for: 1.6, 0.35, sharpness: 0.05, fades: true)
         case .lose:
-            score.tap(at: 0, 0.9, sharpness: 0.1)
-            score.hum(at: 0.02, for: 1.1, 0.5, sharpness: 0, fades: true)
+            score.hum(at: 0, for: 2.2, 0.7, sharpness: 0.05, fades: true)
         case .clone:
-            for index in 0..<4 { score.tap(at: Double(index) * 0.09, 0.55, sharpness: 0.6) }
+            for index in 0..<4 {
+                score.tap(at: Double(index) * BoardTiming.summonGap, 0.6, sharpness: 0.45)
+            }
         case .devour:
             score.tap(at: 0, 0.8, sharpness: 0.8)
             score.hum(at: 0.1, for: 0.35, 0.6, sharpness: 0.1, fades: true)
@@ -190,21 +200,25 @@ final class Haptics {
             score.tap(at: 0.04, 1, sharpness: 0.1)
             score.hum(at: 0.05, for: 0.8, 0.9, sharpness: 0.05, fades: true)
         case .wall:
-            score.hum(at: 0, for: 0.32, 0.4, sharpness: 0.35)
-            score.tap(at: 0.34, 1, sharpness: 0.2)
+            score.hum(at: 0, for: BoardTiming.rise - 0.02, 0.4, sharpness: 0.35)
+            score.tap(at: BoardTiming.rise, 1, sharpness: 0.2)
+            score.tap(at: BoardTiming.rise + 0.1, 0.4, sharpness: 0.6)
         case .twist:
-            for index in 0..<7 { score.tap(at: Double(index) * 0.055, 0.35, sharpness: 0.8) }
-            score.tap(at: 0.45, 0.85, sharpness: 0.35)
+            for index in 0..<7 { score.tap(at: Double(index) * 0.06, 0.35, sharpness: 0.8) }
+            score.tap(at: BoardTiming.twist, 0.9, sharpness: 0.3)
         case .bounty:
-            score.tap(at: 0, 0.7, sharpness: 0.9)
-            score.tap(at: 0.12, 0.4, sharpness: 1)
+            score.tap(at: 0, 0.4, sharpness: 1)
+            // The brand comes down.
+            score.tap(at: 0.28, 0.85, sharpness: 0.35)
+            score.hum(at: 0.3, for: 0.4, 0.3, sharpness: 0.8, fades: true)
         case .suicide:
-            score.tap(at: 0, 0.6, sharpness: 1)
-            score.hum(at: 0.03, for: 0.4, 0.4, sharpness: 0.2, fades: true)
+            score.tap(at: 0, 0.65, sharpness: 0.5)
+            score.hum(at: 0.03, for: 0.8, 0.4, sharpness: 0.7, fades: true)
         case .enter:
-            score.hum(at: 0, for: 0.9, 0.4, sharpness: 0.1)
-            score.swell(until: 0.9)
-            score.tap(at: 0.9, 0.85, sharpness: 0.15)
+            // Three steps of an army, the last one a halt.
+            for (time, strength) in [(0.0, 0.4), (0.333, 0.6), (0.666, 1)] {
+                score.tap(at: time, Float(strength), sharpness: 0.3)
+            }
         case .leave: score.hum(at: 0, for: 0.5, 0.35, sharpness: 0.1, fades: true)
         case .keeper:
             score.tap(at: 0, 0.8, sharpness: 0.05)

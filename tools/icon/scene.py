@@ -269,7 +269,7 @@ def finish(light, distance, mist=0.0, haze=(0.05, 0.03, 0.025), centre=None, exp
         air = np.ones((height, width, 1)) * np.array(haze)
         if centre:
             far = np.hypot((x / width - centre[0]) * width / height, y / height - centre[1])
-            air = air * (0.25 + 1.9 * np.exp(-(far / centre[2]) ** 2))[..., None]
+            air = air * (0.05 + np.exp(-(far / centre[2]) ** 2) + 0.35 * np.exp(-far / centre[2]))[..., None]
         light = light * (1 - thick[..., None]) + air * thick[..., None]
     light = light * exposure
     glow = sum(
@@ -286,16 +286,19 @@ def finish(light, distance, mist=0.0, haze=(0.05, 0.03, 0.025), centre=None, exp
 
 def icon(beast, o):
     ground()
-    size, y, z = o.get("size", 5.2), o.get("y", 4.2), o.get("z", -2.9)
-    monster(beast, (o.get("x", 0), y, z), size, o.get("glow", 14), lean=o.get("lean", 0), turn=o.get("turn", 0))
+    monster(beast, (o.get("x", 0), o.get("y", 2.6), o.get("z", -3.3)), o.get("size", 6), o.get("glow", 16),
+            lean=o.get("lean", -30), turn=o.get("turn", 0))
     soldier(clip="idle", turn=o.get("face", 0))
-    ring(0.44, 14)
-    sky((0.10, 0.13, 0.19), o.get("sky", 0.12))
-    lamp("AREA", (-5, 0.5, 6), o.get("rim", 350), (0.62, 0.74, 1.0), 3, (0, 3, 1.5))
-    lamp("AREA", (6, 9, 5), o.get("back", 500), (1.0, 0.42, 0.16), 4, (0, 4, 2))
-    lamp("POINT", (0, 1.4, 1.0), o.get("breath", 60), FIRE, 0.4)
-    camera((0, -5.2, o.get("eye", 0.9)), (0, 0, o.get("look", 1.05)), o.get("view", 27))
-    return dict(mist=o.get("mist", 0.03), haze=(0.16, 0.045, 0.014), centre=(0.5, 0.45, 0.42))
+    ring(0.44, o.get("ring", 16))
+    sky((0.10, 0.13, 0.19), o.get("sky", 0.05))
+    # Cold light along the left edges, fire from behind and from the throat.
+    lamp("AREA", (-4.5, 1.5, 5), o.get("cold", 220), (0.60, 0.74, 1.0), 2, (0, 1.5, 1.2))
+    lamp("AREA", (0, 9, 6), o.get("back", 900), (1.0, 0.36, 0.11), 5, (0, 3, 2))
+    lamp("POINT", (0, 1.5, 0.9), o.get("breath", 45), FIRE, 0.4)
+    camera((0, -5.2, o.get("eye", 0.8)), (0, 0, o.get("look", 1.08)), o.get("view", 25))
+    return dict(
+        mist=o.get("mist", 0.035), haze=(0.62, 0.115, 0.018), centre=(0.5, o.get("sun", 0.36), o.get("wide", 0.30)),
+        exposure=o.get("exposure", 1))
 
 
 SCENES = {"icon": icon}

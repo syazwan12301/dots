@@ -47,7 +47,7 @@ private struct StillBoard: View {
                     while !Task.isCancelled {
                         stage.size = SIMD2(Double(proxy.size.width), Double(proxy.size.height))
                         stage.finishMovements()
-                        picture = BoardRenderer.image(
+                        picture = try? BoardRenderer.image(
                             of: stage, width: Int(proxy.size.width * 1.5), height: Int(proxy.size.height * 1.5))
                         try? await Task.sleep(for: .milliseconds(400))
                     }
@@ -270,7 +270,7 @@ final class BoardMetalView: MTKView, UIGestureRecognizerDelegate {
     private func connectAccessibility() {
         let stage = stage
         access.locate = { stage.restingPoint(of: $0) }
-        access.pick = { stage.restingCrossing(at: $0) }
+        access.pick = { stage.restingSquare(at: $0) }
         access.reveal = { stage.show($0) }
         access.tap = { stage.choose($0) }
         access.useSkill = { stage.onSkill?($0, $1) }

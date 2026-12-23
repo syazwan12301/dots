@@ -1,6 +1,9 @@
-"""Builds the two walls: slabs of ruined masonry, 1.3 tall.
+"""Builds the two walls: stumps of thick masonry that fill a square nearly from joint to joint, up to 1.3 tall.
 
-    python3 wall.py <cache folder> <a or b> [--draft]
+    python3 wall.py <cache folder> <a or b> [--draft | --look <picture>]
+
+Dressed stone runs round the outside, and rubble shows in the middle where the top has broken away. Only one corner or side
+is tall, so that little of the square behind is hidden.
 """
 import math
 import os
@@ -15,46 +18,64 @@ import export  # noqa: E402
 import rig  # noqa: E402
 import stone  # noqa: E402
 
-WIDTH, DEPTH = 0.86, 0.42
-# Rows from the ground up: height, how thick, and which share of the width still stands (left, right).
-ROWS = {
-    "a": [(0.17, 1.16, 0, 1), (0.3, 1.0, 0, 1), (0.27, 1.0, 0, 1), (0.29, 0.98, 0, 0.8), (0.25, 0.96, 0, 0.5)],
-    "b": [(0.17, 1.16, 0, 1), (0.27, 1.0, 0, 1), (0.31, 1.0, 0, 1), (0.26, 0.98, 0.28, 1), (0.27, 0.96, 0.55, 1)],
-}
+WIDE, THICK = 0.9, 0.25
+ROWS = [0.17, 0.27, 0.25, 0.24, 0.2, 0.2]
+
+
+def broken_top(which, x, y):
+    """How high the masonry still stands. x and y from -0.5 to 0.5."""
+    if which == "a":  # one tall corner
+        far = math.hypot(x + 0.36, y - 0.36)
+        return 1.34 - 0.98 * min(1, max(0, far - 0.16) / 0.78) ** 0.75
+    # A tall side that steps down along its length.
+    return max(0.46, 1.34 - 0.55 * max(0, x + 0.12) / 0.6 - 2.7 * max(0, 0.22 - y)) if y > -0.1 else 0.46 + 0.22 * (x < -0.2)
 
 
 def build(which, cache):
-    rng = np.random.default_rng({"a": 7, "b": 23}[which])
+    rng = np.random.default_rng({"a": 7, "b": 24}[which])
     face = stone.material(cache, "rock_boulder_dry")
     blocks, z = [], 0.0
-    for level, (tall, thick, left, right) in enumerate(ROWS[which]):
-        # Long and short stones in turn, so no joint stands over another.
-        span = WIDTH * (1.05 if level == 0 else 1)
-        cuts = [0.0, *([0.4] if level % 2 else [0.64]), 1.0]
-        cuts = [c + (rng.normal(0, 0.03) if 0 < c < 1 else 0) for c in cuts]
-        for a, b in zip(cuts, cuts[1:]):
-            a, b = max(a, left), min(b, right)
-            if b - a < 0.12:
-                continue
-            top = (left, right) != (0, 1) or level == 2
-            # Where the row ends in the open, its last stone is split.
-            open_side = b == right < 1 or a == left > 0
-            split = [(1 if right < 1 else -1, 0, 0.8)] if open_side else None
-            size = ((b - a) * span - 0.008, DEPTH * thick * rng.uniform(0.95, 1.05), tall - 0.006)
-            at = (((a + b) / 2 - 0.5) * span, rng.normal(0, 0.009), z + tall / 2)
-            turn = rng.normal(0, 0.012 if not top else 0.03, 3) + (0, 0, rng.normal(0, 0.03))
-            blocks.append(stone.rock(f"block {len(blocks)}", size, at, turn, face, rng, wear=1.6 if top else 1.0,
-                                     cuts=40, round_off=0.006, broken=split))
+    for row, tall in enumerate(ROWS):
+        wide = WIDE + (0.04 if row == 0 else 0)
+        for side in range(4):
+            # Each side owns one of its corners, in turn from row to row, so the stones lock into each other.
+            left, right = (-wide / 2, wide / 2 - THICK) if row % 2 else (-wide / 2 + THICK, wide / 2)
+            middle = left + (right - left) * rng.uniform(0.42, 0.6)
+            for a, b in ((left, middle), (middle, right)):
+                out = wide / 2 - THICK / 2
+                along = (a + b) / 2
+                turn = side * math.pi / 2
+                x, y = along * math.cos(turn) + out * math.sin(turn), along * math.sin(turn) - out * math.cos(turn)
+                top = broken_top(which, x, y) + rng.normal(0, 0.03)
+                if z + tall * 0.6 > top:
+                    continue
+                last = z + tall * 1.5 > top
+                size = (b - a - 0.008, THICK * rng.uniform(0.96, 1.03), tall - 0.006)
+                slant = None
+                if last and rng.random() < 0.6:
+                    slant = [(rng.choice([-1, 1]) * rng.uniform(0.3, 0.9), rng.uniform(-0.2, 0.8), 0.9)]
+                loose = 0.035 if last else 0.01
+                blocks.append(stone.rock(f"block {len(blocks)}", size, (x, y, z + tall / 2), rng.normal(0, loose, 3) + (0, 0, turn), face, rng,
+                                         wear=1.5 if last else 1.0, cuts=36, round_off=0.006, broken=slant))
         z += tall
-    # A fallen stone leans on the low side, with bits round the foot.
-    core = stone.rock("core", (WIDTH * 0.7, DEPTH * 0.7, 0.8), (0, 0, 0.4), (0, 0, 0), face, rng, 0.3, 10)
-    blocks.append(core)
-    side = 1 if which == "a" else -1
-    blocks.append(stone.rock("fallen", (0.3, 0.2, 0.17), (side * 0.25, -0.29, 0.08), (0.3, 0.16, 0.45 * side), face, rng, 1.3, 26, 0.006,
-                             [(side, 0.3, 0.4)]))
-    blocks.append(stone.rock("fallen 2", (0.19, 0.15, 0.12), (-side * 0.2, 0.3, 0.05), (0.2, -0.3, 1.0), face, rng, 1.2, 20, 0.005))
-    inside = lambda x, y, s: math.hypot(x, y) > 0.455 - s / 2 or (abs(y) < DEPTH / 2 and abs(x) < WIDTH / 2)
-    blocks += stone.rubble(rng, face, 22, (0.44, 0.4), 0.025, 0.085, inside)
+    # The core: solid below, loose stones on top.
+    hold = WIDE - THICK * 2
+    for i in range(3):
+        for j in range(3):
+            x, y = (i - 1) * hold / 3, (j - 1) * hold / 3
+            top = broken_top(which, x, y) - 0.1
+            blocks.append(stone.rock(f"core {i}{j}", (hold / 3 + 0.05, hold / 3 + 0.05, top), (x, y, top / 2), (0, 0, 0), face, rng, 0.8, 16, 0.006))
+    for i in range(46):
+        x, y = rng.uniform(-0.3, 0.3, 2)
+        s = 0.05 + 0.13 * rng.random() ** 1.7
+        size = s * rng.uniform(0.6, 1.15, 3)
+        at = (x, y, broken_top(which, x, y) - 0.09 + size[2] * 0.3)
+        blocks.append(stone.rock(f"fill {i}", size, at, rng.uniform(-0.6, 0.6, 3) + (0, 0, rng.uniform(0, 6)), face, rng, 1.0, 14, 0.005))
+    # A little of it lies in the joints.
+    for i in range(12):
+        side, along, s = rng.integers(0, 4) * math.pi / 2, rng.uniform(-0.45, 0.45), rng.uniform(0.02, 0.05)
+        x, y = along * math.cos(side) + 0.475 * math.sin(side), along * math.sin(side) - 0.475 * math.cos(side)
+        blocks.append(stone.rock(f"bit {i}", s * rng.uniform(0.7, 1.2, 3), (x, y, s * 0.25), rng.uniform(-1, 1, 3), face, rng, 0.4, 7, 0.003))
     return blocks
 
 
@@ -64,7 +85,11 @@ if __name__ == "__main__":
     rig.reset()
     name = "wall-" + which
     high = build(which, cache)
-    low = stone.shell(high, name, 3000)
+    if "--look" in sys.argv:
+        import look
+        look.at(sys.argv[sys.argv.index("--look") + 1], high, [], (0, 0, 0.5), 2.1, 48, (600, 600))
+        sys.exit()
+    low = stone.shell(high, name, 3400)
     bake.unwrap([low], margin=0.003, angle=60)
-    bake.bake([low], name, high=high, size=512 if draft else 1024, cage=0.025, rays=0.06, occlusion=8 if draft else 24)
-    export.export_prop([low], f"{HERE}/../../../Dots/Models/{name}.unit", lods=[(3000, 1e9), (1100, 170), (380, 70)])
+    bake.bake([low], name, high=high, size=512 if draft else 1024, cage=0.025, rays=0.06, occlusion=8 if draft else 32)
+    export.export_prop([low], f"{HERE}/../../../Dots/Models/{name}.unit", lods=[(3400, 100_000), (1300, 200), (420, 80)])

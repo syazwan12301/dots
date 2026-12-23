@@ -115,20 +115,20 @@ struct MatchRecordTests {
         }
     }
 
-    // MARK: - The winning loop
+    // MARK: - The winning ring
 
-    @Test func replaysTheWinningLoopFromItsFirstStone() throws {
+    @Test func replaysTheWinningRingFromItsFirstFighter() throws {
         let record = quickWin()
         let replay = try #require(MatchReplay(winningLoopOf: record))
         let steps = Array(replay)
-        #expect(replay.start.dots.count == 2, "two dots came before the loop")
+        #expect(replay.start.dots.count == 2, "two fighters came before the ring")
         #expect(steps.count == 7)
         #expect(steps.map(\.isKey) == [true, false, true, false, true, false, true])
         #expect(steps.last?.board == record.board())
         #expect(steps.first?.before == replay.start)
     }
 
-    @Test func thereIsNoWinningLoopBeforeAWin() {
+    @Test func thereIsNoWinningRingBeforeAWin() {
         var record = quickWin()
         record.actions.removeLast()
         #expect(MatchReplay(winningLoopOf: record) == nil)
@@ -177,6 +177,29 @@ struct MatchRecordTests {
         model.undo()
         #expect(model.record.actions == Array(record.actions.prefix(2)))
         #expect(model.record.board() == model.board)
+    }
+
+    /// Takes back whole matches, turn by turn, with every skill and missed turns among them.
+    @Test func undoKeepsTheRecordExactWithEverySkill() throws {
+        var undoneSkills: Set<Skill> = []
+        for seed in 100..<115 as Range<UInt64> {
+            var random = SeededRandom(seed: seed)
+            let (record, _) = playRandomMatch(actions: 90, target: .max, against: .computer, using: &random)
+            let model = try #require(GameModel(record: record))
+            #expect(model.board == record.board())
+            while model.canUndo {
+                let actions = model.record.actions
+                model.undo()
+                let left = model.record.actions
+                #expect(left.count < actions.count)
+                #expect(left == Array(actions.prefix(left.count)))
+                let copy = try JSONDecoder().decode(MatchRecord.self, from: JSONEncoder().encode(model.record))
+                #expect(copy.board() == model.board)
+                for case .use(let skill, _) in actions.dropFirst(left.count) { undoneSkills.insert(skill) }
+            }
+            #expect(model.record.actions.count <= 3, "only the computer's opening is left")
+        }
+        #expect(undoneSkills == Set(Skill.allCases))
     }
 
     @Test func frenzyWaitsToBeResumed() throws {
@@ -313,7 +336,7 @@ struct MatchRecordTests {
 
     // MARK: - Helpers
 
-    /// Black closes a loop around the red dot at (0, 0) with its fifth dot.
+    /// Black closes a ring round the red fighter at (0, 0) with its fifth fighter.
     private func quickWin(against opponent: MatchOptions.Opponent = .friend) -> MatchRecord {
         var record = MatchRecord(options: MatchOptions(opponent: opponent, target: 1))
         record.actions = [
@@ -329,11 +352,12 @@ struct MatchRecordTests {
         try await body(folder)
     }
 
-    /// Plays legal actions by chance in a small area, so that loops, skills and wins are common.
+    /// Plays legal actions by chance in a small area, so that rings, skills and wins are common.
     private func playRandomMatch(
-        actions count: Int, target: Int? = nil, using random: inout SeededRandom
+        actions count: Int, target: Int? = nil, against opponent: MatchOptions.Opponent = .friend,
+        using random: inout SeededRandom
     ) -> (record: MatchRecord, boards: [Board]) {
-        var options = MatchOptions(target: target ?? Int.random(in: 4...20, using: &random))
+        var options = MatchOptions(opponent: opponent, target: target ?? Int.random(in: 4...20, using: &random))
         options.first = Bool.random(using: &random) ? .black : .red
         options.skills = Skill.allCases
         var record = MatchRecord(options: options)

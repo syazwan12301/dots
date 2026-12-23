@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Who plays whom, for a moment before the first dot. A touch skips it.
+/// Who plays whom, for a moment before the first fighter. A touch skips it.
 struct MatchIntroView: View {
     let model: GameModel
     let onEnd: () -> Void
@@ -9,7 +9,7 @@ struct MatchIntroView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
     @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @State private var hasMet = false
+    @State private var hasClosed = false
     @State private var showsNames = false
 
     var body: some View {
@@ -21,12 +21,13 @@ struct MatchIntroView: View {
                         .font(.display(20, relativeTo: .headline))
                         .padding(.bottom, 34)
                 }
-                eclipse
-                    .padding(.bottom, 34)
                 if let trial = model.options.trial {
-                    KeeperGreeting(trial: trial)
+                    ForceMark(player: .red, size: markSize)
+                        .scaleEffect(hasClosed || reduceMotion ? 1 : 0.9)
+                        .padding(.bottom, 26)
+                    LordGreeting(trial: trial)
                 } else {
-                    names
+                    forces
                 }
                 Spacer(minLength: 12)
                 terms
@@ -37,7 +38,7 @@ struct MatchIntroView: View {
             .padding(.horizontal, 24)
             .padding(.vertical, 28)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background { Theme.void.opacity(reduceTransparency ? 0.9 : 0.5).ignoresSafeArea() }
+            .background { veil.ignoresSafeArea() }
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -47,39 +48,51 @@ struct MatchIntroView: View {
         .task {
             if model.options.trial != nil { Feedback.shared.play(.keeper) }
             withAnimation(.easeOut(duration: 0.4)) { showsNames = true }
-            withAnimation(.easeOut(duration: 1.5)) { hasMet = true }
+            withAnimation(.easeOut(duration: 1.5)) { hasClosed = true }
             // Long enough to hear it all with VoiceOver.
             try? await Task.sleep(for: .seconds(isVoiceOverOn ? 8 : 1.6))
             if !Task.isCancelled { onEnd() }
         }
     }
 
-    /// Onyx slides in front of Ember.
-    private var eclipse: some View {
-        let size: CGFloat = verticalSizeClass == .compact ? 76 : 150
-        let distance = size * (hasMet || reduceMotion ? 0.24 : 0.62)
-        return ZStack {
-            ForceMark(player: .red, size: size).offset(x: distance)
-            ForceMark(player: .black, size: size).offset(x: -distance)
-        }
-        .environment(\.layoutDirection, .leftToRight)
-        .accessibilityHidden(true)
+    private var markSize: CGFloat { verticalSizeClass == .compact ? 76 : 132 }
+
+    /// Dark behind the words, thinner towards the edges, where the field shows through.
+    private var veil: some View {
+        LinearGradient(
+            stops: [
+                .init(color: Theme.void.opacity(reduceTransparency ? 0.9 : 0.25), location: 0),
+                .init(color: Theme.void.opacity(reduceTransparency ? 0.9 : 0.56), location: 0.3),
+                .init(color: Theme.void.opacity(reduceTransparency ? 0.9 : 0.56), location: 0.72),
+                .init(color: Theme.void.opacity(reduceTransparency ? 0.9 : 0.5), location: 1)
+            ],
+            startPoint: .top, endPoint: .bottom)
     }
 
-    private var names: some View {
-        HStack(spacing: 18) {
-            Text(model.name(of: .black))
-                .frame(maxWidth: .infinity, alignment: .trailing)
+    /// The two sides close on each other and stop face to face.
+    private var forces: some View {
+        HStack(spacing: 0) {
+            force(.black)
             Rectangle()
                 .fill(Theme.bronze)
-                .frame(width: 1, height: 34)
+                .frame(width: 1, height: markSize + 60)
                 .accessibilityHidden(true)
-            Text(model.name(of: .red))
-                .frame(maxWidth: .infinity, alignment: .leading)
+            force(.red)
         }
-        .font(.display(44, relativeTo: .largeTitle))
-        .lineLimit(1)
-        .minimumScaleFactor(0.5)
+        .environment(\.layoutDirection, .leftToRight)
+    }
+
+    private func force(_ player: Player) -> some View {
+        let distance: CGFloat = hasClosed || reduceMotion ? 0 : 26
+        return VStack(spacing: 20) {
+            ForceMark(player: player, size: markSize)
+                .offset(x: player == .black ? -distance : distance)
+            Text(model.name(of: player))
+                .font(.display(40, relativeTo: .largeTitle))
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+        }
+        .frame(maxWidth: 220)
     }
 
     private var terms: some View {
@@ -90,12 +103,12 @@ struct MatchIntroView: View {
             }
         }
         .font(.ui(.subheadline))
-        .boneText(0.75)
+        .boneText(0.85)
     }
 }
 
-/// A Keeper's name, and what they have to say.
-private struct KeeperGreeting: View {
+/// A lord's name, and what they have to say.
+private struct LordGreeting: View {
     let trial: Trial
 
     var body: some View {
@@ -106,7 +119,7 @@ private struct KeeperGreeting: View {
                 .minimumScaleFactor(0.5)
             Text(trial.epithet)
                 .font(.display(22, relativeTo: .title3))
-                .boneText(0.75)
+                .boneText(0.85)
             Hairline()
                 .frame(width: 160)
                 .padding(.vertical, 20)

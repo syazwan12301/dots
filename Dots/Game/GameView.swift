@@ -152,7 +152,7 @@ struct GameView: View {
         .frame(maxWidth: 640)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .scrim(.top, height: isShort ? 150 : 230)
-        .scrim(.bottom, height: isShort ? 170 : explained == nil ? 270 : 420)
+        .scrim(.bottom, height: isShort ? 170 : explained == nil ? 270 : 500)
         .background {
             if isFrenzy {
                 TurnHeat(clock: model.clock, color: Theme.color(for: model.board.current))
@@ -199,7 +199,7 @@ struct GameView: View {
                     onTap: tap,
                     onHold: { explained = $0 })
                     .frame(maxWidth: .infinity)
-                IconButton(title: "Show all dots", systemImage: "viewfinder") { stage.showAllDots() }
+                IconButton(title: "Show the whole field", systemImage: "viewfinder") { stage.showAllDots() }
                     .padding(.top, (sealSize - 48) / 2)
             }
             .padding(.horizontal, 14)
@@ -253,6 +253,9 @@ struct GameView: View {
         if let selectedSkill = model.selectedSkill { return selectedSkill.prompt }
         if let notice { return "\(Text(notice))" }
         if model.lastTurnWasMissed {
+            if model.options.opponent == .computer, model.board.current == .black {
+                return "Time ran out. Your move"
+            }
             return "Time ran out. \(model.name(of: model.board.current)) to move"
         }
         if model.isComputerTurn {
@@ -260,12 +263,12 @@ struct GameView: View {
             if let skill = model.recentSkill { return "\(name) used \(Text(skill.title))" }
             return isThinkingLong ? "\(name) is thinking…" : nil
         }
-        if model.board.dotsLeft > 1 { return "Place 2 dots" }
-        if model.board.placedThisTurn { return "1 more dot" }
-        if model.recentSkill != nil { return "Now place your dot" }
+        if model.board.dotsLeft > 1 { return "Send 2 fighters" }
+        if model.board.placedThisTurn { return "1 more fighter" }
+        if model.recentSkill != nil { return "Now send your fighter" }
         if model.board.dots.isEmpty {
-            if model.options.opponent == .computer { return "Tap a crossing to begin" }
-            return "\(model.name(of: model.board.current)) begins. Tap a crossing"
+            if model.options.opponent == .computer { return "Tap a square to begin" }
+            return "The \(model.name(of: model.board.current)) begins. Tap a square"
         }
         return nil
     }
@@ -331,7 +334,7 @@ struct GameView: View {
             Feedback.shared.play(.tap)
         case .ready: model.use(skill)
         case .cooling(let movesLeft): refuse("Ready in ^[\(movesLeft) move](inflect: true)")
-        case .usedThisTurn: refuse("1 skill per turn. Place your dot")
+        case .usedThisTurn: refuse("1 skill per turn. Send your fighter")
         case .noTarget: refuse(skill.noTargetReason)
         }
     }

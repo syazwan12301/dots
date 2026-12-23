@@ -36,7 +36,7 @@ struct HomeView: View {
                 .scaledToFit()
                 .frame(maxWidth: 290 * layout.scale, maxHeight: 74 * layout.scale)
                 .shadow(color: Theme.void.opacity(0.7), radius: 12)
-                .accessibilityLabel("Ringfall")
+                .accessibilityLabel("Vigil and Brood")
                 .accessibilityAddTraits(.isHeader)
                 .padding(.bottom, 20 * layout.scale)
             leadButton

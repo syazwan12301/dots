@@ -1,10 +1,10 @@
 import SwiftUI
 
-/// Who won, over the last loop turning slowly in the upper half of the screen.
+/// Who won, over the last ring turning slowly in the upper half of the screen.
 struct ResultView: View {
     let model: GameModel
     let winner: Player
-    /// Shows how the last loop was built, or nil if there is nothing to show.
+    /// Shows how the last ring was built, or nil if there is nothing to show.
     var onReplay: (() -> Void)?
     /// Opens the Trial after this one, or nil if there is none.
     var onNextTrial: (() -> Void)?
@@ -20,14 +20,14 @@ struct ResultView: View {
                 .defaultScrollAnchor(.bottom)
         }
         .frame(maxWidth: .infinity)
-        .scrim(.bottom, height: 560)
+        .scrim(.bottom, height: 660)
         .accessibilityAddTraits(.isModal)
     }
 
     private var column: some View {
         VStack(spacing: 0) {
             Text(title)
-                .font(.display(62, relativeTo: .largeTitle))
+                .font(.display(52, relativeTo: .largeTitle))
                 .lineLimit(2)
                 .minimumScaleFactor(0.6)
                 .accessibilityAddTraits(.isHeader)
@@ -95,7 +95,7 @@ struct ResultView: View {
         }
         if let onReplay {
             Button(action: onReplay) { Text("Replay").fixedSize().frame(maxWidth: .infinity) }
-                .accessibilityHint("Shows how the last loop was built")
+                .accessibilityHint("Shows how the last ring was built")
         }
         Button(action: onExit) { Text("Leave").fixedSize().frame(maxWidth: .infinity) }
     }
@@ -108,8 +108,10 @@ struct ResultView: View {
     }
 
     private var title: LocalizedStringKey {
-        if model.options.opponent == .computer, winner == .black { return "You win" }
-        return "\(model.name(of: winner)) wins"
+        if model.options.opponent == .friend { return "The \(model.name(of: winner)) wins" }
+        if winner == .black { return "The ring holds" }
+        guard let trial = model.options.trial else { return "The computer wins" }
+        return "\(trial.keeper) wins"
     }
 
     private var rematchTitle: LocalizedStringKey { isLoss ? "Try again" : "Rematch" }
@@ -120,10 +122,15 @@ struct ResultView: View {
             return "You were ^[\(max(1, model.options.target - lost)) point](inflect: true) short"
         }
         if let trial = model.options.trial {
-            return "\(trial.keeper), \(trial.epithet), is beaten"
+            return "You beat \(trial.keeper), \(trial.epithet)"
         }
         // A capture can lift both scores past the target.
-        guard won > lost else { return "On the last move" }
-        return "By ^[\(won - lost) point](inflect: true)"
+        guard won > lost else {
+            return model.options.opponent == .computer ? "You win on the last move" : "On the last move"
+        }
+        let isYours = model.options.opponent == .computer
+        return isYours
+            ? "You win by ^[\(won - lost) point](inflect: true)"
+            : "By ^[\(won - lost) point](inflect: true)"
     }
 }

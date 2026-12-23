@@ -3,8 +3,8 @@ import OSLog
 
 /// Everything that reaches the speaker:
 ///
-///     voices on the floor ─┬───────────────┐
-///                          └ send ─ hall ──┤
+///     voices on the field ─┬───────────────┐
+///                           └ send ─ hall ──┤
 ///     voices in the interface ─────────────┼ limiter ─ output
 ///     music ─ filter ──────────────────────┤
 ///     ambience in menus, in a match ───────┘
@@ -19,7 +19,7 @@ final class SoundEngine {
     private let music: SoundLoop
     private let menuBed: SoundLoop
     private let matchBed: SoundLoop
-    private var floor: [Voice]
+    private var field: [Voice]
     private var interface: [Voice]
 
     private var takes: [Feedback.Sound: [AVAudioPCMBuffer]] = [:]
@@ -64,10 +64,10 @@ final class SoundEngine {
         hall.wetDryMix = 100
         let send = AVAudioMixerNode()
         send.outputVolume = 0.16
-        let floorBus = AVAudioMixerNode()
-        for node in [hall, send, floorBus, filter] { engine.attach(node) }
+        let fieldBus = AVAudioMixerNode()
+        for node in [hall, send, fieldBus, filter] { engine.attach(node) }
         engine.connect(
-            floorBus,
+            fieldBus,
             to: [
                 AVAudioConnectionPoint(node: master, bus: master.nextAvailableInputBus),
                 AVAudioConnectionPoint(node: send, bus: 0),
@@ -85,7 +85,7 @@ final class SoundEngine {
         music = SoundLoop(in: engine, to: filter, format: format)
         menuBed = SoundLoop(in: engine, to: master, format: format)
         matchBed = SoundLoop(in: engine, to: master, format: format)
-        floor = (0..<10).map { [engine] _ in Voice(in: engine, to: floorBus, format: format) }
+        field = (0..<14).map { [engine] _ in Voice(in: engine, to: fieldBus, format: format) }
         interface = (0..<3).map { [engine, master] _ in Voice(in: engine, to: master, format: format) }
         applyMix()
     }
@@ -100,19 +100,19 @@ final class SoundEngine {
         for sound in Feedback.Sound.allCases {
             for name in sound.files {
                 guard !Task.isCancelled else { return }
-                if let take = await Self.buffer(named: name, type: "wav") {
+                if let take = await Self.buffer(named: name) {
                     takes[sound, default: []].append(take)
                 }
             }
         }
-        menuBed.buffer = await Self.buffer(named: "ambience-menu", type: "m4a")
-        matchBed.buffer = await Self.buffer(named: "ambience-match", type: "m4a")
+        menuBed.buffer = await Self.buffer(named: "ambience-menu")
+        matchBed.buffer = await Self.buffer(named: "ambience-match")
         // Held whole in memory, so that it repeats on the exact sample.
-        music.buffer = await Self.buffer(named: "music", type: "m4a")
+        music.buffer = await Self.buffer(named: "music")
     }
 
-    private static func buffer(named name: String, type: String) async -> AVAudioPCMBuffer? {
-        guard let url = Bundle.main.url(forResource: name, withExtension: type) else { return nil }
+    private static func buffer(named name: String) async -> AVAudioPCMBuffer? {
+        guard let url = Bundle.main.url(forResource: name, withExtension: "m4a") else { return nil }
         do {
             return try await read(url)
         } catch {
@@ -159,8 +159,8 @@ final class SoundEngine {
 
     func play(_ sound: Feedback.Sound, after delay: TimeInterval = 0, rate: Float = 1) {
         guard engine.isRunning, let take = nextTake(of: sound) else { return }
-        // No two stones land quite alike. Sounds with a pitch of their own stay in tune.
-        let varies = [.placeBlack, .placeRed, .dim, .tap].contains(sound)
+        // No two fighters land quite alike. Sounds with a pitch of their own stay in tune.
+        let varies = [.stirBlack, .stirRed, .placeBlack, .placeRed, .lock, .snarl, .tap].contains(sound)
         let speed = varies ? rate * .random(in: 0.97...1.03) : rate
         let level: Float = varies ? .random(in: -2...0) : 0
         // Uses the voice whose sound ended first, or is nearest its end.
@@ -168,7 +168,7 @@ final class SoundEngine {
             guard let index = voices.indices.min(by: { voices[$0].end < voices[$1].end }) else { return }
             voices[index].play(take, for: sound, after: delay, rate: speed, level: level)
         }
-        if sound.isInterface { play(on: &interface) } else { play(on: &floor) }
+        if sound.isInterface { play(on: &interface) } else { play(on: &field) }
         if let (level, duration) = sound.duck {
             duck.target = level
             duck.speed = 14
@@ -178,12 +178,12 @@ final class SoundEngine {
     }
 
     func stop(_ sound: Feedback.Sound) {
-        for index in floor.indices where floor[index].sound == sound { floor[index].fadeOut() }
+        for index in field.indices where field[index].sound == sound { field[index].fadeOut() }
     }
 
     /// Drops what was going to play later, such as a result after leaving the match.
     func cancelUpcoming() {
-        for voice in floor where voice.start > .now { voice.player.stop() }
+        for voice in field where voice.start > .now { voice.player.stop() }
         duckEnd = .now
     }
 
@@ -211,7 +211,7 @@ final class SoundEngine {
     func pause() {
         isRunning = false
         // Anything half played would otherwise finish on the way back in.
-        for voice in floor + interface { voice.player.stop() }
+        for voice in field + interface { voice.player.stop() }
         for loop in [music, menuBed, matchBed] {
             loop.pause()
             loop.level.value = Self.silence

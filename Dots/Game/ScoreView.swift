@@ -93,8 +93,8 @@ struct ScoreView: View {
             }
         }
         .font(.ui(.footnote, weight: .medium))
-        .boneText(isLit ? 1 : 0.75)
-        .shadow(color: Theme.void, radius: 4)
+        .boneText(isLit ? 1 : 0.85)
+        .shade()
         .overlay(alignment: .bottomLeading) {
             if isLit, needsMoreThanColor {
                 Rectangle()

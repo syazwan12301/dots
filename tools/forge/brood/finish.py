@@ -11,6 +11,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.dirname(HERE)]
 import bake, export, rig
 import preview as P
+import texels
 
 MODELS = os.path.join(HERE, '../../../Dots/Models')
 
@@ -22,13 +23,14 @@ def reduce(low, triangles, focus):
     for level in range(11):
         idx = np.nonzero(np.round(w * 10) == level)[0]
         if len(idx): g.add(idx.tolist(), level / 10, 'REPLACE')
-    for ratio, group in ((min(1, 60000 / (2 * len(low['f']))), False), (None, True)):
-        m = o.modifiers.new('fewer', 'DECIMATE')
-        m.ratio = ratio or triangles / (2 * len(o.data.polygons) if len(o.data.polygons[0].vertices) == 4 else len(o.data.polygons))
-        if group: m.vertex_group = 'keep'; m.invert_vertex_group = True; m.vertex_group_factor = 1.0
+    for goal, factor in ((60000, 0), (triangles * 1.25, .6), (triangles, 0)):
+        m = o.modifiers.new('fewer', 'DECIMATE'); m.ratio = min(1, goal / len(o.data.polygons))
+        if factor: m.vertex_group = 'keep'; m.invert_vertex_group = True; m.vertex_group_factor = factor
         m.use_collapse_triangulate = True
         bpy.ops.object.modifier_apply(modifier=m.name)
     o.vertex_groups.clear()
+    import bmesh
+    b = bmesh.new(); b.from_mesh(o.data); print('low-poly:', len(b.verts), 'corners,', len(b.faces), 'faces,', sum(not e.is_manifold for e in b.edges), 'bad edges', flush=True); b.free()
     return o
 
 
@@ -71,20 +73,10 @@ def adjust(arm, right):
     bpy.ops.object.mode_set(mode='OBJECT')
 
 
-def high_mesh(d):
-    o = P.mesh('high', d['v'], d['f'])
-    for n in ('color', 'orm'): P.attribute(o, n, d[n])
-    P.attribute(o, 'heat', np.clip(d['heat'], 0, 1)); P.surface(o, 1)
-    t = o.data.materials[0].node_tree; b = t.nodes['Principled BSDF']      # the mask is baked as it is, without its colours
-    t.links.remove(b.inputs['Emission Color'].links[0]); b.inputs['Emission Color'].default_value = (1, 1, 1, 1)
-    t.links.new(next(n for n in t.nodes if n.type == 'ATTRIBUTE' and n.attribute_name == 'heat').outputs['Fac'], b.inputs['Emission Strength'])
-    return o
-
-
 def main():
     name, path = sys.argv[1], sys.argv[2]; draft = '--draft' in sys.argv
     M = importlib.import_module(name)
-    d = np.load(path); low = dict(np.load(path.replace('.npz', '-low.npz')))
+    d = dict(np.load(path)); low = dict(np.load(path.replace('.npz', '-low.npz'))); print('to reduce:', len(low['f']), flush=True)
     rig.reset()
     o = reduce(low, 8900, M.focus); hug(o, d['v']); o.name = name
     bpy.ops.object.shade_smooth()
@@ -92,9 +84,7 @@ def main():
     clips = M.clips(rig, arm)
     bake.unwrap([o], margin=.003, angle=72)
     os.makedirs(MODELS, exist_ok=True)
-    if '--nobake' not in sys.argv:
-        bake.bake([o], name, high=[high_mesh(d)], size=512 if draft else 1024, cage=.016, rays=.045, occlusion=16 if draft else 48)
-        bpy.data.objects.remove(bpy.data.objects['high'])
+    if '--nobake' not in sys.argv: texels.bake(o, d, name, bake.SOURCES, 512 if draft else 1024)
     export.export_unit([o], arm, clips, os.path.join(MODELS, name + '.unit'), sockets=M.SOCKETS)
     bpy.ops.wm.save_as_mainfile(filepath=path.replace('.npz', '.blend'), compress=True)
 

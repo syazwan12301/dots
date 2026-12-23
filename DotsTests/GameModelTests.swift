@@ -189,6 +189,31 @@ struct GameModelTests {
         #expect(model.board.dots.count == 3)
     }
 
+    @Test func unpausingAfterStopStartsNothing() async throws {
+        let model = GameModel(options: MatchOptions(opponent: .computer, level: .easy))
+        model.start()
+        model.place(at: Point(column: 0, row: 0))
+        model.isPaused = true
+        model.stop()
+        model.isPaused = false
+        try await Task.sleep(for: .milliseconds(1_600))
+        #expect(model.board.dots.count == 1)
+    }
+
+    /// Undo calls off the computer's move, but the match goes on.
+    @Test func theComputerStillResumesAfterUndo() async throws {
+        let model = GameModel(options: MatchOptions(opponent: .computer, level: .easy))
+        defer { model.stop() }
+        model.start()
+        model.place(at: Point(column: 0, row: 0))
+        model.undo()
+        model.place(at: Point(column: 1, row: 0))
+        model.isPaused = true
+        model.isPaused = false
+        try await waitForPlayer(model)
+        #expect(model.board.dots.count == 2)
+    }
+
     // MARK: - Undo
 
     @Test func undoTakesBackATurnAndTheAnswer() async throws {
@@ -330,6 +355,22 @@ struct GameModelTests {
         try await Task.sleep(for: .milliseconds(20))
         model.use(.clone)
         #expect(try #require(model.clock?.end) > end)
+    }
+
+    @Test func bombingTheWholeBoardKeepsTheClock() throws {
+        let model = GameModel(options: MatchOptions(opponent: .friend, skills: [.bomb], turnLimit: .seconds(60)))
+        defer { model.stop() }
+        // Black's turn again once red has answered, with both dots in one box.
+        play([(0, 0), (1, 0)], on: model)
+        model.use(.bomb, at: Point(column: 0, row: 0))
+        #expect(model.board.dots.isEmpty)
+        #expect(model.clock != nil)
+
+        let resumed = try #require(GameModel(record: model.record))
+        #expect(resumed.isWaitingToResume)
+        resumed.resume()
+        #expect(resumed.clock != nil)
+        resumed.stop()
     }
 
     @Test func winningStopsTheClock() {

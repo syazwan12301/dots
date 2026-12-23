@@ -23,7 +23,7 @@ nonisolated struct MasterSearch {
     private(set) var depth = 0
     /// The player it plays for, whose style shapes the values.
     private let me: Int
-    /// Crossings that finish a loop too wide for a `Window`.
+    /// Squares that finish a loop too wide for a `Window`.
     private var wide: [Int] = []
 
     init(
@@ -50,7 +50,8 @@ nonisolated struct MasterSearch {
                 var after = board
                 after.place(at: searched[index].cell)
                 // A little below the best, so that close calls get true values too.
-                let value = value(after, from: board.current, depth: depth, ply: 1, alpha: alpha - 30, beta: Self.win * 2)
+                let value = value(
+                    after, from: board.current, depth: depth, ply: 1, alpha: alpha - 30, beta: Self.win * 2)
                 if isOver { break }
                 searched[index].value = value
                 alpha = max(alpha, value)
@@ -151,7 +152,8 @@ nonisolated struct MasterSearch {
         let left = board.target - board.scores[rival]
         if second >= left { return 1 - Self.win / 2 }
 
-        let capture = gains[mover] == 0 ? Int.min : gains[mover] * 92 - (gains[rival] >= left ? Self.win / 4 : gains[rival] * 85)
+        let answer = gains[rival] >= left ? Self.win / 4 : gains[rival] * 85
+        let capture = gains[mover] == 0 ? Int.min : gains[mover] * 92 - answer
         let block = -second * 85
         let lead = (board.scores[mover] - board.scores[rival]) * 100
         // Being about to win counts for more than the points alone.
@@ -204,7 +206,7 @@ nonisolated struct MasterSearch {
 }
 
 nonisolated extension SearchBoard {
-    /// Crossings where the player would capture right now with a loop too wide for the
+    /// Squares where the player would capture right now with a loop too wide for the
     /// windows around the dots.
     fileprivate func wideThreats(of player: Int) -> [Int] {
         var known: Set<Int> = []

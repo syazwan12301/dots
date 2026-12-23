@@ -2,7 +2,7 @@
 
 One vision for everyone who works on the game. If something here is wrong, change it
 here first, then in code. The repository, target and bundle ID keep the name `dots`; players
-never see that word, or "dot". Working title on screen: **Ringfall**.
+never see that word, or "dot". Working title on screen: **Vigil and Brood** ("Vigil & Brood" under the icon); "Ringfall" was taken.
 
 ## The idea
 
@@ -160,7 +160,7 @@ the start of the blob; `first` and `count` count indices (`lods`) or skin rows (
 
 `BoardStage.units()` makes them, for fighters, walls, dressing and the title scene:
 
-- A crossing's look (one of its force's three), seed and wall model come from its position, so they never change by themselves.
+- A square's look (one of its force's three), seed and wall model come from its position, so they never change by themselves.
 - Fighters face the middle of their ring, or else the nearest free enemy within 4 steps, or else roughly the player.
 - `arrive` lands at 0.30 s (`BoardTiming.fall`), `strike` hits at 0.30 s (`BoardTiming.blow`), the moment the first prisoner next to
   the striker turns to stone. Rings then hold `brace`. Winners `cheer`. A frozen pose thaws when its fighter is freed.
@@ -179,12 +179,15 @@ round the camera up to date. Everything is `RGBA16Float`, read without filtering
 | Map | r | g | b | a |
 |---|---|---|---|---|
 | `CELL_A` | kind: 0 empty, 1 Onyx, 2 Ember, 3 wall | presence 0…1 (appearing, vanishing) | captured 0…1 | ghost 0…1 |
-| `CELL_B` | bounty 0…1 | flash: 1 at impact, decays to 0 | target mark: 0 none, 0.5 small, 1 large | unused |
-| `GROUND` | Onyx square code | Ember square code | link bits | reveal 0…1 of the newest capture here |
+| `CELL_B` | bounty 0…1 | flash: 1 at impact, decays to 0 | target mark: 0 none, 0.5 small, 1 large | pressed 0…1: the slab under the finger |
+| `GROUND` | Onyx patch code | Ember patch code | link bits | reveal 0…1 of the newest capture here |
 
-`GROUND` at (column, row) describes the unit square whose top left corner is that crossing. Square code: 0 none,
-1 all of it, 2–5 the triangle whose right angle is at corner top left, top right, bottom right, bottom left.
-Link bits: border lines that start at this crossing: 1 east, 2 south, 4 south-east, 8 south-west for Onyx,
+A texel of `CELL_A` and `CELL_B` is one square, from n − 0.5 to n + 0.5 around its middle.
+
+`GROUND` at (column, row) describes the patch between the middles of four squares: this one, and those to the east, south and
+south-east. So it runs from the texel's own coordinates to one more. Code: 0 none, 1 all of it, 2–5 the triangle whose right angle
+is at the middle of the square at the top left, top right, bottom right, bottom left.
+Link bits: border lines that start at the middle of this square: 1 east, 2 south, 4 south-east, 8 south-west for Onyx,
 and 16, 32, 64, 128 for Ember. These come from `CaptureOutline`.
 
 ## Uniforms (`BoardUniforms`, all `float4` or `float4x4`, in this order)
@@ -196,7 +199,7 @@ and 16, 32, 64, 128 for Ember. These come from `CaptureOutline`.
 | `viewProjection` | 4×4: world to clip space, y up, z from 0 (near) to 1 (far) |
 | `shadowMatrix` | 4×4: world to the clip space of the shadow map, orthographic, fitted to the visible ground |
 | `time` | x seconds, y film grain seed, z reduce motion 0/1, w quality 0 (low) … 2 (high) |
-| `turn` | xy last crossing, z its player (0 none, 1, 2), w whose turn it is (1, 2) |
+| `turn` | xy square of the last move, z its player (0 none, 1, 2), w whose turn it is (1, 2) |
 | `pulse` | shockwave: xy centre, z age in seconds (negative = none), w kind (0 capture Onyx, 1 capture Ember, 2 bomb, 3 other skill) |
 | `twist` | xy centre of the 3×3 box, z angle in radians still to turn, w active 0/1 |
 | `mood` | xyz key light tint, w fog density multiplier |

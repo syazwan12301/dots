@@ -12,7 +12,7 @@ struct StatusLine: View {
                     .font(.display(20, relativeTo: .headline))
                     .foregroundStyle(Theme.bone)
                     .multilineTextAlignment(.center)
-                    .shadow(color: Theme.void, radius: 6)
+                    .shade()
                     .contentTransition(.opacity)
                     .transition(.opacity)
                     .accessibilityAddTraits(.updatesFrequently)
@@ -36,17 +36,28 @@ struct SkillNote: View {
                 .fixedSize(horizontal: false, vertical: true)
             Text("Ready again after ^[\(skill.cooldown) move](inflect: true)")
                 .font(.ui(.footnote))
-                .boneText(0.75)
+                .boneText(0.85)
         }
         .foregroundStyle(Theme.bone)
         .multilineTextAlignment(.center)
-        .shadow(color: Theme.void, radius: 6)
+        .shade()
         .frame(maxWidth: 340)
         .allowsHitTesting(false)
     }
 }
 
 extension View {
+    /// A soft patch of dark behind words over the field, whose slabs and light can be bright.
+    func shade() -> some View {
+        background {
+            Theme.void.opacity(0.62)
+                .clipShape(.rect(cornerRadius: 16))
+                .padding(.horizontal, -18)
+                .padding(.vertical, -10)
+                .blur(radius: 12)
+        }
+    }
+
     /// Bone text that steps back a little, but not when the player asks for more contrast.
     func boneText(_ opacity: Double) -> some View { modifier(BoneText(opacity: opacity)) }
 }

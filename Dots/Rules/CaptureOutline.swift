@@ -8,7 +8,8 @@ nonisolated struct CaptureOutline: Equatable, Sendable {
     private(set) var pieces: [[Point]] = []
     private(set) var lines: Set<Line> = []
 
-    /// Works one grid square at a time. A corner outside the region that sits next
+    /// Works on four neighboring points at a time, the corners of one tile. The tiles lie
+    /// between the middles of the board's squares. A corner outside the region that sits next
     /// to a corner inside it must be one of the dots forming the loop.
     init(_ capture: Capture) {
         let region = capture.region
@@ -27,7 +28,7 @@ nonisolated struct CaptureOutline: Equatable, Sendable {
             let inside = corners.indices.filter { region.contains(corners[$0]) }
 
             if inside.count == 1 {
-                // The loop cuts diagonally across this square.
+                // The loop cuts diagonally across this tile.
                 let previous = corners[(inside[0] + 3) % 4]
                 let next = corners[(inside[0] + 1) % 4]
                 pieces.append([previous, corners[inside[0]], next])

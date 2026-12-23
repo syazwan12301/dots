@@ -9,7 +9,7 @@ from marks import CRESTS, SIGILS, wordmark
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "Dots/Assets.xcassets"
-BONE, CORONA, EMBER = "#E9E4DA", "#FFE9C4", "#FF5A1F"
+BONE, CORONA, EMBER, BRONZE = "#E9E4DA", "#FFE9C4", "#FF5A1F", "#A88455"
 START = "// Written by tools/icon/build.py from tools/icon/marks.py. Change it there."
 END = "// End of the written part."
 
@@ -39,8 +39,10 @@ def svg(name, parts, box):
 
 
 def logos():
-    letters, ring, ember, box = wordmark()
-    svg("Logo", [(outline, BONE) for outline in letters] + [(ring, CORONA), (ember, EMBER)], box)
+    letters, rings, eyes, small, box = wordmark()
+    svg("Logo", [
+        (outline, color) for group, color in (
+            (letters, BONE), (rings, CORONA), (eyes, EMBER), (small, BRONZE)) for outline in group], box)
 
 
 if __name__ == "__main__":
