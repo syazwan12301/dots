@@ -236,8 +236,9 @@ if __name__ == "__main__":
         sys.exit()
     out = rest[rest.index("--out") + 1] if "--out" in rest else None  # another folder, to swap the whole set in at once
     unfold(lows)
-    stone.bake_maps(lows, "arch", highs, 1024 if "--draft" in rest else 2048, 0.02, 0.05, out)
+    if "--keep-textures" not in rest:
+        stone.bake_maps(lows, "arch", highs, 1024 if "--draft" in rest else 2048, 0.02, 0.05, out)
     for low in lows:
         low.location = (0, 0, 0)
         count = ALL[low.name[5:]][1]
-        export.export_prop([low], f"{out or HERE + '/../../../Dots/Models'}/{low.name}.unit", lods=[(count, 100_000), (count // 3, 260), (count // 10, 90)], scale=GROW)
+        export.export_prop([low], f"{out or HERE + '/../../../Dots/Models'}/{low.name}.unit", lods=[(count, 100_000), (count // 2, 260), (count // (3 if low.name == "arch-tree" else 8), 90)], scale=GROW)
