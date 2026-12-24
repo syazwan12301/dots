@@ -1,11 +1,13 @@
-"""The still cells of the effects atlas. Each function gives (shape, heat, edge), all from 0 to 1.
+"""The still cells of the effects atlas. Each function gives (shape, heat, edge) and sometimes (alpha), all from 0 to 1.
 
 - shape: how much of it is there.
 - heat: where it is hottest.
 - edge: what goes last when it is eaten away. Marks on the ground hold the order in which they are drawn
   instead, from the middle outwards, so running the erosion backwards writes them into the stone.
+- alpha: for marks on the ground the distance to their lip, 0.5 on it, so that they stay sharp at any size.
+  For smoke and dust light from above.
 
-Whatever flies points right. Whatever stands points up."""
+Whatever flies or stands points up. A slash is a straight strip: its edge is the top, and it cuts to the right."""
 import numpy as np
 from scipy import ndimage
 
@@ -13,10 +15,29 @@ from brush import (
     A, MARGIN, N, R, X, Y, bounds, fbm, inside, lattice, polygon, ridge, soft, step, turned)
 
 
+def lip(mask):
+    """How far it is to the edge of a mark: 0.5 on it, and 0 or 1 eight texels away."""
+    away = ndimage.distance_transform_edt(mask <= 0.5) - ndimage.distance_transform_edt(mask > 0.5)
+    return np.clip(0.5 - away / N * 2 / 0.125, 0, 1)
+
+
 def solid(mask, roundness=0.10):
     """Heat and edge of a flat shape: hottest where it is thickest."""
     deep = inside(mask > 0.5)
     return np.clip(deep / roundness, 0, 1), np.clip(deep / max(deep.max(), 1e-6), 0, 1) ** 0.6
+
+
+def upwards(v):
+    """Drawn as if it flew to the right, which is easier to think of, and then stood up."""
+    return tuple(np.rot90(c) for c in v)
+
+
+def bristles(v, u, seed, count):
+    """The hairs of a brush: each has its own strength, and where it starts and runs dry."""
+    hair = lattice(v * count, 0.5 + u * 0.7, seed)
+    tuft = lattice(v * count * 0.22, 3.5 + u * 0.4, seed + 1)
+    fine = lattice(v * count * 3.1, 6.5 + u * 1.1, seed + 2)
+    return np.clip((hair * 0.45 + tuft * 0.35 + fine * 0.20 - 0.5) * 2.1 + 0.5, 0, 1)
 
 
 # MARK: Lights
@@ -27,13 +48,15 @@ def glow():
 
 
 def spark():
-    """A dart of white-hot metal: round head on the right, thin tail."""
-    u = np.clip((X + 0.90) / 1.80, 0, 1)
-    half = 0.17 * u**1.5 * np.sqrt(np.clip(1 - ((u - 0.86) / 0.14).clip(0) ** 2, 0, 1)) + 1e-4
-    core = np.exp(-((Y / half) ** 2) * 1.4) * step(0, 0.25, u) * (u < 1)
-    halo = np.exp(-((Y / (half * 2.6 + 0.02)) ** 2)) * u**1.5 * step(1, 0.93, u)
-    shape = np.clip(core + 0.35 * halo, 0, 1)
-    return shape, np.exp(-((Y / (half * 0.55)) ** 2)) * step(0.35, 0.9, u) * (u < 1), shape * (0.25 + 0.75 * u)
+    """A dart of white-hot metal: a round head, and a tail that cools."""
+    u = np.clip((X + 0.92) / 1.84, 0, 1)
+    head = np.sqrt(np.clip(1 - ((u - 0.90) / 0.10).clip(0) ** 2, 0, 1))
+    half = (0.012 + 0.135 * u**2.6) * head + 1e-4
+    core = np.exp(-((Y / half) ** 2) * 1.3) * step(0, 0.30, u) * (head > 0)
+    halo = 0.42 * np.exp(-np.hypot((X - 0.62) / 0.30, Y / 0.13) ** 1.5) * bounds()
+    shape = np.clip(core * (0.35 + 0.65 * u) + halo, 0, 1)
+    heat = np.exp(-((Y / (half * 0.6)) ** 2)) * step(0.45, 0.92, u) * (head > 0)
+    return upwards((shape, heat, shape * (0.2 + 0.8 * u)))
 
 
 def flare():
@@ -52,25 +75,35 @@ def flare():
 
 
 def streak():
-    """Speed: a bundle of fibres that thins out to the left."""
-    u = np.clip((X + 0.92) / 1.84, 0, 1)
-    fibre = ridge(X * 0.9 + 3, Y * 16, 21, 3)
-    half = 0.46 * np.sin(np.pi * u**1.35) ** 0.8 * (0.35 + 0.65 * u) + 1e-4
-    across = np.clip(1 - np.abs(Y) / half, 0, 1)
-    shape = across**0.7 * step(0.30, 0.78, fibre + across * 0.42) * step(0, 0.12, u)
-    heat = np.exp(-((Y / (half * 0.24)) ** 2)) * step(0.2, 0.8, u) * step(1, 0.9, u)
-    shape = np.clip(np.maximum(shape * 0.85, heat), 0, 1)
-    return shape, heat, shape * (0.3 + 0.7 * u)
+    """Speed: threads of light drawn out behind one bright one."""
+    u = np.clip((X + 0.94) / 1.88, 0, 1)
+    shape = heat = 0
+    rng = np.random.default_rng(22)
+    threads = [(0.0, 0.0, 1.0, 0.060, 1.0)]
+    for i in range(17):
+        off = rng.normal(0, 0.15)
+        length = rng.uniform(0.40, 0.92) * (1 - 0.8 * abs(off))
+        end = rng.uniform(0.62, 0.97) - abs(off) * 0.5
+        threads.append((off, max(end - length, 0.02), end, rng.uniform(0.006, 0.017), rng.uniform(0.30, 0.85)))
+    for off, start, end, wide, power in threads:
+        t = np.clip((u - start) / (end - start), 0, 1)
+        # Thin tail, full three quarters along, sharp tip.
+        half = wide * np.sin(np.pi * t**2.0) ** 0.9 + 1e-4
+        y = Y - off * (0.55 + 0.45 * u) - 0.012 * np.sin(u * 7 + off * 40)
+        line = np.exp(-((y / half) ** 2) * 1.2) * (t > 0) * (t < 1) * step(0, 0.25, t)
+        shape, heat = np.maximum(shape, line * power), np.maximum(heat, line**2 * power**2 * step(0.35, 0.85, t))
+    veil_ = 0.22 * np.exp(-((Y / (0.05 + 0.20 * u)) ** 2)) * np.sin(np.pi * u**1.6).clip(0)
+    return upwards((np.clip(shape + veil_, 0, 1), heat, np.clip(shape + veil_, 0, 1) * (0.25 + 0.75 * u)))
 
 
 def ring():
     """A wave of force: a hard front and torn threads dragged behind it."""
-    warp = (fbm(np.cos(A) * 2.2 + 9, np.sin(A) * 2.2 + 9, 31, 3) - 0.5) * 0.06
+    warp = (fbm(np.cos(A) * 2.2 + 9, np.sin(A) * 2.2 + 9, 31, 3) - 0.5) * 0.02
     r = R + warp
     front = step(0.90, 0.865, r)
-    back = np.clip((r - 0.36) / 0.51, 0, 1)
-    fibre = ridge(np.cos(A) * 7 + R * 0.8 + 9, np.sin(A) * 7 + 9, 33, 4)
-    body = front * step(0.42, 1.05, back**1.5 + fibre * 0.62)
+    back = np.clip((r - 0.40) / 0.47, 0, 1)
+    fibre = ridge(np.cos(A) * 11 + R * 0.6 + 9, np.sin(A) * 11 + 9, 33, 4)
+    body = front * step(0.62, 1.25, back**1.8 * 0.9 + fibre * 0.70)
     lip = np.exp(-(((r - 0.858) / 0.022) ** 2))
     return np.clip(body * 0.85 + lip, 0, 1), np.clip(lip + 0.35 * body * back**4, 0, 1), back * front * (0.45 + 0.55 * fibre)
 
@@ -89,8 +122,9 @@ def ringThin():
 def dust():
     n = fbm(X * 1.7 + 4, Y * 1.7 + 4, 51, 5)
     body = np.clip(1 - R / (0.52 + 0.62 * (n - 0.35)), 0, 1)
-    light = np.clip(0.5 + (body - np.roll(body, N // 16, 0)) * 2.2 + (n - 0.5) * 0.7, 0, 1)
-    return step(0, 0.85, body) * (0.6 + 0.4 * n) * bounds(), light, np.clip(body * 1.2, 0, 1)
+    above = np.cumsum(body * (0.4 + 1.2 * n), 0) / N * 2
+    light = np.clip(1.05 * np.exp(-2.6 * above) + (n - 0.5) * 0.8, 0.05, 0.99)
+    return step(0, 0.85, body) * (0.6 + 0.4 * n) * bounds(), body * 0, np.clip(body * 1.2, 0, 1), light
 
 
 def ember():
@@ -160,55 +194,84 @@ def wisp():
         shape, heat = np.maximum(shape, strand * power), heat + strand**2 * step(0.55, 0.95, u) * power
     head = np.exp(-(((X - 0.64) / 0.20) ** 2 + (Y / 0.15) ** 2) * 1.5)
     shape, heat = np.clip(shape + head, 0, 1) * bounds(), np.clip(head**1.6 + heat * 0.35, 0, 1) * bounds()
-    return shape, heat, np.clip(shape * (0.2 + 0.8 * u), 0, 1)
+    return upwards((shape, heat, np.clip(shape * (0.2 + 0.8 * u), 0, 1)))
 
 
 # MARK: Blows
 
-def slash_body(thick, seed, rough):
-    """A straight strip, bent by the game: the blade's edge is the top, and it cuts to the right."""
-    u, v = np.clip((X + 0.94) / 1.88, 0, 1), np.clip((0.90 - Y) / 1.80, 0, 1)
-    width = thick * np.sin(np.pi * np.clip(u, 0, 1) ** 1.9) ** 0.72 * (0.30 + 0.70 * u) + 1e-4
-    lean = 0.10 * (1 - u) ** 2 + 0.16 * step(0.86, 1.0, u) ** 2
-    d = (v - lean) / width  # 0 on the blade's edge, 1 on the inner side
-    fibre = ridge(u * 1.6 + 3, (v - lean) * rough + 3, seed, 4)
-    coarse = fbm(u * 2.2 + 7, (v - lean) * rough * 0.35 + 7, seed + 9, 3)
-    torn = d * 0.62 + (1 - u) ** 1.7 * 0.95
-    body = step(-0.012, 0.012, d) * step(0.0, 0.10, fibre * 0.62 + coarse * 0.66 - torn + 0.04) * step(1.05, 0.98, d)
-    body = body * step(0, 0.03, u) * step(1, 0.985, u)
-    hot = np.exp(-(((d - 0.07) / 0.07) ** 2)) + 0.55 * np.exp(-d.clip(0) / 0.22) * fibre
-    shape = body * np.clip(0.34 + 0.50 * fibre + 0.75 * np.exp(-d.clip(0) / 0.25), 0, 1)
-    return shape, np.clip(hot * step(0.12, 0.70, u), 0, 1) * body, np.clip(body * (0.25 + 0.75 * u) * (1.05 - 0.75 * d) * (0.55 + 0.45 * fibre), 0, 1)
+def slash_body(reach, seed, hairs):
+    """The geometry bends the strip and tapers both ends, so this fills it, and only tears it."""
+    u, v = np.clip((X + 0.97) / 1.94, 0, 1), np.clip((0.95 - Y) / 1.90, 0, 1)
+    v = v + 0.018 * np.sin(u * 5.0 + seed) * v  # no ruled lines
+    hair = bristles(v, u, seed, hairs)
+    d = v / reach
+    # How dry the brush is here: towards the tail, and towards the inner side.
+    dry = 1.12 * (1 - u) ** 1.35 * (0.62 + 0.80 * d) + 0.80 * np.clip(d, 0, 2) ** 1.5
+    wet = hair * 0.80 + 0.44 - dry
+    body = step(0.0, 0.16, wet) * step(-0.004, 0.010, v)
+    # The front is torn as well, but short.
+    front = 1.0 - 0.10 * lattice(v * hairs * 0.8, 0.5 + 0 * u, seed + 5) - 0.10 * d
+    body = body * step(front + 0.004, front - 0.012, u) * step(0.0, 0.05, u)
+    keen = np.exp(-((v / (0.030 + 0.030 * u)) ** 2)) * step(0.05, 0.45, u)
+    inner = np.exp(-(((wet - 0.10) / 0.07) ** 2)) * step(0.35, 0.9, u) * 0.55
+    glow_ = np.exp(-d / 0.30) * hair
+    shape = body * np.clip(0.18 + 0.62 * hair**1.3 + 0.55 * glow_ + keen, 0, 1)
+    heat = body * np.clip(keen + 0.55 * glow_ * step(0.3, 0.9, u) + inner * hair, 0, 1)
+    edge = body * np.clip(wet * 0.95, 0.03, 1) * (0.30 + 0.70 * u)
+    return shape, heat, edge
 
 
 def slash():
-    return slash_body(0.90, 111, 13)
+    return slash_body(0.98, 111, 26)
 
 
 def slashThin():
-    return slash_body(0.34, 121, 26)
+    return slash_body(0.40, 121, 40)
+
+
+def torn(u, rng, count, tall):
+    """Splinters along a lip: each rises along the cut and breaks off short."""
+    out = np.zeros_like(u)
+    for _ in range(count):
+        end, length = rng.uniform(0.34, 1.0), rng.uniform(0.12, 0.34)
+        t = (u - end + length) / length
+        out = np.maximum(out, np.where(t < 1, np.clip(t, 0, 1) ** 2.4 * tall * rng.uniform(0.25, 1.0), 0))
+    return out
 
 
 def gash(x0, y0, x1, y1, bend, width, seed):
-    """One claw's cut from top to bottom, deepest a third of the way down."""
+    """One claw's cut from top to bottom: it bites at once, tears both lips, and slips out in threads."""
+    rng = np.random.default_rng(seed)
     dx, dy = x1 - x0, y1 - y0
     length = np.hypot(dx, dy)
     t = ((X - x0) * dx + (Y - y0) * dy) / length**2
     side = ((X - x0) * dy - (Y - y0) * dx) / length - bend * np.sin(np.pi * np.clip(t, 0, 1))
     u = np.clip(t, 0, 1)
-    half = width * np.sin(np.pi * u**0.62) ** 0.85 + 1e-4
-    rag = (fbm(u * 9 + seed, side * 5 + seed, seed, 4) - 0.5) * 0.9 * (0.35 + u)
-    d = np.abs(side) / half + rag
-    fibre = ridge(u * 2 + seed, side * 22 + 4, seed + 3, 3)
-    body = step(1.0, 0.80, d) * (t > 0) * (t < 1) * step(0.0, 0.2, fibre + 1.0 - u * 0.9)
-    hot = np.exp(-(((side / half) / 0.34) ** 2)) * body * step(1, 0.75, u)
-    return body * np.clip(0.55 + 0.45 * fibre + hot, 0, 1), hot, body * (1 - u * 0.8) * np.clip(1.1 - d, 0, 1)
+    half = width * np.minimum(u / 0.30, 1) ** 0.85 * (1 - u) ** 0.62 * 1.25
+    lips = [half * (0.70 + torn(u, rng, 9, 0.52) - 0.60 * torn(1 - u, rng, 5, 0.40)) + 1e-4 for _ in range(2)]
+    d = np.where(side > 0, side / lips[0], -side / lips[1])
+    hair = bristles(side / width * 0.5 + 0.5 + seed, u, seed, 11)
+    # The strands of the tear show where the claw had less weight.
+    dry = 1.25 * u**1.6 + 0.35 * np.clip(d, 0, 1) - 0.25
+    body = step(1.0, 0.93, d) * (t > 0) * (t < 1) * step(0.0, 0.14, hair + 0.12 - dry)
+    core = np.exp(-(((side + width * 0.18) / (half * 0.30 + 1e-4)) ** 2)) * step(1.0, 0.55, u)
+    lip_ = step(0.80, 0.96, d) * step(0.95, 0.4, u) * 0.6
+    shape = body * np.clip(0.34 + 0.50 * hair + core + lip_ * 0.6, 0, 1)
+    # Splinters torn loose beside it.
+    for _ in range(6):
+        at, off = rng.uniform(0.12, 0.92), rng.choice([-1, 1]) * width * rng.uniform(0.95, 1.35)
+        along = (u - at) / rng.uniform(0.04, 0.10)
+        thin = rng.uniform(0.004, 0.009) * (1 - at * 0.5)
+        chip = (np.abs(side - off - along * off * 0.05) < thin * np.clip(1 - np.abs(along - 0.3 * np.sign(along)), 0, 1))
+        shape = np.maximum(shape, chip * 0.75)
+    heat = body * np.clip(core + lip_, 0, 1)
+    return shape, heat, np.clip(shape * 2, 0, 1) * np.clip(1.05 - 0.75 * u - 0.30 * np.clip(d, 0, 1), 0.04, 1)
 
 
 def claw():
     """Three deep rakes and a shallow fourth, side by side but not alike."""
-    cuts = [gash(-0.36, 0.86, -0.80, -0.52, -0.10, 0.066, 131), gash(0.02, 0.90, -0.42, -0.84, -0.12, 0.092, 137),
-            gash(0.40, 0.84, 0.02, -0.80, -0.11, 0.080, 143), gash(0.74, 0.62, 0.48, -0.44, -0.07, 0.044, 149)]
+    cuts = [gash(-0.34, 0.80, -0.78, -0.56, -0.12, 0.100, 131), gash(0.04, 0.91, -0.38, -0.88, -0.14, 0.135, 137),
+            gash(0.42, 0.85, 0.06, -0.80, -0.13, 0.115, 143), gash(0.76, 0.60, 0.50, -0.46, -0.08, 0.066, 149)]
     return tuple(np.max([cut[i] for cut in cuts], axis=0) for i in range(3))
 
 
@@ -228,94 +291,93 @@ def fang():
 
 # MARK: Marks on the ground
 
-def grown(seed, mains, reach, width, kinks, branches, rings=0):
-    """A fracture that grows from the middle: tips wander, fork at the angles stone forks at, and stop where they meet
-    an older crack. Gives the cracks and the length of the way to each point."""
+def fracture(seed, plates, ends, reach, width, closed):
+    """Stone breaks along the shortest way out: straight runs, sharp kinks, and forks that thin as they divide.
+    The seams between random plates are the ways it could take. Cracks to a few far ends share their ways, and the
+    more ends a stretch leads to, the wider it stands."""
     from PIL import Image, ImageDraw
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import dijkstra
+    from scipy.spatial import Voronoi
 
     rng = np.random.default_rng(seed)
+    angle, far = rng.uniform(0, 2 * np.pi, plates), 1.5 * rng.uniform(0, 1, plates) ** 0.72
+    seams = Voronoi(np.c_[np.cos(angle) * far, np.sin(angle) * far])
+    points = seams.vertices
+    pairs = np.array([p for p in seams.ridge_vertices if -1 not in p])
+    pairs = pairs[(np.abs(points[pairs]).max((1, 2)) < 1 - MARGIN * 1.5)]
+    long = np.linalg.norm(points[pairs[:, 0]] - points[pairs[:, 1]], axis=1)
+    effort = long * rng.uniform(0.75, 1.5, len(long))
+    ways = coo_matrix((effort, pairs.T), shape=(len(points),) * 2).tocsr()
+    middle = int(np.argmin(np.hypot(*points.T) + (np.bincount(pairs.ravel(), minlength=len(points)) == 0) * 9))
+    points = points - points[middle] * np.clip(1 - np.hypot(*points.T) / 0.5, 0, 1)[:, None]
+    cost, before = dijkstra(ways, directed=False, indices=middle, return_predecessors=True)
+    r = np.hypot(*points.T)
+
+    load = {}
+    for i in range(ends):
+        # Ends spread round the middle, near and far in turn.
+        aim, want = (i + rng.uniform(-0.35, 0.35)) / ends * 2 * np.pi, reach * (1.0 if i % 2 else rng.uniform(0.45, 0.8))
+        miss = np.hypot(points[:, 0] - np.cos(aim) * want, points[:, 1] - np.sin(aim) * want)
+        at = int(np.argmin(np.where(np.isfinite(cost), miss, 9)))
+        while at != middle and before[at] >= 0:
+            load[(before[at], at)] = load.get((before[at], at), 0) + 1
+            at = before[at]
+    # Near the middle whole plates come loose.
+    for a, b in pairs:
+        if max(r[a], r[b]) < closed * rng.uniform(0.5, 1.1) and (a, b) not in load and (b, a) not in load:
+            load[(a, b) if r[a] < r[b] else (b, a)] = 0.35
+
     image, when = Image.new("L", (N, N)), Image.new("F", (N, N))
     pen, clock = ImageDraw.Draw(image), ImageDraw.Draw(when)
-    taken = np.zeros((128, 128), int)
-    place = lambda x, y: ((x + 1) / 2 * N, (1 - y) / 2 * N)
-    tips, name = [], 0
-    for i in range(mains):
-        angle = (i + rng.uniform(-0.30, 0.30)) / mains * 2 * np.pi
-        name += 1
-        tips.append([0.0, 0.0, angle, angle, width * rng.uniform(0.7, 1.15), 0.0, reach * rng.uniform(0.62, 1.0), name])
-    order = 0
-    while order < len(tips):
-        x, y, heading, aim, wide, run, limit, me = tips[order]
-        order += 1
-        first = run
-        while run < limit:
-            length = rng.uniform(0.018, 0.060)
-            if rng.random() < kinks:
-                heading = aim + rng.choice([-1, 1]) * rng.uniform(0.35, 0.85)
-            else:
-                heading += (aim - heading) * 0.45 + rng.normal(0, 0.16)
-            to = x + np.cos(heading) * length, y + np.sin(heading) * length
-            if max(abs(to[0]), abs(to[1])) > 1 - MARGIN * 1.6:
-                break
-            cell = int((to[1] + 1) * 64), int((to[0] + 1) * 64)
-            met = taken[cell] not in (0, me) and run - first > 0.06
-            share = 1 - (run / limit) ** 1.4
-            thick = max(wide * (0.12 + 0.88 * share) * rng.uniform(0.62, 1.25), 0.0035)
-            nx, ny = -np.sin(heading) * thick / 2, np.cos(heading) * thick / 2
-            before = max(wide * (0.12 + 0.88 * (1 - (max(run - length, 0) / limit) ** 1.4)), 0.0035) / 2
-            px, py = -np.sin(heading) * before, np.cos(heading) * before
-            quad = [place(x + px, y + py), place(to[0] + nx, to[1] + ny), place(to[0] - nx, to[1] - ny), place(x - px, y - py)]
-            pen.polygon(quad, fill=255)
-            clock.line([place(x, y), place(*to)], fill=1 + run + length, width=int(max(thick * 1.6, 0.03) * N / 2))
-            taken[cell] = taken[cell] or me
-            run += length
-            x, y = to
-            if met:
-                break
-            if rng.random() < branches and run < limit * 0.8:
-                side = rng.choice([-1, 1]) * rng.uniform(0.55, 1.15)
-                name += 1
-                tips.append([x, y, heading + side, aim + side * 0.8, wide * rng.uniform(0.42, 0.72), run, min(limit, run + (limit - run) * rng.uniform(0.35, 0.85)), name])
-    for i in range(rings):
-        # Where the slab gives way, short cracks run across from one long one to the next.
-        r, a, end = rng.uniform(0.22, 0.74), rng.uniform(0, 6.28), rng.uniform(0.35, 1.0)
-        points = [(r * (1 + rng.normal(0, 0.05)), a + end * j / 7) for j in range(8)]
-        line = [place(np.cos(t) * q, np.sin(t) * q) for q, t in points]
-        pen.line(line, fill=255, width=max(int(width * rng.uniform(0.16, 0.42) * N / 2), 3))
-        clock.line(line, fill=1 + r * 1.15, width=int(0.03 * N / 2))
-    return np.asarray(image, float) / 255, np.asarray(when, float)
+    place = lambda p: ((p[0] + 1) / 2 * N, (1 - p[1]) / 2 * N)
+    wide = lambda ends_, r_: max(width * min(ends_, 9) ** 0.55 * np.clip(1.08 - r_ / (reach * 1.05), 0.10, 1), 0.007)
+    for (a, b), ends_ in load.items():
+        p, q = points[a], points[b]
+        away = np.array([p[1] - q[1], q[0] - p[0]]) / (np.hypot(*(q - p)) + 1e-9)
+        # A long run is never one straight line: it steps aside once or twice.
+        bits = max(int(np.hypot(*(q - p)) / 0.055), 1)
+        line = [p + (q - p) * i / bits + away * (rng.normal(0, 0.010) if 0 < i < bits else 0) for i in range(bits + 1)]
+        half = [wide(ends_, np.hypot(*c)) / 2 * (rng.uniform(0.55, 1.35) if 0 < i < bits else 1) for i, c in enumerate(line)]
+        pen.polygon([place(c + away * h) for c, h in zip(line, half)] + [place(c - away * h) for c, h in zip(line[::-1], half[::-1])], fill=255)
+        for c, h in ((line[0], half[0]), (line[-1], half[-1])):
+            pen.regular_polygon((*place(c), max(h * N / 2, 1.5)), 5, rotation=rng.uniform(0, 72), fill=255)
+        for i in range(bits):
+            clock.line([place(line[i]), place(line[i + 1])], fill=float(1 + np.hypot(*line[i + 1])), width=int(0.045 * N / 2))
+    # Chips knocked out of the lips, sharp cornered.
+    for a, b in list(load):
+        if rng.random() < 0.45:
+            c = points[a] + (points[b] - points[a]) * rng.uniform(0.2, 0.8)
+            size = width * rng.uniform(0.35, 0.8) * np.clip(1.1 - np.hypot(*c) / reach, 0.15, 1)
+            turn_, corner = rng.uniform(0, 6.28), rng.normal(0, width * 0.35, 2)
+            pen.polygon([place(c + corner + size * k * np.array([np.cos(turn_ + j), np.sin(turn_ + j)])) for j, k in ((0, 1.2), (2.2, 0.8), (4.0, 0.7))], fill=255)
 
-
-def fracture(seed, **shape):
-    mask, when = grown(seed, **shape)
-    # Broken stone has rough lips: push the picture about a little, and knock off chips.
-    dx, dy = ((fbm(X * 13 + s, Y * 13 + s, seed + s, 3) - 0.5) * 0.030 * N / 2 for s in (3, 13))
+    dx, dy = ((fbm(X * 24 + s, Y * 24 + s, seed + s, 2) - 0.5) * 0.010 * N / 2 for s in (3, 13))
     rows, columns = np.mgrid[0:N, 0:N]
-    mask = ndimage.map_coordinates(mask, [rows + dy, columns + dx], order=1)
+    mask = ndimage.map_coordinates(np.asarray(image, float) / 255, [rows + dy, columns + dx], order=1)
     deep = inside(mask > 0.5)
+    when = np.asarray(when, float)
     near = ndimage.distance_transform_edt(when == 0, return_distances=False, return_indices=True)
-    arrived = when[near[0], near[1]] - 1
-    limit = shape["reach"]
-    share = np.clip(1 - arrived / limit, 0, 1)
-    heat = np.clip(deep / 0.012, 0, 1) * (0.25 + 0.75 * share)
+    share = np.clip(1 - (when[near[0], near[1]] - 1) / (reach * 1.05), 0, 1)
+    heat = np.clip(deep / 0.014, 0, 1) * (0.25 + 0.75 * share)
     around = np.exp(-ndimage.distance_transform_edt(mask < 0.5) * 2 / N / 0.020) * 0.22 * share
-    return np.clip(mask + around, 0, 1) * bounds(), heat * mask, np.clip(share, 0.02, 1) ** 0.8
+    return np.clip(mask + around, 0, 1) * bounds(), heat * mask, np.clip(share, 0.02, 1) ** 0.8, lip(mask)
 
 
 def crack():
-    return fracture(162, mains=7, reach=1.02, width=0.052, kinks=0.24, branches=0.17)
+    return fracture(163, plates=420, ends=17, reach=0.95, width=0.026, closed=0.10)
 
 
 def crackWide():
-    return fracture(177, mains=11, reach=1.22, width=0.044, kinks=0.20, branches=0.24, rings=9)
+    return fracture(178, plates=300, ends=34, reach=1.0, width=0.024, closed=0.62)
 
 
 def scorch():
     """What a blast leaves: burnt black in the middle, soot thrown outwards in tongues."""
     c, s = np.cos(A), np.sin(A)
-    tongue = ridge(c * 4.5 + 9 + R * 0.5, s * 4.5 + 9, 181, 4)
-    long = fbm(c * 1.6 + 6, s * 1.6 + 6, 185, 2)
-    limit = 0.44 + 0.62 * (long - 0.32) + 0.34 * (tongue - 0.45)
+    tongue = ridge(c * 5.5 + 9 + R * 0.5, s * 5.5 + 9, 183, 4)
+    long = fbm(c * 3.1 + 6, s * 3.1 + 6, 186, 3)
+    limit = 0.62 + 0.34 * (long - 0.40) + 0.50 * (tongue - 0.45)
     grain = fbm(X * 9 + 4, Y * 9 + 4, 187, 4)
     body = step(0, 0.42, limit - R + (grain - 0.5) * 0.20)
     heat = np.clip(ridge(X * 3.2 + 5, Y * 3.2 + 5, 189, 4) * 1.5 - 0.72, 0, 1) * step(0.50, 0.10, R)
@@ -336,7 +398,7 @@ def carve(strokes, order, seed):
     deep = inside(mask > 0.5)
     wear = 0.74 + 0.26 * step(0.32, 0.60, fbm(X * 3 + 3, Y * 3 + 3, seed + 30, 4))
     halo = np.exp(-ndimage.distance_transform_edt(mask < 0.5) * 2 / N / 0.022) * 0.16
-    return np.clip(mask * wear + halo * (mask < 0.5), 0, 1) * bounds(), np.clip(deep / 0.016, 0, 1) * mask * wear, order
+    return np.clip(mask * wear + halo * (mask < 0.5), 0, 1) * bounds(), np.clip(deep / 0.016, 0, 1) * mask * wear, order, lip(mask)
 
 
 def arc(r, width, gaps=0, open_=0.0, turn=0.0):
@@ -398,15 +460,15 @@ def wheel():
     part = np.pi / 2
     a = (A + bend + part / 2) % part - part / 2
     t = np.clip((R - 0.27) / 0.44, 0, 1)
-    half = 0.150 * np.sin(np.pi * np.clip(0.10 + t * 0.90, 0, 1)) ** 0.7 * (1 - 0.35 * t)
+    half = 0.200 * np.sin(np.pi * np.clip(0.10 + t * 0.90, 0, 1)) ** 0.7 * (1 - 0.35 * t)
     across = a * R
     blade = step(-0.004, 0.004, half - np.abs(across)) * (R > 0.27) * (R < 0.715)
     strokes.append(blade * (1 - step(-0.004, 0.004, half * 0.36 - np.abs(across + half * 0.30)) * (t > 0.10) * (t < 0.82)))
     a2 = (A + bend * 1.1 + part) % part - part / 2
     strokes.append(step(-0.004, 0.004, 0.018 * (1 - t) - np.abs(a2 * R)) * (R > 0.33) * (R < 0.70))
-    spike, side, number = about(16, 0.1)
-    reach = np.where(number % 2 == 0, 0.245, 0.195)
-    core = (np.abs(side) < (reach - spike).clip(0) * 0.62) * (R > 0.105)
+    spike, side, number = about(11, 0.1)
+    reach = 0.19 + 0.12 * ((number * 7 % 11) / 10)
+    core = (np.abs(side - (spike - 0.12) * 0.25) < (reach - spike).clip(0) * 0.42) * (R > 0.105)
     strokes.append(np.maximum(core, arc(0.118, 0.030)) * 1.0)
     return carve(strokes, np.clip(1.02 - R, 0.03, 1), 201)
 
@@ -425,11 +487,14 @@ def seal():
     return carve(strokes, np.clip(1.02 - R, 0.03, 1), 211)
 
 
-# MARK: Cells that repeat
+# MARK: Cells that repeat, within the part of the cell that the shader reads
+
+ACROSS, UP = X / 0.968, Y / 0.968
+
 
 def veil():
     """A curtain of light for columns and domes. It repeats both ways; the shader lets it fade upwards."""
-    x, y = (X + 1) * 4, (Y + 1) * 0.5  # 8 bumps round, 1 up
+    x, y = (ACROSS + 1) * 4, (UP + 1) * 0.5  # 8 bumps round, 1 up
     fine = lambda k, seed: 1 - np.abs(repeat(x * k, y * 2, 8 * k, 2, seed) * 2 - 1)
     folds = repeat(x * 0.5, y * 1, 4, 1, 221)
     rays = fine(1, 223) * 0.5 + fine(2, 224) * 0.3 + fine(4, 225) * 0.2
@@ -448,8 +513,8 @@ def repeat(x, y, across, up, seed):
 
 def chain():
     """Two links of a chain, one flat and one on edge. It repeats sideways, along a beam."""
-    x = (X + 2) % 2 - 1
-    ends = lambda centre, half, tall: np.hypot(np.maximum(np.abs((X - centre + 1) % 2 - 1) - half, 0), Y / tall)
+    x = (ACROSS + 2) % 2 - 1
+    ends = lambda centre, half, tall: np.hypot(np.maximum(np.abs((ACROSS - centre + 1) % 2 - 1) - half, 0), Y / tall)
     flat = np.abs(ends(0.0, 0.34, 1.35) - 0.30)
     edge = np.hypot(np.maximum(np.abs(np.abs(x) - 1) - 0.40, 0) * 1.1, Y)
     link, bar = step(0.105, 0.085, flat), step(0.125, 0.105, edge)

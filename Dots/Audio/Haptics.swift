@@ -281,6 +281,7 @@ final class Haptics {
             score.tap(at: 0.13, 0.55, sharpness: 0.7)
             score.tap(at: 0.27, 0.7, sharpness: 0.7)
         case .hurtBlack, .hurtRed: score.tap(at: 0, 0.5, sharpness: 0.3)
+        case .poleGround: score.tap(at: BoardTiming.cast, 0.7, sharpness: 0.6)
         case .fallBlack: score.tap(at: 0, 0.6, sharpness: 0.5)
         case .fallRed: score.tap(at: 0, 0.8, sharpness: 0.1)
         case .wakeBlack, .wakeRed: score.tap(at: 0.25, 0.6, sharpness: 0.7)

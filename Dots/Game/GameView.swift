@@ -19,6 +19,7 @@ struct GameView: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.interfaceScale) private var scale
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(StorageKey.matches) private var matches = 0
     @AppStorage(StorageKey.wins) private var wins = 0
     @State private var cover: Cover?
@@ -28,6 +29,10 @@ struct GameView: View {
     @State private var ending: MatchEnding?
     @State private var isReplaying = false
     @State private var gain: Gain?
+    @State private var casting: Casting?
+    @State private var undone = 0
+    /// Whether the result has had its entrance. After a replay it is simply there again.
+    @State private var hasPresented = false
     /// Explains why a tapped skill can't be used.
     @State private var notice: LocalizedStringResource?
     /// The skill whose seal was held, to read what it does.
@@ -74,6 +79,11 @@ struct GameView: View {
                 try? await Task.sleep(for: .seconds(1.4))
                 if !Task.isCancelled { isThinkingLong = true }
             }
+            .task(id: casting) {
+                guard casting != nil else { return }
+                try? await Task.sleep(for: .seconds(Beat.plateShown.end))
+                if !Task.isCancelled { casting = nil }
+            }
             .task(id: notice) {
                 guard notice != nil else { return }
                 try? await Task.sleep(for: .seconds(3))
@@ -113,7 +123,7 @@ struct GameView: View {
                     .transition(.opacity)
             } else if showsResult, let winner = model.board.winner, let ending {
                 ResultView(
-                    model: model, winner: winner, ending: ending,
+                    model: model, winner: winner, ending: ending, performs: !hasPresented,
                     onReplay: replay == nil ? nil : { isReplaying = true },
                     onNextTrial: onNextTrial == nil ? nil : { openNextTrial() },
                     onRematch: rematch, onExit: leave)
@@ -146,7 +156,9 @@ struct GameView: View {
                 scores: [.black: model.board.score(for: .black), .red: model.board.score(for: .red)],
                 names: [.black: model.name(of: .black), .red: model.name(of: .red)],
                 current: model.board.isFinished ? nil : model.board.current,
-                clock: model.clock, limit: model.options.turnLimit, delay: impactDelay)
+                clock: model.clock, limit: model.options.turnLimit, delay: impactDelay,
+                souls: model.lastImpact?.stones ?? 1,
+                missed: model.lastTurnWasMissed ? model.board.current.opponent : nil)
                 .padding(.horizontal, 24)
                 .allowsHitTesting(false)
             Spacer(minLength: 0)
@@ -161,6 +173,7 @@ struct GameView: View {
         // The field's own haze lies behind the scores, unless the player wants solid ground there.
         .scrim(.top, height: reduceTransparency ? (isShort ? 150 : 230 * max(1, scale)) : 0)
         .scrim(.bottom, height: isShort ? 170 : (explained == nil ? 270 : 500) * max(1, scale))
+        .background { MatchPointEdge(players: pressed, delay: lastSoul) }
         .background {
             if isFrenzy {
                 TurnHeat(clock: model.clock, color: Theme.color(for: model.board.current))
@@ -176,6 +189,8 @@ struct GameView: View {
             ZStack {
                 if let explained {
                     SkillNote(skill: explained).transition(.opacity)
+                } else if let casting, notice == nil {
+                    SkillPlate(casting: casting).id(casting.start)
                 } else {
                     StatusLine(text: status).transition(.opacity)
                 }
@@ -187,7 +202,9 @@ struct GameView: View {
                 if canEverUndo {
                     IconButton(title: "Take back your last turn", systemImage: "arrow.uturn.backward") {
                         model.undo()
+                        withAnimation(.easeOut(duration: 0.4)) { undone += 1 }
                     }
+                    .rotationEffect(.degrees(reduceMotion ? 0 : -360 * Double(undone)))
                     .disabled(!model.canUndo)
                     .padding(.trailing, 14)
                 }
@@ -315,6 +332,8 @@ struct GameView: View {
     private func rematch() {
         Feedback.shared.play(.confirm)
         gain = nil
+        casting = nil
+        hasPresented = false
         model.restart()
     }
 
@@ -357,9 +376,23 @@ struct GameView: View {
 
     // MARK: - Moments
 
-    /// How long after the move the captured ground gives way.
+    /// Who needs one more point. With a target of 1 that says nothing.
+    private var pressed: Set<Player> {
+        guard model.options.target > 1 else { return [] }
+        return Set([Player.black, .red].filter(model.isMatchPoint))
+    }
+
+    /// When the last soul of the latest capture has reached the score.
+    private var lastSoul: Double {
+        guard let impact = model.lastImpact else { return 0 }
+        return impactDelay + (reduceMotion ? 0 : SoulFlight.hits(souls: impact.stones).last ?? 0)
+    }
+
+    /// How long after the move the captured ground gives way. Without a capture, a skill
+    /// changes the score with its blow.
     private var impactDelay: Double {
-        model.lastImpact.map { BoardTiming.capture(stones: $0.stones).hit } ?? 0
+        model.lastImpact.map { BoardTiming.capture(stones: $0.stones, isPlaced: model.recentSkill == nil).hit }
+            ?? (model.recentSkill == nil ? 0 : BoardTiming.cast)
     }
 
     /// Gives the winning capture its moment before the result covers it.
@@ -370,7 +403,7 @@ struct GameView: View {
             return
         }
         if !showsResult {
-            try? await Task.sleep(for: .seconds(1.6))
+            try? await Task.sleep(for: .seconds(1.6 + (model.recentSkill == nil ? 0 : BoardTiming.cast)))
             guard !Task.isCancelled else { return }
         }
         replay = MatchReplay(winningLoopOf: model.record)
@@ -394,6 +427,7 @@ struct GameView: View {
 
     private func endReplay() {
         stage.show(model.board, acceptsMoves: false)
+        hasPresented = true
         isReplaying = false
     }
 
@@ -415,7 +449,10 @@ struct GameView: View {
             feedback.play(player == .black ? .placeBlack : .placeRed)
         case .usedSkill(let skill, let target):
             feedback.play(skill)
-            if let target, skill.affectsBox { stage.showBox(around: target, turning: skill == .twist) }
+            stage.use(skill, by: model.board.current, at: target)
+            let isOther = model.options.opponent == .computer && model.board.current == .red
+            casting = Casting(
+                skill: skill, player: model.board.current, name: isOther ? model.name(of: .red) : nil, start: .now)
         case .missedTurn: feedback.play(.timeout)
         case .freed: feedback.play(.freed)
         case .undone: feedback.play(.undo)

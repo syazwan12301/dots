@@ -5,6 +5,8 @@ struct ResultView: View {
     let model: GameModel
     let winner: Player
     let ending: MatchEnding
+    /// Whether the words and numbers make an entrance.
+    var performs = true
     /// Shows how the last ring was built, or nil if there is nothing to show.
     var onReplay: (() -> Void)?
     /// Opens the Trial after this one, or nil if there is none.
@@ -12,6 +14,11 @@ struct ResultView: View {
     let onRematch: () -> Void
     let onExit: () -> Void
 
+    @State private var start: Date?
+    /// How much has come in: the line, the scores, the buttons.
+    @State private var step = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.interfaceScale) private var scale
@@ -29,13 +36,42 @@ struct ResultView: View {
                 .background { Theme.void.opacity(reduceTransparency ? 1 : 0.85).ignoresSafeArea() }
         }
         .accessibilityAddTraits(.isModal)
+        .background {
+            // Nobody has to wait for the entrance. Later, touches reach the board again.
+            if step < 3 {
+                Color.clear.contentShape(.rect).ignoresSafeArea().onTapGesture { finish() }
+            }
+        }
+        .task { await enter() }
     }
+
+    /// The words are cut one by one, then the line, the scores and the buttons follow.
+    private func enter() async {
+        guard performs, !isVoiceOverOn else { return finish() }
+        start = .now
+        for next in 1...3 {
+            let time = [lineTime, countTime, buttonTime][next - 1]
+            try? await Task.sleep(for: .seconds(time - (next == 1 ? 0 : [lineTime, countTime][next - 2])))
+            guard !Task.isCancelled, step < next else { return }
+            withAnimation(.easeOut(duration: 0.25)) { step = next }
+        }
+    }
+
+    private func finish() {
+        guard step < 3 else { return }
+        start = nil
+        withAnimation(.easeOut(duration: 0.15)) { step = 3 }
+    }
+
+    private var words: [String] { title.split(separator: " ").map(String.init) }
+    private var lineTime: Double { Beat.cutGap * Double(words.count - 1) + 0.2 }
+    private var countTime: Double { lineTime + 0.2 }
+    private var buttonTime: Double { countTime + Beat.count.end }
 
     private var column: some View {
         VStack(spacing: 0) {
-            Text(title)
-                .font(.display(isShort ? 36 : 52, relativeTo: .largeTitle))
-                .lineLimit(isShort ? 1 : 2)
+            CutText(words: words, font: .display(isShort ? 36 : 52, relativeTo: .largeTitle), start: start)
+                .opacity(start == nil && step == 0 ? 0 : 1)
                 .minimumScaleFactor(0.6)
                 .accessibilityAddTraits(.isHeader)
             subtitle
@@ -43,6 +79,7 @@ struct ResultView: View {
                 .boneText(0.85)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 2)
+                .opacity(step >= 1 ? 1 : 0)
             HStack(spacing: 14) {
                 score(for: .black)
                 Rectangle()
@@ -52,7 +89,11 @@ struct ResultView: View {
                 score(for: .red)
             }
             .padding(.vertical, isShort ? 8 : 18)
+            .opacity(step >= 2 ? 1 : 0)
             buttons
+                .opacity(step >= 3 ? 1 : 0)
+                .offset(y: step >= 3 || reduceMotion ? 0 : 10)
+                .allowsHitTesting(step >= 3)
         }
         .foregroundStyle(Theme.bone)
         .multilineTextAlignment(.center)
@@ -95,9 +136,19 @@ struct ResultView: View {
         let isWinner = player == winner
         return HStack(spacing: 14) {
             ForceMark(player: player, size: isShort ? 28 : 34, isLit: isWinner)
-            Text(model.board.score(for: player), format: .number)
-                .font(.display((isWinner ? 58 : 44) * (isShort ? 0.75 : 1), relativeTo: .largeTitle))
-                .monospacedDigit()
+            Performed(start: start, length: buttonTime + Beat.hitLight.end) { time in
+                let score = model.board.score(for: player)
+                let share = time.map { Beat.count($0 - countTime) } ?? 1
+                // The winner's number is struck once it is whole.
+                let hit = isWinner ? time.map { $0 - buttonTime + 0.06 }.flatMap { $0 > 0 ? $0 : nil } : nil
+                let heat = hit.map(Beat.hitLight.callAsFunction) ?? 0
+                Text(Int((Double(score) * share).rounded(.down)), format: .number)
+                    .font(.display((isWinner ? 58 : 44) * (isShort ? 0.75 : 1), relativeTo: .largeTitle))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.bone.mix(with: Theme.color(for: player), by: 0.6 * heat))
+                    .shadow(color: Theme.color(for: player).opacity(heat), radius: 12)
+                    .scaleEffect(reduceMotion ? 1 : hit.map(Beat.lastHitSize.callAsFunction) ?? 1)
+            }
                 .opacity(isWinner || contrast == .increased ? 1 : 0.75)
                 .frame(minWidth: 52)
         }
@@ -143,11 +194,11 @@ struct ResultView: View {
         return Trial.all.first { $0.id == trial.id + 1 }
     }
 
-    private var title: LocalizedStringKey {
-        if model.options.opponent == .friend { return "The \(model.name(of: winner)) wins" }
-        if winner == .black { return "The ring holds" }
-        guard let trial = model.options.trial else { return "The computer wins" }
-        return "\(trial.keeper) wins"
+    private var title: String {
+        if model.options.opponent == .friend { return String(localized: "The \(model.name(of: winner)) wins") }
+        if winner == .black { return String(localized: "The ring holds") }
+        guard let trial = model.options.trial else { return String(localized: "The computer wins") }
+        return String(localized: "\(trial.keeper) wins")
     }
 
     private var rematchTitle: LocalizedStringKey { isLoss ? "Try again" : "Rematch" }

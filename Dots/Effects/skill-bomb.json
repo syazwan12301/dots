@@ -1,10 +1,43 @@
 {
-  "length": 2.0,
+  "length": 2.55,
+  "reads": 1.2,
   "layers": [
-    { "shape": "sprite", "texture": "spark", "count": 40, "start": 0.4, "life": [0.3, 0.9], "speed": [1, 4], "up": 0.6, "gravity": 6, "drag": 2, "stretch": 0.5, "size": [0.05, 0.12], "color": [[0, "white", 8], [0.4, "ember", 5], [1, "deepEmber", 0]] },
-    { "shape": "decal", "texture": "crack", "start": 0.4, "life": [1.6, 1.6], "size": [2.4, 2.4], "erode": [[0, 1], [0.1, 0], [0.5, 0], [1, 1]], "color": [[0, "white", 6], [0.2, "corona", 3], [1, "corona", 0]] },
-    { "blend": "over", "texture": "smoke", "frames": true, "count": 7, "start": 0.42, "life": [1, 1.5], "from": "disc", "radius": 0.4, "speed": [0.3, 1], "up": 0.6, "drag": 2, "size": [0.8, 1.4], "color": [[0, "ash", 1]], "alpha": [[0, 0], [0.1, 0.8], [1, 0]], "heat": [[0, 1], [0.3, 0]] }
+    {"note": "Gather: the light goes and the floor darkens under a black sphere", "shape": "decal", "texture": "glow", "blend": "over", "start": 0.0, "life": [0.5, 0.5], "size": [3.6, 3.6], "color": "void", "alpha": [[0, 0], [0.4, 2.6], [0.82, 2.6], [1, 0]]},
+    {"note": "What lies about is drawn in, slowly and then fast", "texture": "dust", "blend": "over", "count": 18, "start": 0.0, "spread": 0.08, "life": [0.2, 0.24], "from": "ring", "radius": 1.9, "height": 0.35, "inward": true, "speed": [4, 6], "swirl": 4, "size": [0.5, 0.8], "color": "ash", "alpha": [[0, 0], [0.3, 0.55], [1, 0.7]], "grow": [[0, 1], [1, 0.3]]},
+    {"texture": "spark", "count": 44, "start": 0.02, "spread": 0.1, "life": [0.16, 0.2], "from": "ring", "radius": 1.8, "height": 0.9, "inward": true, "speed": [5, 8], "swirl": 4, "stretch": 0.07, "aspect": 2.2, "size": [0.09, 0.18], "color": [[0, "ember", 0], [0.4, "ember", 2], [1, "corona", 4]]},
+    {"note": "The sphere", "texture": "glow", "blend": "over", "start": 0.03, "life": [0.28, 0.28], "lift": 0.6, "size": [1.45, 1.45], "toward": 1.1, "color": "void", "alpha": 9, "grow": [[0, 0.05], [0.55, 0.92], [0.82, 1], [1, 0.02]]},
+    {"note": "Its rim is torn light, turning as it is swallowed", "texture": "ring", "start": 0.03, "life": [0.28, 0.28], "lift": 0.6, "size": [1.62, 1.62], "toward": 1.15, "spin": [420, 420], "edge": 0.2, "erode": [[0, 0.8], [0.8, 0.7], [1, 0.4]], "color": [[0, "ember", 0.4], [0.7, "ember", 0.9], [1, "corona", 3]], "grow": [[0, 0.05], [0.55, 0.92], [0.82, 1], [1, 0.02]]},
+    {"texture": "ringThin", "start": 0.05, "life": [0.26, 0.26], "lift": 0.6, "size": [1.56, 1.56], "toward": 1.16, "angle": [130, 130], "spin": [640, 640], "edge": 0.2, "erode": [[0, 0.6], [0.8, 0.45], [1, 0.3]], "color": [[0, "ember", 0.8], [0.8, "corona", 1.2], [1, "corona", 3]], "grow": [[0, 0.05], [0.55, 0.92], [0.82, 1], [1, 0.02]]},
+    {"note": "Threads of light drawn over the rim", "texture": "wisp", "count": 22, "start": 0.06, "spread": 0.12, "life": [0.1, 0.14], "from": "sphere", "radius": 1.15, "lift": 0.6, "inward": true, "speed": [3, 5], "swirl": 7, "stretch": 0.1, "aspect": 2.4, "size": [0.1, 0.2], "toward": 1.2, "color": [[0, "ember", 0], [0.4, "ember", 2], [1, "corona", 3.5]]},
+    {"note": "One silent beat: a single point of light", "texture": "glow", "start": 0.3, "life": [0.1, 0.1], "lift": 0.55, "size": [0.16, 0.16], "toward": 2, "color": [[0, "white", 5], [1, "white", 5]]},
+    {"note": "The victim's own light is torn out towards the point", "texture": "streak", "count": 26, "start": 0.27, "spread": 0.07, "life": [0.07, 0.1], "from": "sphere", "radius": 0.62, "lift": 0.55, "inward": true, "speed": [4, 6], "stretch": 0.09, "aspect": 2.6, "size": [0.08, 0.16], "toward": 1.6, "color": [[0, "ember", 0.5], [0.5, "ember", 2.4], [1, "corona", 4]]},
+    {"note": "and its crusts lift off", "texture": "shard", "blend": "over", "count": 14, "start": 0.24, "spread": 0.08, "life": [0.12, 0.16], "from": "disc", "radius": 0.5, "lift": 0.15, "speed": [1.6, 3.2], "up": 1.6, "size": [0.06, 0.13], "angle": [0, 360], "spin": [-500, 500], "toward": 1.4, "color": "slate", "alpha": 2.5, "heat": [[0, 0.6], [1, 0.9]]},
+    {"note": "Strike", "texture": "flare", "start": 0.4, "life": [0.1, 0.1], "lift": 0.5, "size": [3.4, 3.4], "toward": 0.3, "color": [[0, "white", 7], [1, "corona", 1]], "angle": [8, 8]},
+    {"texture": "burst", "frames": true, "start": 0.4, "life": [0.2, 0.2], "lift": 0.45, "size": [2.6, 2.6], "color": [[0, "white", 7], [0.22, "corona", 3], [0.6, "gold", 1.4], [1, "ember", 0.5]], "erode": [[0, 0], [0.5, 0], [1, 0.9]]},
+    {"note": "Shape: a shell of force, then a ring that runs over the floor", "shape": "dome", "texture": "veil", "repeat": 4, "start": 0.41, "life": [0.24, 0.24], "size": [4.0, 4.0], "grow": [[0, 0.2], [0.25, 0.75], [1, 1]], "aspect": 0.8, "color": [[0, "corona", 1.2], [0.4, "gold", 0.6], [1, "gold", 0.1]], "erode": [[0, 0], [0.25, 0.1], [1, 1]]},
+    {"shape": "decal", "texture": "ring", "start": 0.41, "life": [0.4, 0.4], "size": [5.6, 5.6], "grow": [[0, 0.05], [0.1, 0.5], [0.25, 0.82], [1, 1]], "color": [[0, "white", 2], [0.12, "gold", 0.4], [0.5, "gold", 0.12], [1, "bronze", 0]], "erode": [[0, 0], [0.15, 0.15], [0.7, 0.8], [1, 1]], "edge": 0.2},
+    {"shape": "decal", "texture": "ringThin", "start": 0.41, "life": [0.36, 0.36], "size": [5.7, 5.7], "grow": [[0, 0.05], [0.1, 0.5], [0.25, 0.82], [1, 1]], "angle": [70, 70], "color": [[0, "white", 4], [0.2, "corona", 2.0], [1, "gold", 0.8]], "alpha": [[0, 1], [0.4, 0.9], [1, 0]]},
+    {"shape": "decal", "texture": "scorch", "blend": "over", "start": 0.41, "life": [1.85, 1.85], "size": [4.4, 4.4], "color": "void", "alpha": [[0, 0], [0.03, 1.6], [0.6, 1.3], [1, 0]]},
+    {"shape": "decal", "texture": "crackWide", "start": 0.41, "life": [1.7, 1.7], "size": [3.3, 3.3], "angle": [20, 20], "color": [[0, "corona", 2.2], [0.07, "corona", 1.3], [0.22, "ember", 0.7], [0.6, "ember", 0.14]], "erode": [[0, 0.9], [0.05, 0], [0.2, 0.12], [1, 1]], "edge": 0.4},
+    {"note": "Three speeds: streaks", "texture": "spark", "count": 110, "start": 0.4, "spread": 0.03, "life": [0.18, 0.5], "from": "sphere", "radius": 0.3, "lift": 0.4, "speed": [7, 17], "up": 0.28, "drag": 6, "gravity": 3, "stretch": 0.03, "aspect": 2.2, "size": [0.12, 0.27], "color": [[0, "white", 8], [0.12, "corona", 5], [0.45, "ember", 2.4], [1, "deepEmber", 0]]},
+    {"note": "glowing crumbs that fall and hop", "texture": "ember", "count": 90, "start": 0.41, "spread": 0.04, "life": [0.6, 1.5], "from": "disc", "radius": 0.3, "lift": 0.3, "speed": [2.5, 6.5], "up": 0.7, "drag": 1.4, "gravity": 9, "bounce": 0.35, "spin": [-400, 400], "size": [0.05, 0.13], "color": [[0, "white", 7], [0.15, "corona", 4], [0.55, "ember", 2.4], [1, "deepEmber", 0]]},
+    {"note": "and a low wave of dust", "texture": "dust", "blend": "over", "count": 26, "start": 0.43, "spread": 0.03, "life": [0.6, 1.05], "from": "ring", "radius": 0.6, "lift": 0.16, "speed": [4.6, 6.2], "up": 0.03, "drag": 3.4, "spin": [-40, 40], "size": [0.8, 0.98], "grow": [[0, 0.5], [0.3, 1.0], [1, 1.7]], "color": [[0, "earth", 1.3], [1, "ash", 0.9]], "alpha": [[0, 0], [0.1, 1.5], [0.45, 1.0], [1, 0]], "erode": [[0, 0], [0.3, 0.05], [1, 0.7]], "edge": 0},
+    {"note": "Fire lives only in the heart", "texture": "smoke", "blend": "over", "frames": true, "count": 4, "start": 0.41, "life": [0.35, 0.5], "from": "disc", "radius": 0.3, "lift": 0.35, "speed": [0.5, 1.4], "up": 0.6, "drag": 3, "spin": [-60, 60], "size": [1.7, 2.3], "grow": [[0, 0.45], [0.2, 0.9], [1, 1.1]], "color": [[0, "slate", 3]], "alpha": [[0, 1.4], [0.5, 1.1], [1, 0]], "heat": [[0, 1.0], [0.35, 0.8], [1, 0.1]], "edge": 0.5},
+    {"note": "A dark column, lit from below", "texture": "smoke", "blend": "over", "frames": true, "count": 10, "start": 0.45, "spread": 0.2, "life": [0.7, 1.15], "from": "disc", "radius": 0.16, "lift": 0.3, "speed": [2.4, 6.2], "up": 0.97, "drag": 2.2, "gravity": -0.25, "wobble": 0.1, "spin": [-50, 50], "size": [1.3, 2.0], "grow": [[0, 0.5], [0.3, 0.9], [1, 1.35]], "color": [[0, "slate", 4], [1, "ash", 0.55]], "alpha": [[0, 0], [0.08, 1.8], [0.5, 1.6], [1, 0]], "heat": [[0, 1.0], [0.22, 0.55], [0.5, 0]], "erode": [[0, 0], [0.4, 0.05], [1, 0.75]], "edge": 0},
+    {"note": "Rest: a few sparks climb in the smoke", "texture": "ember", "count": 22, "start": 0.6, "spread": 0.7, "life": [0.7, 1.2], "from": "disc", "radius": 0.8, "speed": [0.4, 1.1], "up": 0.95, "gravity": -0.5, "drag": 1, "wobble": 0.16, "size": [0.03, 0.06], "color": [[0, "ember", 0], [0.15, "corona", 3], [0.6, "ember", 1.8], [1, "deepEmber", 0]]}
   ],
-  "lights": [{ "start": 0.4, "life": 0.6, "height": 0.4, "radius": 4, "color": "corona", "power": [[0, 0], [0.05, 10], [1, 0]] }],
-  "debris": [{ "count": 8, "start": 0.4, "speed": [2, 4], "up": 0.6, "size": [0.08, 0.16], "glow": 1 }]
+  "lights": [
+    {"start": 0.4, "life": 0.55, "height": 0.7, "radius": 5.5, "color": "corona", "power": [[0, 3], [0.05, 15], [0.25, 5], [1, 0]]},
+    {"start": 0.46, "life": 1.7, "height": 0.35, "radius": 3.0, "color": "ember", "power": [[0, 0], [0.1, 4.5], [0.35, 1.6], [1, 0]]}
+  ],
+  "camera": [
+    {"kind": "dim", "start": 0.0, "life": 0.75, "amount": 0.8, "radius": 1.1},
+    {"kind": "push", "start": 0.02, "life": 1.0, "amount": 0.05},
+    {"kind": "hold", "start": 0.415, "life": 0.1},
+    {"kind": "shake", "start": 0.41, "life": 0.45, "amount": 0.07}
+  ],
+  "debris": [
+    {"model": "chunk", "count": 14, "start": 0.41, "life": [1.5, 2.1], "speed": [2.5, 6], "up": 0.55, "size": [0.09, 0.24], "from": "disc", "radius": 0.7, "glow": 0.6},
+    {"model": "shard", "count": 10, "start": 0.41, "life": [1.2, 1.9], "speed": [4, 8], "up": 0.45, "size": [0.06, 0.14], "from": "disc", "radius": 0.6, "glow": 0.4}
+  ]
 }

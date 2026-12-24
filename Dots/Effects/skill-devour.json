@@ -1,0 +1,29 @@
+{
+  "length": 2.4,
+  "reads": 1.0,
+  "layers": [
+    {"note": "a pit opens under the victim", "shape": "decal", "blend": "over", "texture": "glow", "start": 0.04, "life": [1.7, 1.7], "size": [2.6, 2.6], "grow": [[0, 0.2], [0.14, 0.9], [0.22, 1], [1, 0.8]], "color": "void", "alpha": [[0, 0], [0.12, 4], [0.45, 3], [1, 0]]},
+    {"note": "its lip burns", "shape": "decal", "texture": "crack", "start": 0.06, "life": [1.9, 1.9], "size": [2.1, 2.1], "edge": 0.1, "erode": [[0, 1], [0.15, 0.15], [0.4, 0.3], [1, 1]], "color": [[0, "ember", 0.6], [0.17, "ember", 1.1], [0.24, "ember", 0.4], [1, "deepEmber", 0.05]]},
+    {"texture": "smoke", "frames": true, "blend": "over", "note": "smoke crawls in", "count": 8, "start": 0.03, "spread": 0.12, "life": [0.24, 0.32], "from": "ring", "radius": 1.25, "inward": true, "speed": [3, 4], "lift": 0.22, "size": [0.9, 1.3], "edge": 0, "color": [[0, "ash", 0.22]], "alpha": [[0, 0], [0.4, 1.0], [1, 0.7]]},
+    {"texture": "smoke", "frames": true, "blend": "over", "note": "what happens inside stays unseen", "count": 4, "start": 0.37, "spread": 0.03, "life": [0.34, 0.44], "from": "disc", "radius": 0.12, "lift": 0.5, "speed": [0.1, 0.3], "up": 0.5, "size": [0.85, 1.05], "grow": [[0, 0.6], [0.2, 1], [1, 1.1]], "color": [[0, "slate", 0.7]], "alpha": [[0, 0], [0.12, 2], [0.55, 1.6], [1, 0]], "heat": [[0, 0.7], [0.3, 0]], "toward": 0.9},
+    {"texture": "fang", "blend": "over", "from": "ring", "alpha": 2.5, "color": [[0, "slate", 2.6], [0.36, "slate", 2.6], [0.42, "slate", 1.5], [1, "slate", 1.5]], "heat": [[0, 0.55], [0.35, 0.1], [0.42, 0.42], [0.8, 0.05]], "grow": [[0, 0.1], [0.26, 1], [0.66, 1], [1, 0.15]], "erode": [[0, 0], [0.7, 0], [1, 0.8]], "toward": 1.4, "note": "jaws of slag stand up out of the ground, lean back, and snap shut on the blow", "count": 9, "start": 0.07, "spread": 0.04, "life": [0.8, 0.9], "radius": 0.66, "size": [0.46, 0.62], "aspect": 2.7, "tilt": [112, 62], "snap": 0.25},
+    {"texture": "fang", "blend": "over", "from": "ring", "alpha": 2.5, "color": [[0, "slate", 2.6], [0.36, "slate", 2.6], [0.42, "slate", 1.5], [1, "slate", 1.5]], "heat": [[0, 0.55], [0.35, 0.1], [0.42, 0.42], [0.8, 0.05]], "grow": [[0, 0.1], [0.26, 1], [0.66, 1], [1, 0.15]], "erode": [[0, 0], [0.7, 0], [1, 0.8]], "toward": 1.4, "note": "a second row, inside the first", "count": 8, "start": 0.1, "spread": 0.04, "life": [0.7, 0.8], "radius": 0.46, "size": [0.3, 0.4], "aspect": 2.4, "tilt": [104, 56], "snap": 0.225},
+    {"note": "teeth on teeth", "texture": "flare", "start": 0.4, "life": [0.09, 0.09], "size": [1.25, 1.25], "aspect": 0.5, "lift": 0.75, "color": [[0, "white", 7], [0.4, "corona", 4], [1, "ember", 0]], "toward": 2},
+    {"texture": "spark", "count": 36, "start": 0.4, "spread": 0.03, "life": [0.2, 0.6], "lift": 0.6, "speed": [2.5, 6], "up": 0.18, "gravity": 7, "drag": 4, "stretch": 0.25, "size": [0.05, 0.08], "color": [[0, "white", 7], [0.2, "corona", 4], [0.6, "ember", 2.5], [1, "deepEmber", 0]], "toward": 2},
+    {"texture": "smoke", "frames": true, "blend": "over", "note": "black smoke pressed out along the ground", "count": 8, "start": 0.42, "spread": 0.05, "life": [0.6, 0.95], "from": "ring", "radius": 0.45, "lift": 0.2, "speed": [1.8, 2.8], "up": 0.1, "gravity": -0.4, "drag": 4, "size": [0.95, 1.35], "edge": 0, "grow": [[0, 0.5], [0.3, 1], [1, 1.4]], "color": [[0, "ash", 0.25]], "alpha": [[0, 0], [0.12, 0.95], [0.5, 0.55], [1, 0]], "erode": [[0, 0], [0.3, 0.05], [1, 0.7]], "heat": [[0, 0.3], [0.25, 0]]},
+    {"note": "born again: a thin rim in the new colour", "shape": "decal", "texture": "ringThin", "start": 0.66, "life": [0.8, 0.8], "size": [1.05, 1.05], "grow": [[0, 0.5], [0.2, 0.9], [1, 1]], "erode": [[0, 0], [0.4, 0], [1, 1]], "color": [[0, "force", 3], [0.4, "force", 1.5], [1, "force", 0]]},
+    {"texture": "ember", "count": 14, "start": 0.55, "spread": 0.5, "life": [0.6, 1.2], "from": "disc", "radius": 0.5, "speed": [0.2, 0.5], "up": 0.9, "wobble": 0.08, "size": [0.03, 0.05], "color": [[0, "ember", 3], [1, "deepEmber", 0]]}
+  ],
+  "lights": [
+    {"start": 0.08, "life": 0.34, "height": 0.3, "radius": 1.6, "color": "ember", "power": [[0, 0], [0.8, 2], [1, 2]]},
+    {"start": 0.4, "life": 0.7, "height": 0.45, "radius": 3, "color": "ember", "power": [[0, 0], [0.04, 5], [0.2, 1.2], [1, 0]]}
+  ],
+  "camera": [
+    {"kind": "dim", "start": 0.05, "life": 0.75, "amount": 0.35, "radius": 1.3},
+    {"kind": "hold", "start": 0.42, "life": 0.07},
+    {"kind": "shake", "start": 0.4, "life": 0.2, "amount": 0.03}
+  ],
+  "debris": [
+    {"model": "splinter", "count": 8, "start": 0.42, "speed": [1.6, 3], "up": 0.35, "size": [0.1, 0.2], "from": "ring", "radius": 0.2, "glow": 1}
+  ]
+}

@@ -88,6 +88,9 @@ by the effect's force) or `"#RRGGBB"`; strength above 1 blooms. Unknown fields a
 | `repeat` | 1 | how often the texture repeats round a column or dome, or along a beam or slash |
 | `toward` | 0.3 | how far towards the camera a sprite is sorted, in shares of its size, so that it lies over a figure instead of being cut by it |
 | `lean` | 0 | how far the flight leans towards `aim`, 0 to 1: sparks fly the way the blow goes. For `debris` too |
+| `open` | 0.5 | where a column's top begins to fade, in shares of its height; 1 for a hard top |
+| `tilt`, `snap` | none, 0 | a sprite that stands on its foot, like a fang or a slab: degrees `[from, to]` (90 upright, less leans to the middle, more leans outwards), and the seconds after birth when it tips, in 0.06 s. In radians, `snap` in the place of `sweep` |
+| `run` | false | with `from` `path`: the pieces lie evenly along the closed line through the points. They are born over `spread` seconds from the far side of the ring towards the first point, so that two fires run round it and meet there. The first point is the fighter who closed the ring, the others follow in order. A sprite or decal with speed 0 lies along the line and points the way the fire runs |
 | `bounce` | 0 | how much speed is kept when it hits the ground; 0 stays where it lands |
 
 `debris`: small solid pieces with shadows: `model` (`chunk`, `shard`, `splinter`, `plate`), `count`, `start`, `life`, `speed`, `up`, `size`, `from`, `radius`, `spin`, `glow` (hot, cools down), `inward`. They fall, bounce once, lie and sink.
@@ -103,19 +106,25 @@ Cells: `glow spark dust ember flare streak ring ringThin crack crackWide scorch 
 
 ### Events
 
-| File | Starts | Place, aim |
+Times are when the file's own clock is 0. "Blow" is 0.40 after the tap on a skill, `BoardTiming.cast`.
+
+| File | Time 0 | Place, aim |
 |---|---|---|
-| `land-vigil`, `land-brood` | with the move; the feet hit at 0.30 | square |
-| `ring-vigil`, `ring-brood` | with the move that closes a ring; lines meet at `hit` (time 0 of the file is `hit` − 0.5) | middle of the ring, `path` = its fighters, `scale` = its radius |
-| `stone-vigil`, `stone-brood` | when a prisoner of that side turns to stone | square |
-| `freed-vigil`, `freed-brood` | when a prisoner comes back to life | square |
-| `death-vigil`, `death-brood` | when a fighter leaves the board by a bomb or as Suicide | square |
-| `skill-clone` … `skill-suicide` | with the skill. `cast-vigil`, `cast-brood` play at the caster at the same time | target, `aim` = caster. Bomb and Twist: middle of the box. Clone: the first fighter, `path` = the new ones. Double: the last own fighter |
+| `land-vigil`, `land-brood` | with the move; the feet hit at 0.30. Clone's fighters: with their leap, at the blow and 0.09 apart | square |
+| `ring-vigil`, `ring-brood` | 0.50 before the lines meet, so the beat is always at 0.50 | middle of the ring, `path` = its fighters, `scale` = its radius |
+| `stone-vigil`, `stone-brood` | when stone starts to creep up a prisoner of that side; it is whole at 0.50 | square |
+| `freed-vigil`, `freed-brood` | when a prisoner of that side comes back to life; the stone glows until 0.25 and is gone at 0.60 | square |
+| `death-vigil`, `death-brood` | when a fighter leaves the board by a bomb or as Suicide: at the blow | square |
+| `skill-clone` … `skill-suicide` | with the tap; the blow is at 0.40. `cast-vigil`, `cast-brood` play at the caster at the same time. Twist turns from 0.40 to 0.75 | target, `aim` = caster. Bomb and Twist: middle of the box. Clone: the first fighter, `path` = the new ones. Double: the last own fighter |
 | `bounty`, `ghost` | loop, as long as the state lasts | square |
-| `roar-vigil`, `roar-brood` | with a `roar` clip | square, `aim` = where it looks |
-| `soul-vigil`, `soul-brood` | after a ring, one for each prisoner (at most 8) | prisoner, `aim` = score at the top of the view |
-| `match-point`, `turn-lost`, `win-vigil`, `win-brood`, `open-match` | | square of the last move, or the ring |
+| `roar-vigil`, `roar-brood` | with a `roar` clip; the voice breaks out at 0.40. The giant and the lords breathe in longer, so theirs starts 0.40 into the clip | square, `aim` = where it looks |
+| `soul-vigil`, `soul-brood` | 0.15 after the lines of a ring meet, 0.06 apart, one for each prisoner of that side (at most 8) | prisoner, `aim` = score at the top of the view |
+| `win-vigil`, `win-brood` | 0.25 after the lines of the last ring meet | middle of the ring |
+| `match-point` | 0.50 after the lines meet | square of the last move |
+| `turn-lost` | when the time runs out | square of the last move |
+| `open-match` | with the first picture of the match; the camera is down at 1.6 | middle of the board |
 | `title`, `lord` | loop in the title scene and behind a lord | feet |
+| `shatter` | when a statue or a wall breaks. Built in; a file replaces it | square |
 
 Skills strike at `BoardTiming.cast`, 0.40 s after the tap: only then do the board's change, the blow's sound and its haptic show. Rules, input and
 clocks don't wait, and a move that comes sooner shows the change at once. Ember never flickers (saturated red): pulses belong to corona or gold.
@@ -131,7 +140,7 @@ An event without a file has no effect, and nothing breaks. More files may be add
 | 0 `place` | x | height | z | scale |
 | 1 `aim` | x | height | z | force 1 or 2 |
 | 2 `clock` | age of the layer in seconds (from its `start`) | `spread` | life least | life most |
-| 3 `kind` | shape 0–6 in the order above | seed 0…1 | count | flags: 1 loop, 2 over, 4 frames, 8 inward |
+| 3 `kind` | shape 0–6 in the order above | seed 0…1 | count | flags: 1 loop, 2 over, 4 frames, 8 inward, 16 run |
 | 4 `birth` | from 0–6 | radius | height | lift |
 | 5 `motion` | speed least | speed most | up | gravity |
 | 6 `drift` | drag | swirl | wobble | stretch |
@@ -142,7 +151,7 @@ An event without a file has no effect, and nothing breaks. More files may be add
 | 11 `grow` | the values of its four keys | | | |
 | 12 `times` | the times of those keys | | | |
 | 13 `fade` | `edge` | `repeat` | `toward` | `bounce` |
-| 14 `more` | `lean` | spare | spare | spare |
+| 14 `more` | `lean` | `open` | `tilt` from | `tilt` to |
 | 15 `path` | first point in the path texture | how many | row of the ramp texture | brightness now |
 
 Colours and the curves `alpha`, `erode` and `heat` come from the ramp texture `fxRamp` (`RGBA16Float`, 32 wide, two rows per layer of every file: first linear colour × strength with
@@ -165,7 +174,9 @@ float4 shadeFx(FxPoint point, FxLayer layer, float2 slopeX, float2 slopeY, FX_AR
 ### Limits
 
 - At most 24 effects and 120 layers at a time; the oldest rest phases go first. At most 6 000 sprites at high quality; `count` shrinks with quality.
-- Overdraw decides the cost: few large smoke sprites (over 1 square: at most 12 per effect), small everything else.
+- Overdraw decides the cost: few large smoke sprites (over 1 square: about 12 per effect), small everything else. Measure it with
+  `render.mjs … --cost --size 393x852` and the camera at distance 15: one effect paints at most 3 screens, and only for a moment. `skill-bomb`, the heaviest, peaks at 2.6
+  (8 with the camera at 7). Two thirds of that are empty parts of a cell, which cost one texture read; the rest two, or three where frames blend.
 - Input never waits for an effect. A new move cuts everything older down to its rest phase.
 - **Reduce Motion:** only decals, lights and slow glows, no camera, no debris, no clips. **Dim Flashing Lights** and photosensitivity: never more than
   three flashes a second, no full-screen flash, `strength` drops to 0.35 when the setting is on.

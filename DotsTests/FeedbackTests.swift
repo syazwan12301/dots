@@ -33,6 +33,41 @@ struct FeedbackTests {
         }
     }
 
+    @Test func everyFighterHasAVoice() {
+        for model in UnitModel.fighters {
+            for voice in Voice.allCases where voice != .effort {
+                #expect(voice.sound(of: model)?.sound.voiceRank != nil, "\(model) \(voice)")
+            }
+        }
+        #expect(Voice.roar.sound(of: .giant)?.sound == .roarGiant)
+        #expect(Voice.death.sound(of: .giant) == nil)
+        #expect(Voice.roar.sound(of: .wall(0)) == nil)
+        for trial in Trial.all { #expect(Voice.roar.sound(of: .lord(trial.id))?.sound == .roarLord) }
+    }
+
+    /// The board shows the blow at `BoardTiming.cast`, so that is where the loudest moment has to be. A
+    /// gather that is louder would be taken for it.
+    @Test(arguments: [Feedback.Sound.devour, .bomb, .wall, .suicide, .roarBrute, .roarBlack])
+    func soundStrikesWithTheBoard(sound: Feedback.Sound) async throws {
+        await Feedback.shared.loading?.value
+        let envelope = Envelope(of: try #require(Feedback.shared.nextTake(of: sound)))
+        let before = envelope.levels.prefix(Int(BoardTiming.cast / envelope.step) - 1)
+        #expect((before.max() ?? 1) < 0.7)
+        #expect(envelope.levels.max() == 1)
+    }
+
+    @Test func envelopeFollowsTheSound() throws {
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2))
+        let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 48_000))
+        buffer.frameLength = 48_000
+        let samples = try #require(buffer.floatChannelData)
+        for index in 0..<48_000 { samples[0][index] = index < 24_000 ? 0.1 : 0.4 }
+        let envelope = Envelope(of: buffer, rate: 2)
+        #expect(abs(envelope.duration - 0.48) < 0.03)
+        #expect(abs((envelope.levels.first ?? 0) - 0.25) < 0.01)
+        #expect(envelope.levels.last == 1)
+    }
+
     /// The music is 40 bars at 90 beats per minute. None may click or fall silent where it repeats.
     @Test(arguments: [("music", 5_120_000), ("ambience-menu", 1_248_000), ("ambience-match", 1_248_000)])
     func loopingFileHasCleanEdges(name: String, length: Int) async throws {

@@ -1,7 +1,7 @@
 {"cells": {
   "glow": {"cell": 0},
   "spark": {"cell": 1},
-  "dust": {"cell": 2, "lit": true},
+  "dust": {"cell": 2},
   "ember": {"cell": 3},
   "flare": {"cell": 4},
   "streak": {"cell": 5},
@@ -15,7 +15,7 @@
   "seal": {"cell": 13},
   "claw": {"cell": 14},
   "fang": {"cell": 15},
-  "smoke": {"cell": 16, "frames": 16, "lit": true},
+  "smoke": {"cell": 16, "frames": 16},
   "flame": {"cell": 32, "frames": 16},
   "burst": {"cell": 48, "frames": 8},
   "slash": {"cell": 56},

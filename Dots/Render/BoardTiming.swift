@@ -18,9 +18,10 @@ nonisolated enum BoardTiming {
     static let twist = 0.35
 
     /// When the captured fighters turn to stone one by one, and when the floor gives way, counted
-    /// from the move. The one that closes the ring lands first.
-    static func capture(stones: Int) -> (dims: [Double], hit: Double) {
-        let first = fall + 0.11
+    /// from the move, or from the tap on the skill that closes the ring. The one that closes the
+    /// ring lands first.
+    static func capture(stones: Int, isPlaced: Bool = true) -> (dims: [Double], hit: Double) {
+        let first = (isPlaced ? 0 : cast) + fall + 0.11
         let count = min(max(stones, 1), 6)
         let dims = (0..<count).map { first + Double($0) * 0.06 }
         return (dims, first + Double(count) * 0.06 + 0.12)

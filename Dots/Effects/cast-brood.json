@@ -1,0 +1,14 @@
+{
+  "note": "The caster draws the heat out of the ground and lets go at 0.40. Ember rises once and then only falls.",
+  "length": 1.2,
+  "reads": 0.8,
+  "layers": [
+    { "note": "cracks run up to the claws", "shape": "decal", "texture": "crack", "start": 0.03, "life": [1.1, 1.1], "size": [1.25, 1.25], "color": [[0, "ember", 0.8], [0.33, "ember", 3], [1, "deepEmber", 0]], "erode": [[0, 1], [0.32, 0], [0.5, 0], [1, 1]] },
+    { "note": "embers drawn in", "texture": "ember", "count": 20, "start": 0.03, "spread": 0.14, "life": [0.2, 0.23], "from": "sphere", "radius": 0.75, "lift": 0.55, "inward": true, "speed": [2.6, 3.4], "size": [0.04, 0.08], "color": [[0, "deepEmber", 0], [0.5, "ember", 2], [1, "corona", 4]] },
+    { "note": "and let go, towards the target", "texture": "wisp", "count": 8, "start": 0.4, "spread": 0.05, "life": [0.16, 0.28], "from": "sphere", "radius": 0.14, "lift": 0.55, "lean": 0.9, "speed": [5, 8], "drag": 3, "stretch": 0.1, "size": [0.24, 0.42], "toward": 1, "color": [[0, "corona", 5], [0.35, "ember", 3.4], [1, "deepEmber", 0]] },
+    { "note": "smoke behind it", "texture": "smoke", "blend": "over", "frames": true, "count": 5, "start": 0.4, "spread": 0.1, "life": [0.4, 0.6], "from": "disc", "radius": 0.2, "lift": 0.3, "speed": [0.4, 0.9], "up": 0.5, "drag": 2, "size": [0.35, 0.6], "color": [[0, "ash", 0.4]], "alpha": [[0, 0], [0.12, 0.5], [1, 0]] }
+  ],
+  "lights": [
+    { "start": 0.2, "life": 0.6, "height": 0.8, "radius": 1.6, "color": "ember", "power": [[0, 0], [0.33, 3], [0.5, 1.2], [1, 0]] }
+  ]
+}

@@ -104,9 +104,9 @@ def clips(R):
     idle = R.clip('idle', 4, [(0, S), (1.3, look), (2.0, look), (3.1, left)], True, breathe)
     wide = {'at:foot.L': (.245, -.180, .085), 'foot.L': (0, 0, 20), 'at:foot.R': (-.260, .160, .085), 'foot.R': (0, 0, -36)}
     # Point down, the sword stands in the ground with its pommel at his chin, and the fists hold it the other way up.
-    planted = lambda x, y, lean=(0, .04), up=0: {'weapon': held(x, y, 1.160 + up, (*lean, -1), (1, 0, 0)), 'flip.L': (180,), 'flip.R': (180,), 'slide:hand.R': (-.03,), 'slide:hand.L': (-.235,), 'elbow.R': (-1, .2, -.4), 'elbow.L': (1, .2, -.4)}
-    # Between shoulder and ground the blade passes flat across his body, inside his own square.
-    across = {'weapon': held(-.40, -.36, 1.42, (.97, .0, .22), (.2, 0, -1)), 'flip.L': (70,), 'flip.R': (70,), 'elbow.R': (-1, .1, .1), 'elbow.L': (.9, .2, -.4)}
+    planted = lambda x, y, lean=(0, .04), up=0: {'weapon': held(x, y, 1.160 + up, (*lean, -1), (1, 0, 0)), 'flip.L': (180,), 'flip.R': (180,), 'slide:hand.R': (-.03,), 'slide:hand.L': (-.15,), 'elbow.R': (-1, .2, -.4), 'elbow.L': (1, .2, -.4)}
+    # Between shoulder and ground the blade swings down past his right side, in one hand; there is no room for it in front.
+    across = {'weapon': held(-.36, -.42, 1.14, (-.04, .99, .04), (0, -.04, 1)), 'flip.L': (90,), 'flip.R': (90,), 'free.L': (1,), 'open.L': (.5,), 'at:hand.L': (.36, -.34, 1.04), 'elbow.R': (-1, .3, -.2)}
 
     # Falls out of the sky with the cloak above him, and catches himself on one hand.
     air = p(S, {'hips': (-6, 0, -30), 'move:hips': (0, .40, .60), 'spine': (-8, 0, -6), 'chest': (-14, 0, -10), 'head': (10, 0, 30), 'at:foot.L': (.16, .20, .92), 'foot.L': (14, 0, 10), 'at:foot.R': (-.18, .84, .76), 'foot.R': (62, 0, -16),
@@ -125,28 +125,28 @@ def clips(R):
 
     # Hauls it off his shoulder until his back bends, and lets the weight do the rest.
     wind = p(S, {'hips': (-14, 0, -30), 'move:hips': (0, .12, -.05), 'spine': (-12, 0, -8), 'chest': (-18, 0, -12), 'neck': (6, 0, 10), 'head': (12, 0, 34), 'clavicle.R': (0, 16, 0), 'clavicle.L': (0, -16, 0),
-                 'weapon': held(-.10, .10, 1.80, (.10, .88, .10), (0, -.10, 1)), 'elbow.R': (-1, -.2, .1), 'elbow.L': (1, -.5, .1)})
+                 'weapon': held(-.08, .06, 1.80, (.10, .88, .20), (0, -.20, 1)), 'slide:hand.L': (-.14,), 'elbow.R': (-1, -.2, .1), 'elbow.L': (1, -.5, .1)})
     hit = p(S, {'hips': (30, 0, 10), 'move:hips': (0, -.18, -.24), 'spine': (17, 0, 6), 'chest': (20, 0, 8), 'neck': (-4, 0, -4), 'head': (-24, 0, -8), 'at:foot.L': (.190, -.330, .085), 'at:foot.R': (-.205, .190, .12), 'foot.R': (34, 0, -20),
                 'weapon': held(-.02, -.60, 1.00, (.02, -1, -.16), (0, .16, -1)), 'elbow.R': (-1, .3, -.3), 'elbow.L': (1, .3, -.3)})
     past = p(hit, {'hips': (36, 0, 14), 'move:hips': (0, -.19, -.29), 'chest': (25, 0, 10), 'weapon': held(.02, -.56, .74, (.12, -.88, -.46), (0, .46, -.88))})
     strike = R.clip('strike', .6, [(0, S), (.14, wind, 'out'), (.20, p(wind, {'move:hips': (0, .13, -.065)})), (.30, hit, 'snap'), (.35, past, 'out'), (.43, p(past, {'move:hips': (0, -.185, -.28)})), (.60, S)])
 
     # The second blow mows: low behind him, round past his feet, and up over the other shoulder.
-    drawn = p(S, {'hips': (14, 0, -44), 'move:hips': (-.04, .06, -.20), 'spine': (8, 0, -14), 'chest': (10, 0, -26), 'neck': (0, 0, 18), 'head': (-8, 0, 52), 'weapon': held(-.36, .00, 1.14, (-.44, .46, -.77), (.7, .7, .1)), 'elbow.R': (-1, .5, .1), 'elbow.L': (.7, -.8, -.3)})
+    drawn = p(S, {'hips': (14, 0, -44), 'move:hips': (-.04, .06, -.20), 'spine': (8, 0, -14), 'chest': (10, 0, -26), 'neck': (0, 0, 18), 'head': (-8, 0, 52), 'weapon': held(-.34, .00, 1.24, (-.40, .42, -.81), (.7, .7, .1)), 'elbow.R': (-1, .5, .1), 'elbow.L': (.7, -.8, -.3)})
     mow = p(S, {'hips': (18, 0, 16), 'move:hips': (0, -.12, -.25), 'spine': (10, 0, 8), 'chest': (12, 0, 14), 'head': (-14, 0, -18), 'at:foot.L': (.210, -.300, .085), 'at:foot.R': (-.215, .200, .12), 'foot.R': (34, 0, -10),
-                'weapon': held(.00, -.42, 1.00, (.10, -.62, -.78), (1, .1, 0)), 'elbow.R': (-1, .2, -.2), 'elbow.L': (1, .4, -.2)})
-    through = p(mow, {'hips': (0, 0, 44), 'move:hips': (.04, -.14, -.12), 'spine': (-4, 0, 14), 'chest': (-8, 0, 28), 'neck': (0, 0, -12), 'head': (-14, 0, -44), 'weapon': held(.32, -.22, 1.46, (.62, .30, .30), (.0, .7, .7)), 'elbow.R': (-.6, -.8, .2), 'elbow.L': (1, .4, -.2)})
+                'weapon': held(.00, -.38, 1.12, (.10, -.58, -.80), (1, .1, 0)), 'elbow.R': (-1, .2, -.2), 'elbow.L': (1, .4, -.2)})
+    through = p(mow, {'hips': (0, 0, 44), 'move:hips': (.04, -.14, -.12), 'spine': (-4, 0, 14), 'chest': (-8, 0, 28), 'neck': (0, 0, -12), 'head': (-14, 0, -44), 'weapon': held(.22, -.26, 1.50, (.38, .28, .88), (.3, .8, .2)), 'elbow.R': (-.6, -.8, .2), 'elbow.L': (1, .4, -.2)})
     strike2 = R.clip('strike2', .8, [(0, S), (.20, drawn, 'out'), (.28, p(drawn, {'move:hips': (-.04, .07, -.225)})), (.40, mow, 'in'), (.49, through, 'out'), (.57, p(through, {'move:hips': (.04, -.13, -.13)})), (.80, S)])
 
     # Drags the sword through the dirt, heaves it up with a broken back, and roars at the sky.
-    drag = p(S, {'hips': (24, 0, -26), 'move:hips': (0, .06, -.24), 'spine': (16, 0, -8), 'chest': (18, 0, -14), 'neck': (10, 0, 0), 'head': (16, 0, 10), 'weapon': held(-.38, -.06, .98, (-.36, .48, -.72), (.0, .8, .6)), 'elbow.R': (-1, .5, .1), 'elbow.L': (.7, -.6, -.4)})
-    howl = p(S, wide | {'hips': (-10, 0, -4), 'move:hips': (0, -.10, -.08), 'spine': (-13, 0, 0), 'chest': (-23, 0, 0), 'neck': (-12, 0, 0), 'head': (-32, 0, 0), 'clavicle.R': (0, 24, 0), 'clavicle.L': (0, -24, 0), 'weapon': held(-.10, -.02, 1.86, (.34, .52, .78), (-.8, .6, 0)), 'elbow.R': (-1, .1, .1), 'elbow.L': (1, .1, .1)})
-    hoarse = p(howl, {'hips': (4, 0, -4), 'move:hips': (0, -.12, -.15), 'spine': (-2, 0, 0), 'chest': (-10, 0, 0), 'neck': (-4, 0, 0), 'head': (-24, 0, 0), 'weapon': held(-.10, -.18, 1.66, (.30, .50, .82), (-.8, .6, 0))})
+    drag = p(S, {'hips': (24, 0, -26), 'move:hips': (0, .06, -.24), 'spine': (16, 0, -8), 'chest': (18, 0, -14), 'neck': (10, 0, 0), 'head': (16, 0, 10), 'weapon': held(-.36, -.04, 1.14, (-.34, .44, -.80), (.0, .8, .6)), 'elbow.R': (-1, .5, .1), 'elbow.L': (.7, -.6, -.4)})
+    howl = p(S, wide | {'hips': (-10, 0, -4), 'move:hips': (0, -.10, -.08), 'spine': (-13, 0, 0), 'chest': (-23, 0, 0), 'neck': (-12, 0, 0), 'head': (-32, 0, 0), 'clavicle.R': (0, 24, 0), 'clavicle.L': (0, -24, 0), 'weapon': held(-.06, .16, 1.96, (.26, .58, .77), (-.9, .4, 0)), 'elbow.R': (-1, -.2, .2), 'elbow.L': (1, -.2, .2)})
+    hoarse = p(howl, {'hips': (4, 0, -4), 'move:hips': (0, -.12, -.15), 'spine': (-2, 0, 0), 'chest': (-10, 0, 0), 'neck': (-4, 0, 0), 'head': (-24, 0, 0), 'weapon': held(-.06, .06, 1.90, (.24, .52, .82), (-.9, .4, 0))})
     roar = R.clip('roar', 1.6, [(0, S), (.18, drag, 'out'), (.26, p(drag, {'move:hips': (0, .07, -.27)})), (.40, howl, 'over'), (.66, p(howl, {'move:hips': (0, -.11, -.09)})), (1.1, hoarse), (1.6, S)], False, shake(.40, 1.1, 1.2))
 
     # Swings the sword over, stretches to his full height above it, and drives it into the stone on one knee.
     knee = {'at:foot.L': (.200, -.300, .085), 'foot.L': (0, 0, 14), 'at:foot.R': (-.190, .400, .15), 'foot.R': (66, 0, -8), 'knee.R': (-.25, -1, -.2)}
-    above = p(S, {'hips': (-6, 0, -4), 'move:hips': (0, .00, .035), 'spine': (-10, 0, 0), 'chest': (-16, 0, 0), 'neck': (6, 0, 0), 'head': (10, 0, 0), 'clavicle.R': (0, 20, 0), 'clavicle.L': (0, -20, 0), 'at:foot.L': (.185, -.105, .125), 'foot.L': (22, 0, 20), 'at:foot.R': (-.195, .120, .125), 'foot.R': (22, 0, -26)} | planted(-.02, -.40, (0, .06), .58) | {'elbow.R': (-1, .1, .2), 'elbow.L': (1, .1, .2)})
+    above = p(S, {'hips': (-6, 0, -4), 'move:hips': (0, .00, .035), 'spine': (-10, 0, 0), 'chest': (-16, 0, 0), 'neck': (6, 0, 0), 'head': (10, 0, 0), 'clavicle.R': (0, 20, 0), 'clavicle.L': (0, -20, 0), 'at:foot.L': (.185, -.105, .125), 'foot.L': (22, 0, 20), 'at:foot.R': (-.195, .120, .125), 'foot.R': (22, 0, -26)} | planted(-.02, -.36, (0, .06), .50) | {'elbow.R': (-1, .1, .2), 'elbow.L': (1, .1, .2)})
     driven = p(S, knee | {'hips': (26, 0, -4), 'move:hips': (0, -.02, -.42), 'spine': (14, 0, 0), 'chest': (14, 0, 0), 'neck': (12, 0, 0), 'head': (24, 0, 0)} | planted(-.02, -.56))
     risen = p(driven, {'hips': (18, 0, -4), 'spine': (4, 0, 0), 'chest': (2, 0, 0), 'neck': (-2, 0, 0), 'head': (-12, 0, 0)})
     cast = R.clip('cast', 1.1, [(0, S), (.11, p(S, across | {'move:hips': (-.01, .02, -.10)})), (.25, above, 'out'), (.30, p(above, {'move:hips': (0, .01, .045)})), (.40, driven, 'snap'), (.50, driven), (.72, risen), (.90, p(S, across | {'hips': (8, 0, -8), 'move:hips': (0, .0, -.14)})), (1.1, S)], False, shake(.40, .62, 1.4))
@@ -156,28 +156,29 @@ def clips(R):
     flinch = R.clip('flinch', .5, [(0, S), (.075, knocked, 'out'), (.27, reel), (.50, S)])
 
     # Drives the sword down to pull himself free by it. He sinks to one knee, one hand on the hilt, the other open to the sky.
-    caught = {'at:foot.L': (.255, -.250, .085), 'foot.L': (0, 0, 18), 'at:foot.R': (-.215, .330, .15), 'foot.R': (52, 0, -20), 'knee.R': (-.5, -1, -.1)}
+    caught = {'at:foot.L': (.255, -.300, .085), 'foot.L': (0, 0, 18), 'at:foot.R': (-.215, .270, .15), 'foot.R': (52, 0, -20), 'knee.R': (-.5, -1, -.1)}
     look_ = p(S, caught | across | {'hips': (18, 0, -10), 'move:hips': (0, .04, -.17), 'spine': (12, 0, 0), 'chest': (14, 0, 0), 'neck': (12, 0, 0), 'head': (26, 0, 0)})
-    haul = p(S, caught | planted(-.34, -.40) | {'hips': (16, -6, -8), 'move:hips': (-.03, -.04, -.16), 'spine': (14, 0, -4), 'chest': (16, 0, -6), 'neck': (8, 0, 0), 'head': (18, 0, 4)})
-    statue = p(S, caught | planted(-.40, -.40, (-.10, .06)) | {'hips': (2, -8, 14), 'move:hips': (.02, -.12, -.335), 'spine': (-12, -6, 8), 'chest': (-20, -8, 16), 'neck': (-10, 0, 4), 'head': (-32, 6, 12), 'clavicle.L': (0, -24, 0), 'slide:hand.R': (-.10,), 'free.L': (1,), 'open.L': (1,), 'at:hand.L': (.50, -.32, 1.72), 'hand.L': (-22, 0, 0), 'elbow.L': (1, .5, -.4), 'elbow.R': (-1, .5, -.3)})
-    sink = p(statue, {'hips': (14, -6, 0), 'move:hips': (.00, -.05, -.32), 'spine': (6, 0, 0), 'chest': (8, 0, 4), 'neck': (0, 0, 0), 'head': (4, 0, 4), 'open.L': (.3,), 'at:hand.L': (.28, -.42, 1.12), 'hand.L': (0, 0, 0)})
-    petrify = R.clip('petrify', .9, [(0, S), (.13, look_, 'out'), (.28, haul, 'in'), (.40, p(haul, {'move:hips': (-.04, -.02, -.10), 'head': (24, 0, 0)})), (.54, sink), (.80, statue, 'out'), (.90, statue)], False, shake(.26, .72, 1.3))
+    haul = p(S, caught | planted(-.34, -.40) | {'hips': (16, -6, -8), 'move:hips': (-.03, -.09, -.16), 'spine': (14, 0, -4), 'chest': (16, 0, -6), 'neck': (8, 0, 0), 'head': (18, 0, 4)})
+    statue = p(S, caught | planted(-.60, -.26, (-.03, .06)) | {'hips': (0, 7, 10), 'move:hips': (.05, -.16, -.30), 'spine': (-13, 6, 6), 'chest': (-21, 8, 10), 'neck': (-10, 4, 0), 'head': (-33, 10, 2), 'clavicle.L': (0, -26, 0), 'slide:hand.R': (.0,), 'free.L': (1,), 'open.L': (1,), 'at:hand.L': (.50, -.30, 1.84), 'hand.L': (-22, 0, 0), 'elbow.L': (1, .5, -.4), 'elbow.R': (-1, .5, -.3)})
+    sink = p(statue, {'hips': (14, -6, 0), 'move:hips': (.00, -.15, -.32), 'spine': (2, 0, 0), 'chest': (8, 0, 4), 'neck': (0, 0, 0), 'head': (4, 0, 4), 'open.L': (.3,), 'at:hand.L': (.28, -.42, 1.12), 'hand.L': (0, 0, 0)})
+    petrify = R.clip('petrify', .9, [(0, S), (.13, look_, 'out'), (.28, haul, 'in'), (.40, p(haul, {'move:hips': (-.04, -.07, -.10), 'head': (24, 0, 0)})), (.52, sink), (.70, p(statue, {'move:hips': (.04, -.17, -.31), 'spine': (-7, 4, 5), 'chest': (-12, 5, 9), 'neck': (-6, 2, 0), 'head': (-20, 6, 2), 'at:hand.L': (.46, -.34, 1.66)})), (.86, statue, 'out'), (.90, statue)], False, shake(.26, .72, 1.3))
 
     # Closes the hand on nothing, tears himself up by the hilt, and hangs over the sword before he shoulders it again.
     strain = p(sink, {'at:hand.L': (.34, -.34, 1.30), 'head': (-8, 0, 6), 'chest': (0, -4, 8)})
-    burst = p(S, wide | planted(-.42, -.34, (-.10, .06)) | {'hips': (-4, 0, 6), 'move:hips': (0, -.12, -.09), 'spine': (-10, 0, 0), 'chest': (-20, 0, 6), 'neck': (-6, 0, 0), 'head': (-20, 0, 0), 'slide:hand.R': (-.10,), 'free.L': (1,), 'open.L': (1,), 'at:hand.L': (.74, .02, 1.40), 'hand.L': (0, 0, 0), 'elbow.L': (.6, .7, -.6)})
+    burst = p(S, wide | planted(-.58, -.24, (-.03, .06)) | {'hips': (-4, 0, 6), 'move:hips': (0, -.12, -.09), 'spine': (-10, 0, 0), 'chest': (-20, 0, 6), 'neck': (-6, 0, 0), 'head': (-20, 0, 0), 'slide:hand.R': (.0,), 'free.L': (1,), 'open.L': (1,), 'at:hand.L': (.74, .02, 1.40), 'hand.L': (0, 0, 0), 'elbow.L': (.6, .7, -.6)})
     lean = p(S, planted(-.10, -.50) | {'hips': (30, 0, -6), 'move:hips': (0, .04, -.17), 'spine': (16, 0, 0), 'chest': (16, 0, -4), 'neck': (8, 0, 0), 'head': (20, 0, 0)})
     wake = R.clip('wake', 1.0, [(0, statue), (.17, strain), (.25, burst, 'snap'), (.36, p(burst, {'move:hips': (0, -.135, -.11)}), 'out'), (.58, lean), (.80, p(S, across | {'hips': (6, 0, -8), 'move:hips': (0, .01, -.10)})), (1.0, S)], False, shake(.0, .24, 1.0))
 
     # Plants the sword once more, goes down on both knees before it, rests his brow on the hilt, and lets go. The sword stays standing.
     kneel = {'at:foot.L': (.150, .400, .12), 'foot.L': (74, 0, 4), 'at:foot.R': (-.170, .420, .12), 'foot.R': (74, 0, -6), 'knee.L': (.2, -1, -.3), 'knee.R': (-.2, -1, -.3)}
-    jolt = p(S, across | {k: knocked[k] for k in ('hips', 'move:hips', 'spine', 'chest', 'neck', 'head')})
+    jolt = p(S, across | {k: knocked[k] for k in ('hips', 'move:hips', 'spine', 'chest', 'neck', 'head')} | {'weapon': held(-.36, -.30, 1.16, (-.06, .84, .54), (0, -.54, .84))})
     down_ = p(S, kneel | planted(-.04, -.46) | {'hips': (12, 0, -4), 'move:hips': (.02, .02, -.40), 'spine': (12, 0, 0), 'chest': (14, 0, 0), 'neck': (10, 0, 0), 'head': (10, 0, 0)})
-    sag = p(down_, {'hips': (20, 4, -2), 'move:hips': (.03, .00, -.43), 'spine': (16, 2, 0), 'chest': (18, 4, 0), 'neck': (14, 0, 0), 'head': (22, 6, 0)})
-    laid = p(down_, {'weapon': held(-.06, -.47, 1.150, (.09, .04, -1), (1, 0, 0)), 'hips': (14, 82, 14), 'move:hips': (.14, .04, -.735), 'spine': (12, 0, 0), 'chest': (12, -4, 0), 'neck': (10, 4, 0), 'head': (16, 8, 0), 'free.L': (1,), 'free.R': (1,), 'open.L': (.8,), 'open.R': (.7,),
-                     'at:hand.R': (.36, -.44, .12), 'at:hand.L': (.80, -.38, .10), 'elbow.R': (-.2, -.5, 1), 'elbow.L': (.4, .6, .1), 'at:foot.L': (-.42, .20, .10), 'foot.L': (30, 84, 20), 'at:foot.R': (-.52, .02, .16), 'foot.R': (30, 78, 0), 'knee.L': (-.2, -1, 0), 'knee.R': (-.2, -1, .3)})
-    bump_ = p(laid, {'move:hips': (.14, .04, -.705), 'chest': (12, -10, 0), 'head': (12, -4, 0), 'at:hand.R': (.36, -.44, .19), 'weapon': held(-.06, -.47, 1.150, (.12, .05, -1), (1, 0, 0))})
-    die = R.clip('die', 1.1, [(0, S), (.10, jolt, 'out'), (.24, p(S, planted(-.04, -.46) | {'hips': (6, 0, -8), 'move:hips': (0, .04, -.20), 'at:foot.R': (-.18, .28, .12), 'foot.R': (40, 0, -16)}), 'in'), (.36, down_), (.54, sag), (.70, laid, 'in'), (.77, bump_, 'out'), (.86, laid, 'in'), (1.1, laid)])
+    sag = p(down_, {'hips': (20, 4, -2), 'move:hips': (.03, -.07, -.43), 'spine': (16, 2, 0), 'chest': (18, 4, 0), 'neck': (14, 0, 0), 'head': (22, 6, 0)})
+    laid = p(down_, {'weapon': held(-.06, -.47, 1.150, (.09, .04, -1), (1, 0, 0)), 'hips': (14, 74, 14), 'move:hips': (.14, .04, -.670), 'spine': (8, 10, 0), 'chest': (6, 9, 0), 'neck': (8, 8, 0), 'head': (14, 14, 0), 'free.L': (1,), 'free.R': (1,), 'open.L': (.8,), 'open.R': (.7,),
+                     'at:hand.R': (.36, -.44, .12), 'at:hand.L': (.80, -.38, .10), 'elbow.R': (-.2, -.5, 1), 'elbow.L': (.4, .6, .1), 'at:foot.L': (-.42, .20, .10), 'foot.L': (30, 84, 20), 'at:foot.R': (-.52, .02, .16), 'foot.R': (30, 78, 0), 'knee.L': (-.2, -1, .5), 'knee.R': (-.2, -1, .6)})
+    bump_ = p(laid, {'move:hips': (.14, .04, -.640), 'chest': (6, 2, 0), 'head': (10, 0, 0), 'at:hand.R': (.36, -.44, .19), 'weapon': held(-.06, -.47, 1.150, (.12, .05, -1), (1, 0, 0))})
+    tip = p(sag, {'hips': (18, 40, 6), 'move:hips': (.09, .02, -.460), 'free.L': (.6,), 'free.R': (.4,), 'at:hand.R': (.20, -.46, .70), 'at:hand.L': (.60, -.42, .50), 'at:foot.L': (-.10, .32, .12), 'foot.L': (56, 40, 10), 'at:foot.R': (-.34, .24, .14), 'foot.R': (56, 38, 0), 'knee.L': (0, -1, .5)})
+    die = R.clip('die', 1.1, [(0, S), (.10, jolt, 'out'), (.24, p(S, planted(-.04, -.46) | {'hips': (6, 0, -8), 'move:hips': (0, .04, -.20), 'at:foot.R': (-.18, .28, .12), 'foot.R': (40, 0, -16)}), 'in'), (.36, down_), (.50, sag), (.63, tip), (.70, laid, 'in'), (.77, bump_, 'out'), (.86, laid, 'in'), (1.1, laid)])
 
     # Lets the point down, leans on the pommel like the old man he is, breathes twice, shakes his head, and takes up the weight again.
     rest = p(S, planted(-.06, -.40) | {'hips': (10, 0, -4), 'move:hips': (0, .06, -.075), 'spine': (10, 0, 0), 'chest': (14, 0, -2), 'neck': (10, 0, 0), 'head': (20, 0, 4)})

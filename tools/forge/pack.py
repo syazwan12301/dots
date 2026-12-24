@@ -90,7 +90,7 @@ def compress(kind, picture, srgb, block):
     data = picture if picture.shape[2] == 4 else np.dstack([picture, np.full((h, w), 255, np.uint8)])
     if not block:
         return data.tobytes()
-    swizzle = "rgba" if kind == "color" else "rgb1"
+    swizzle = "rgba" if kind in ("color", "shapes") else "rgb1"
     context = ASTCContext(ASTCConfig(ASTCProfile.LDR_SRGB if srgb else ASTCProfile.LDR, block, block, 1, 90), 2)
     return context.compress(ASTCImage(ASTCType.U8, w, h, 1, data.tobytes()), ASTCSwizzle.from_str(swizzle))
 
@@ -99,7 +99,7 @@ def pack(source, out):
     kind = os.path.basename(source)[:-4].rsplit("_", 1)[-1]
     block, srgb = BLOCK[kind], kind == "color"
     image = Image.open(source)
-    picture = np.array(image.convert("RGBA" if srgb or not block else "RGB"))
+    picture = np.array(image.convert("RGBA" if srgb or kind == "shapes" or not block else "RGB"))
     if srgb and "A" not in image.getbands():
         picture[..., 3] = 0
     h, w = picture.shape[:2]
@@ -119,7 +119,7 @@ def pack(source, out):
     note = b"KTXorientation\0S=r,T=d\0"
     pairs = struct.pack("<I", len(note)) + note + b"\0" * (-len(note) % 4)
     head = KTX + struct.pack("<13I", 0x04030201, 0 if block else 0x1401, 1, 0 if block else RGBA,
-                             FORMATS[block] + (0x20 if srgb else 0), RGBA if srgb or not block else RGB, w, h, 0, 0, 1, count, len(pairs))
+                             FORMATS[block] + (0x20 if srgb else 0), RGBA if srgb or kind == "shapes" or not block else RGB, w, h, 0, 0, 1, count, len(pairs))
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, "wb") as f:
         f.write(head + pairs + body)

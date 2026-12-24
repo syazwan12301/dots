@@ -210,7 +210,7 @@ struct FirstMatchView: View {
         stage.onTarget = { point in
             // The same tap means a soldier or the skill, whichever the player is holding.
             if match.step == .target {
-                report(match.useSkill(at: point))
+                report(match.useSkill(at: point), at: point)
             } else {
                 stage.onPlace?(point)
             }
@@ -219,7 +219,7 @@ struct FirstMatchView: View {
         stage.onSkill = { skill, point in
             guard skill == FirstMatch.skill else { return }
             if match.step == .skill { match.toggleSkill() }
-            report(match.useSkill(at: point))
+            report(match.useSkill(at: point), at: point)
         }
         stage.onMiss = { match.askForLight() }
     }
@@ -261,17 +261,22 @@ struct FirstMatchView: View {
         }
     }
 
-    private func report(_ event: FirstMatch.Event?) {
+    /// `target` is where a skill was used.
+    private func report(_ event: FirstMatch.Event?, at target: Point? = nil) {
         let feedback = Feedback.shared
         switch event {
         case .placed(let player):
             feedback.play(player == .black ? .placeBlack : .placeRed)
         case .used(let skill):
+            stage.use(skill, by: .black, at: target)
             feedback.play(skill)
         case .captured(let impact, let skill):
-            if let skill { feedback.play(skill) }
+            if let skill {
+                stage.use(skill, by: .black, at: target)
+                feedback.play(skill)
+            }
             feedback.play(impact, isLoss: impact.player == .red, isPlaced: skill == nil)
-            hit = BoardTiming.capture(stones: impact.stones).hit
+            hit = BoardTiming.capture(stones: impact.stones, isPlaced: skill == nil).hit
             gain = Gain(impact, delay: hit)
             showsScores = true
         case nil:

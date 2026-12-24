@@ -86,6 +86,21 @@ private struct BoardSurface: UIViewRepresentable {
     }
 }
 
+private extension Utterance {
+    /// What is heard. Nil for clips without a voice.
+    var voice: Voice? {
+        switch clip {
+        case .roar: .roar
+        case .die: .death
+        case .flinch: .hurt
+        case .wake: .wake
+        case .fidget: .growl
+        case .arrive, .cast: .effort
+        case .idle, .brace, .strike, .strike2, .cheer, .petrify: nil
+        }
+    }
+}
+
 /// Hosts the Metal layer, sets the pace, and turns fingers into moves of the stage.
 final class BoardMetalView: MTKView, UIGestureRecognizerDelegate {
     private let stage: BoardStage
@@ -122,6 +137,10 @@ final class BoardMetalView: MTKView, UIGestureRecognizerDelegate {
         (layer as? CAMetalLayer)?.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         if let device { renderer = BoardRenderer(stage: stage, device: device) }
         delegate = renderer
+        stage.onVoice = { utterance in
+            guard let voice = utterance.voice else { return }
+            Feedback.shared.voice(voice, of: utterance.model, pan: utterance.pan, distance: utterance.distance)
+        }
         addGestures()
         connectAccessibility()
     }

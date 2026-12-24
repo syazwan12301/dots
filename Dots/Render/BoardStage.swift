@@ -77,6 +77,8 @@ final class BoardStage {
     @ObservationIgnored var onSkill: ((Skill, Point) -> Void)?
     /// Called in the frame in which a clip with a voice begins.
     @ObservationIgnored var onVoice: ((Utterance) -> Void)?
+    /// Called when the giant or a lord is heard to roar.
+    @ObservationIgnored var onRoar: (() -> Void)?
 
     private(set) var board = Board()
     private(set) var targets: Set<Point> = []
@@ -182,6 +184,9 @@ final class BoardStage {
     /// Lords and the giant roar once in a while.
     @ObservationIgnored private var sceneRoar: Double?
     @ObservationIgnored private var hasRoared = false
+    @ObservationIgnored private var isHeard = false
+    /// The first roar after launch comes sooner.
+    @ObservationIgnored private var hasGreeted = false
     @ObservationIgnored private var twist: Twist?
     @ObservationIgnored private var orbitStart: Double?
     /// The last ring of a finished match, and the light that closes in on it.
@@ -756,7 +761,9 @@ final class BoardStage {
             if spell?.skill == .bomb, let center = spell?.target { flinch(around: center) }
         }
 
-        for capture in gained.prefix(3) { celebrate(capture, prisoners: prisoners.count, delay: delay) }
+        for capture in gained.prefix(3) {
+            celebrate(capture, on: old, prisoners: prisoners.count, delay: delay)
+        }
         if !gained.isEmpty { release(prisoners.sorted { (dims[$0] ?? 0, $0) < (dims[$1] ?? 0, $1) }, after: delay) }
         if gained.isEmpty, isMove, let move = board.lastMove, let side = board.dot(at: move), move.chance(20) < 0.3,
             move.ring.contains(where: { board.dots[$0] == side.opponent && !board.isCaptured($0) }) {
@@ -786,13 +793,15 @@ final class BoardStage {
     }
 
     /// The effect of a ring, and two or three of its fighters who roar.
-    private func celebrate(_ capture: Capture, prisoners: Int, delay: Double) {
+    private func celebrate(_ capture: Capture, on old: Board, prisoners: Int, delay: Double) {
         let middle = Self.middle(of: capture.region)
         let ring = CaptureOutline(capture).circle
         let isWinning = board.winner == capture.player
         var cue = EffectPlayer.Cue(
             .ring(capture.player), at: clock + delay - EffectName.ringBeat, on: middle, side: capture.player)
-        cue.path = ring.map(\.spot)
+        // Two fires run round the ring and meet at the fighter who closed it.
+        let closer = ring.firstIndex { $0 == board.lastMove } ?? ring.firstIndex { old.dots[$0] != capture.player } ?? 0
+        cue.path = (ring[closer...] + ring[..<closer]).map(\.spot)
         cue.scale = ring.map { (($0.spot - middle) * ($0.spot - middle)).sum().squareRoot() }.max() ?? 1
         cue.isHeavy = prisoners >= 5 || isWinning
         player.start(cue)
@@ -877,37 +886,42 @@ final class BoardStage {
         guard showsHero, castNow != .duel, castNow == cast, castPresence.value(at: clock) > 0.5 else {
             player.stopLoops(at: clock) { $0 != .scene }
             sceneRoar = nil
-            hasRoared = false
+            (hasRoared, isHeard) = (false, false)
             return
         }
         var cue = EffectPlayer.Cue(castNow == .title ? .title : .lord, at: clock, on: .zero, side: .red)
         cue.loop = .scene
         player.start(cue)
 
-        // Both roar soon after they appear, and then once in a while.
+        // Both roar soon after they appear, and then once in a while. Bodies this large take
+        // `slowness` longer to find their voice than fighters.
+        let slowness = 0.4
         let (model, spot, scale): (UnitModel, SIMD2<Double>, Double) = if case .lord(let lord) = castNow {
             (.lord(lord.id), .zero, 1.3)
         } else {
             (.giant, giantSpot, 8)
         }
         guard !reducesMotion, clips(of: model).has(.roar) else { return }
-        let start = sceneRoar ?? clock + (model == .giant ? 5 : 0.8)
-        sceneRoar = start
-        if clock >= start, !hasRoared {
+        let start = sceneRoar ?? clock + (model == .giant ? hasGreeted ? 5 : 1.1 : 0.8)
+        (sceneRoar, hasGreeted) = (start, true)
+        if clock >= start + slowness, !hasRoared {
             hasRoared = true
-            var roar = EffectPlayer.Cue(.roar(.red), at: start, on: spot, side: .red)
+            var roar = EffectPlayer.Cue(.roar(.red), at: clock, on: spot, side: .red)
             roar.scale = scale
             roar.aim = .spot(SIMD3(0, 0.9, 1))
             player.start(roar)
             onVoice?(Utterance(clip: .roar, model: model, pan: 0, distance: model == .giant ? 0.5 : 0))
+        } else if clock >= start + slowness + EffectName.roarBeat, !isHeard {
+            isHeard = true
+            onRoar?()
         } else if clock > start + 14 {
-            (sceneRoar, hasRoared) = (clock, false)
+            (sceneRoar, hasRoared, isHeard) = (clock, false, false)
         }
     }
 
     /// How far into his roar whoever is on stage is.
     private var roarAge: Double? {
-        guard hasRoared, let sceneRoar, showsHero else { return nil }
+        guard let sceneRoar, showsHero, clock >= sceneRoar else { return nil }
         return clock - sceneRoar
     }
 
@@ -1431,7 +1445,7 @@ final class BoardStage {
             unit.instance.state.w = Float(0.5 * press.strength.value(at: clock))
             units.append(unit)
         }
-        player.addDebris(to: &units, at: clock)
+        player.addDebris(to: &units, at: clock, kinds: catalog.debris)
         return units
     }
 

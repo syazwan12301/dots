@@ -1,0 +1,14 @@
+{
+  "note": "The caster gathers and lets go at 0.40. Always quieter than what happens at the target.",
+  "length": 1.2,
+  "reads": 0.8,
+  "layers": [
+    { "note": "a rune drawn round the feet", "shape": "decal", "texture": "rune", "start": 0.03, "life": [0.9, 0.9], "size": [0.98, 0.98], "spin": [25, 25], "color": [[0, "corona", 1], [0.4, "corona", 3], [0.5, "corona", 1.6], [1, "bronze", 0]], "erode": [[0, 1], [0.36, 0], [0.5, 0], [1, 1]] },
+    { "note": "light drawn in to the hands", "texture": "streak", "count": 16, "start": 0.04, "spread": 0.14, "life": [0.18, 0.22], "from": "sphere", "radius": 0.75, "lift": 0.75, "inward": true, "speed": [2.6, 3.4], "stretch": 0.22, "size": [0.13, 0.22], "color": [[0, "corona", 0], [0.5, "corona", 1.8], [1, "white", 4]] },
+    { "note": "and let go, towards the target", "texture": "streak", "count": 9, "start": 0.4, "spread": 0.03, "life": [0.14, 0.24], "from": "sphere", "radius": 0.12, "lift": 0.75, "lean": 0.95, "speed": [6, 9], "drag": 3, "stretch": 0.12, "size": [0.18, 0.32], "toward": 1, "color": [[0, "white", 5], [0.4, "corona", 3], [1, "bronze", 0]] },
+    { "note": "dust off the ground", "texture": "spark", "count": 14, "start": 0.4, "life": [0.25, 0.45], "from": "ring", "radius": 0.35, "lift": 0.03, "speed": [1, 2.2], "up": 0.3, "gravity": 5, "drag": 2, "stretch": 0.25, "size": [0.07, 0.13], "color": [[0, "corona", 3], [1, "bronze", 0]] }
+  ],
+  "lights": [
+    { "start": 0.2, "life": 0.6, "height": 0.8, "radius": 1.6, "color": "corona", "power": [[0, 0], [0.33, 3], [0.5, 1.2], [1, 0]] }
+  ]
+}

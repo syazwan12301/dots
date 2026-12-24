@@ -311,6 +311,37 @@ struct GameViewTests {
         }
     }
 
+    /// Just before a skill strikes, as it does, and as it dies away.
+    @Test(arguments: [Skill.bomb, .devour, .wall])
+    func aSkillStrikes(skill: Skill) throws {
+        let stage = pictureStage()
+        // Loads the models and the effects.
+        _ = try picture(of: stage)
+        var board = Board(target: 50, skills: [skill])
+        for move in [(0, 0), (1, 1), (2, 0), (0, 2), (-1, 1), (2, 2), (-1, 3), (1, 3)] {
+            board.place(at: Point(column: move.0, row: move.1))
+        }
+        stage.show(board, acceptsMoves: true)
+        stage.finishMovements()
+        let target = skill == .wall ? Point(column: 1, row: 2) : Point(column: 1, row: 1)
+        let user = board.current
+        let isUsed = board.use(skill, at: target)
+        try #require(isUsed, "\(skill) can't be used there")
+        stage.use(skill, by: user, at: target)
+        stage.show(board, acceptsMoves: true)
+        var time = 0.0
+        for moment in [0.35, 0.47, 0.90] {
+            while time < moment - 0.001 {
+                let step = min(1.0 / 60, moment - time)
+                stage.advance(by: step)
+                time += step
+            }
+            let image = try picture(of: stage)
+            try save(UIImage(cgImage: image), named: "7 \(skill.rawValue) \(Int(moment * 100))")
+            #expect(try #require(brightness(of: image)).max() ?? 0 > 200)
+        }
+    }
+
     @Test func theCameraComesDownToANewMatch() throws {
         let stage = pictureStage()
         stage.isHero = true

@@ -10,7 +10,7 @@ struct MatchIntroView: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
     /// Leaves less room for words below the lord's feet, at about two thirds of the height.
     @Environment(\.isShortInterface) private var isShort
-    @State private var hasClosed = false
+    @State private var start = Date.now
     @State private var showsNames = false
 
     var body: some View {
@@ -27,8 +27,8 @@ struct MatchIntroView: View {
         .accessibilityHint("Starts the match")
         .task {
             if model.options.trial != nil { Feedback.shared.play(.keeper) }
-            withAnimation(.easeOut(duration: 0.4)) { showsNames = true }
-            withAnimation(.easeOut(duration: 1.5)) { hasClosed = true }
+            start = .now
+            withAnimation(.easeOut(duration: 0.25)) { showsNames = true }
             // Long enough to hear it all with VoiceOver.
             try? await Task.sleep(for: .seconds(isVoiceOverOn ? 8 : 1.6))
             if !Task.isCancelled { onEnd() }
@@ -48,7 +48,7 @@ struct MatchIntroView: View {
                             .font(.display(isShort ? 17 : 20, relativeTo: .headline))
                     }
                     .padding(.bottom, isShort ? 0 : 8)
-                    LordGreeting(trial: trial, isShort: isShort)
+                    LordGreeting(trial: trial, isShort: isShort, start: start)
                 } else {
                     forces
                 }
@@ -81,21 +81,33 @@ struct MatchIntroView: View {
             startPoint: isWide ? .trailing : .bottom, endPoint: isWide ? .leading : .top)
     }
 
-    /// The names close on each other, each below its own side.
+    /// The names meet like blades, each below its own side.
     private var forces: some View {
-        HStack(alignment: .top, spacing: 0) {
-            force(.black)
-            Rectangle()
-                .fill(Theme.bronze)
-                .frame(width: 1, height: isShort ? 56 : 84)
-                .accessibilityHidden(true)
-            force(.red)
+        Performed(start: start, length: 1) { time in
+            let light = time.map(Beat.clashLight.callAsFunction) ?? 0
+            HStack(alignment: .top, spacing: 0) {
+                force(.black, at: time)
+                Rectangle()
+                    .fill(Theme.bronze.mix(with: .white, by: light))
+                    .frame(width: 1 + 2 * light, height: isShort ? 56 : 84)
+                    .scaleEffect(y: reduceMotion ? 1 : time.map(Beat.clashLine.callAsFunction) ?? 1)
+                    .shadow(color: Theme.corona.opacity(light), radius: 14)
+                    .overlay {
+                        if let time, !reduceMotion {
+                            Sparks(
+                                time: time - Beat.clashTime, count: 26, color: Theme.corona, angles: 185...355, reach: 130)
+                        }
+                    }
+                    .frame(width: 1)
+                    .accessibilityHidden(true)
+                force(.red, at: time)
+            }
         }
         .environment(\.layoutDirection, .leftToRight)
     }
 
-    private func force(_ player: Player) -> some View {
-        let distance: CGFloat = hasClosed || reduceMotion ? 0 : 26
+    private func force(_ player: Player, at time: Double?) -> some View {
+        let distance = reduceMotion ? 0 : 150 * (time.map(Beat.clash.callAsFunction) ?? 0)
         return VStack(spacing: isShort ? 6 : 12) {
             ForceMark(player: player, size: isShort ? 24 : 30)
             Text(model.name(of: player))
@@ -106,6 +118,7 @@ struct MatchIntroView: View {
         .padding(.horizontal, 12)
         .frame(maxWidth: 240)
         .offset(x: player == .black ? -distance : distance)
+        .opacity(time.map(Beat.clashShown.callAsFunction) ?? 1)
     }
 
     private var terms: some View {
@@ -125,12 +138,12 @@ struct MatchIntroView: View {
 private struct LordGreeting: View {
     let trial: Trial
     let isShort: Bool
+    let start: Date
 
     var body: some View {
         VStack(spacing: 0) {
-            Text(trial.keeper)
-                .font(.display(isShort ? 40 : 56, relativeTo: .largeTitle))
-                .lineLimit(1)
+            CutText(
+                words: [trial.keeper], font: .display(isShort ? 40 : 56, relativeTo: .largeTitle), start: start, delay: 0.2)
                 .minimumScaleFactor(0.5)
             Text(trial.epithet)
                 .font(.display(isShort ? 17 : 22, relativeTo: .title3))

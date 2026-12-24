@@ -86,6 +86,23 @@ FN float4 fxChance(float number, float salt) {
 
 // MARK: - Flight
 
+FN float3 fxPathAt(FxLayer layer, int index, FX_ARGS) {
+    int point = int(layer.path.x + 0.5) + index;
+    return FX_TEXEL(fxPath, int2(point % 256, point / 256)).xyz;
+}
+
+// A place on the closed line through the path's points. `share` 0 and 1 are both the first point.
+FN float3 fxTrack(FxLayer layer, float share, OUT(float3) along, FX_ARGS) {
+    int points = int(layer.path.y + 0.5);
+    float at = share * float(points);
+    int index = min(int(at), points - 1);
+    float3 one = fxPathAt(layer, index, FX_PASS);
+    float3 two = fxPathAt(layer, (index + 1) % points, FX_PASS);
+    // Both fires run towards the first point.
+    along = (two - one) * (share < 0.5 ? -1.0 : 1.0);
+    return mix(one, two, at - float(index));
+}
+
 // Where one particle is `age` seconds after its birth, away from the layer's place.
 FN float3 fxFlight(FxLayer layer, int particle, float age, float life, float4 a, float4 b, FX_ARGS) {
     float scale = layer.place.w;
@@ -112,8 +129,12 @@ FN float3 fxFlight(FxLayer layer, int particle, float age, float life, float4 a,
         out3 = float3(cos(a.y * 6.2831853), 0.0, sin(a.y * 6.2831853));
         spot += out3 * radius * b.y;
     } else if (from == 6 && layer.path.y > 0.5) {
-        int point = int(layer.path.x + 0.5) + particle % int(layer.path.y + 0.5);
-        spot = FX_TEXEL(fxPath, int2(point % 256, point / 256)).xyz - layer.place.xyz;
+        if (fxHas(layer, 16)) {
+            float3 along;
+            spot = fxTrack(layer, (float(particle) + 0.5) / count, along, FX_PASS) - layer.place.xyz;
+        } else {
+            spot = fxPathAt(layer, particle % int(layer.path.y + 0.5), FX_PASS) - layer.place.xyz;
+        }
         out3 = float3(cos(a.y * 6.2831853), 0.0, sin(a.y * 6.2831853));
         spot += out3 * radius * b.y;
     }
@@ -197,7 +218,12 @@ FN FxPoint placeFx(int vertexIndex, int particle, FxLayer layer, FX_ARGS) {
     int shape = int(layer.kind.x + 0.5);
     float scale = layer.place.w;
     float4 a = fxChance(float(particle), layer.kind.y);
-    float age = layer.clock.x - layer.clock.y * (layer.kind.z > 1.5 ? fract(a.x * 5.7 + a.w * 3.1) : 0.0);
+    float wait = layer.kind.z > 1.5 ? fract(a.x * 5.7 + a.w * 3.1) : 0.0;
+    // Two fires start opposite the path's first point and meet there.
+    bool runs = fxHas(layer, 16) && layer.path.y > 0.5;
+    float line = (float(particle) + 0.5) / max(layer.kind.z, 1.0);
+    if (runs) { wait = abs(2.0 * line - 1.0); }
+    float age = layer.clock.x - layer.clock.y * wait;
     float life = max(mix(layer.clock.z, layer.clock.w, a.z), 0.001);
     if (age < 0.0) { return point; }
     if (fxHas(layer, 1)) {
@@ -230,8 +256,26 @@ FN FxPoint placeFx(int vertexIndex, int particle, FxLayer layer, FX_ARGS) {
     float3 up = column(U.cameraToWorld, 1);
     float3 world = middle;
     float bias = 0.0;
+    // What runs along a line and doesn't fly lies along it.
+    float3 along = float3(0.0);
+    if (runs && layer.motion.y <= 0.0) { fxTrack(layer, line, along, FX_PASS); }
 
-    if (shape == 0) {
+    if (shape == 0 && layer.more.z > 0.0) {
+        // Stands with its foot where it was born, then tips over: a fang, a slab, a petal.
+        float2 q = fxCorner(vertexIndex, 1, 1);
+        float fallen = clamp((age - layer.strip.y) / 0.06, 0.0, 1.0);
+        float lean = mix(layer.more.z, layer.more.w, fallen * fallen) + (a.x - 0.5) * 0.16;
+        float2 off = middle.xz - layer.place.xz;
+        float2 inwards = length(off) > 0.001 ? -normalize(off) : float2(cos(a.x * 6.2831853), sin(a.x * 6.2831853));
+        float3 axis = float3(inwards.x * cos(lean), sin(lean), inwards.y * cos(lean));
+        float3 side = normalize(cross(axis, ro - middle) + float3(0.00001, 0.0, 0.0));
+        // Its curve bends the way it leans.
+        side *= dot(side.xz, inwards) < 0.0 ? -1.0 : 1.0;
+        world = middle + axis * (1.0 - q.y) * size * layer.body.z + side * (q.x - 0.5) * size;
+        point.uv = q;
+        point.soft = 0.05;
+        bias = layer.fade.z * size;
+    } else if (shape == 0) {
         float2 corner = fxCorner(vertexIndex, 1, 1) * 2.0 - 1.0;
         float2 halves = float2(half2, half2 * layer.body.z);
         float2 axis = float2(-sin(angle), cos(angle));
@@ -242,6 +286,10 @@ FN FxPoint placeFx(int vertexIndex, int particle, FxLayer layer, FX_ARGS) {
             float fast = length(seen);
             if (fast > 0.02) { axis = seen / fast; }
             halves.y *= 1.0 + layer.drift.w * fast;
+        }
+        if (dot(along, along) > 0.0) {
+            float2 seen = float2(dot(along, right), dot(along, up));
+            axis = seen / max(length(seen), 0.0001);
         }
         // Never thinner than a pixel; dimmer instead.
         float pixel = length(middle - ro) * U.lens.x / U.lens.w;
@@ -256,6 +304,10 @@ FN FxPoint placeFx(int vertexIndex, int particle, FxLayer layer, FX_ARGS) {
     } else if (shape == 1) {
         float2 corner = fxCorner(vertexIndex, 1, 1) * 2.0 - 1.0;
         float2 off = turned(corner * float2(half2, half2 * layer.body.z), angle);
+        if (dot(along, along) > 0.0) {
+            float2 ahead = normalize(along.xz + float2(0.0, 0.0001));
+            off = float2(-ahead.y, ahead.x) * corner.x * half2 - ahead * corner.y * half2 * layer.body.z;
+        }
         world = float3(middle.x + off.x, middle.y + 0.004, middle.z + off.y);
         point.uv = corner * 0.5 + 0.5;
         bias = 0.02;
@@ -295,7 +347,7 @@ FN FxPoint placeFx(int vertexIndex, int particle, FxLayer layer, FX_ARGS) {
         float3 one = middle;
         float3 two = layer.aim.xyz;
         float3 at = middle;
-        float3 along = float3(0.0, 1.0, 0.0);
+        along = float3(0.0, 1.0, 0.0);
         if (shape == 5) {
             float came = clamp(age / max(layer.strip.y, 0.001), 0.0, 1.0);
             along = two - one;
@@ -355,12 +407,12 @@ FN float4 fxShape(float index, float2 at, float2 dx, float2 dy, FX_ARGS) {
 #endif
 }
 
-FN float4 fxNoiseAt(float2 at, FX_ARGS) {
+FN float4 fxNoiseAt(float2 at, float2 dx, float2 dy, FX_ARGS) {
 #ifdef __METAL_VERSION__
     constexpr sampler noiseSampler(filter::linear, mip_filter::linear, address::repeat);
-    return fxNoise.sample(noiseSampler, at);
+    return fxNoise.sample(noiseSampler, at, gradient2d(dx, dy));
 #else
-    return texture(fxNoise, at);
+    return textureGrad(fxNoise, at, dx, dy);
 #endif
 }
 
@@ -387,6 +439,10 @@ FN float4 shadeFx(FxPoint point, FxLayer layer, float2 slopeX, float2 slopeY, FX
         mask.x = smoothstep(0.5 - fine, 0.5 + fine, mask.w) * (0.30 + 0.70 * mask.x) * smoothstep(0.0, 0.10, mask.x);
     }
 
+    // Most of a cell is empty. The slopes are given, so leaving early is safe.
+    if (mask.x < 0.004) { return float4(0.0); }
+    bool isCloud = (cell > 1.5 && cell < 2.5) || (cell > 15.5 && cell < 31.5);
+
     // Eaten away from the thin places. What is about to go burns.
     float worn = point.wear.x;
     if (shape == 4) { worn = clamp(worn * (1.0 + 0.9 * (1.0 - point.across.x)), 0.0, 1.0); }
@@ -394,22 +450,29 @@ FN float4 shadeFx(FxPoint point, FxLayer layer, float2 slopeX, float2 slopeY, FX
     float keep = 1.0;
     float burn = 0.0;
     float grain = 0.5;
+    float billow = 0.5;
     if (worn > 0.001 || runs || over) {
-        float4 noise = fxNoiseAt(uv * (shape == 1 ? 1.3 : 0.62) + point.wear.zz * float2(7.3, 3.9) + float2(0.0, 0.04 * time), FX_PASS);
+        float fine = shape == 1 ? 1.3 : 0.62;
+        float4 noise = fxNoiseAt(uv * fine + point.wear.zz * float2(7.3, 3.9) + float2(0.0, 0.04 * time), slopeX * fine, slopeY * fine, FX_PASS);
         grain = noise.x * 0.62 + noise.y * 0.38;
+        billow = noise.y;
         // A mark on the ground goes in the order it was drawn, and comes when that runs backwards.
         float held = shape == 1 ? mix(grain, mask.z, 0.80) : mix(grain, mask.z, 0.40);
         float line = worn * 1.14;
-        keep = worn > 0.001 ? smoothstep(line - 0.10, line, held + 0.0001) : 1.0;
+        // Clouds thin out, everything else tears.
+        float tear = isCloud ? 0.45 : 0.10;
+        keep = worn > 0.001 ? smoothstep(line - tear, line, held + 0.0001) : 1.0;
         burn = layer.fade.x * smoothstep(0.0, 0.06, worn) * (1.0 - smoothstep(line, line + 0.12, held)) * keep;
     }
+    // A cloud is thick: its body hides, only its hem lets light through.
+    if (isCloud) { mask.x = 1.0 - (1.0 - mask.x) * (1.0 - mask.x); }
     float cover = mask.x * keep * point.color.a;
 
     if (shape == 0) {
         cover *= smoothstep(0.0, max(point.soft, 0.0001), point.world.y);
     } else if (shape == 2) {
         // Thin where the wall is seen flat on, thick at its sides; open at the top.
-        cover *= (1.0 - 0.55 * point.across.x) * (1.0 - smoothstep(0.50, 1.0, point.across.y)) * (0.45 + 1.1 * grain);
+        cover *= (1.0 - 0.55 * point.across.x) * (1.0 - smoothstep(min(layer.more.y, 0.999), 1.0, point.across.y) * (1.0 - step(0.999, layer.more.y))) * (0.45 + 1.1 * grain);
     } else if (shape == 3) {
         float rim = 1.0 - point.across.x;
         cover *= over ? 0.75 + 0.45 * rim : 0.05 + 1.30 * rim * rim * (0.4 + grain);
@@ -425,24 +488,24 @@ FN float4 shadeFx(FxPoint point, FxLayer layer, float2 slopeX, float2 slopeY, FX
         float3 tint = point.color.rgb;
         float most = max(tint.x, max(tint.y, tint.z));
         float3 hue = tint / max(most, 0.0001);
-        // White only where it is hottest; the thin parts keep a deeper colour than the ramp, or everything bright would look grey.
-        float hot = mask.y * mask.y;
-        hue = mix(hue * (0.4 + 0.6 * hue), mix(hue, float3(1.0), 0.55 * hot), 0.25 + 0.75 * hot);
+        // As metal does: hotter goes from red through orange and yellow to white, never through pink.
+        // The thin parts keep a deeper colour than the ramp, or everything bright would look grey.
+        float hot = clamp(mask.y * mask.y + 0.06 * most * mask.x, 0.0, 1.0);
+        hue = pow(max(hue, float3(0.001)), float3(mix(1.20, 0.32, hot)));
         tint = hue * most * (0.40 + 0.90 * mask.y);
-        tint += (most + 0.4) * mix(hue, float3(1.0), 0.25) * 1.8 * burn;
+        tint += (most + 0.2) * hue * (shape == 1 ? 1.0 : 2.2) * burn;
         return float4(tint * cover * layer.sheet.w * layer.path.w, 0.0);
     }
 
     // Smoke, dust and dark. Light comes from the sun, the sky and the effects' lamps.
-    bool isCloud = (cell > 1.5 && cell < 2.5) || (cell > 15.5 && cell < 31.5);
     float above = mask.w > 0.996 ? 0.5 : mask.w;
-    float day = isCloud ? 0.25 + 1.50 * above : 1.0;
+    float day = isCloud ? 0.06 + 2.60 * above * above + 0.45 * above : 1.0;
     // Billows: deep between the lobes, light on them.
-    float relief = isCloud ? 0.35 + 1.30 * smoothstep(0.20, 0.80, grain) : 0.72 + 0.5 * grain;
+    float relief = isCloud ? 0.62 + 0.75 * billow : 0.72 + 0.5 * grain;
     float3 lit = point.color.rgb * (sunColor(WORLD_PASS) * point.light.w * 0.20 * day + skyTint(WORLD_PASS) * 0.36 * (0.5 + 0.5 * day)
         + point.light.rgb * (0.85 - 0.45 * above)) * relief;
     // Fire sits deep inside and shows through where the cloud tears.
-    float3 fire = molten(point.wear.y * (0.25 + 0.85 * mask.y) * (1.25 - 1.1 * smoothstep(0.25, 0.70, grain))) * 1.7 * smoothstep(0.0, 0.05, point.wear.y)
+    float3 fire = molten(point.wear.y * (0.35 + 0.75 * mask.y) * (1.20 - 1.15 * smoothstep(0.10, 0.90, grain))) * 1.5 * smoothstep(0.0, 0.05, point.wear.y)
         + EMBER * burn * 1.2;
     float hides = clamp(cover * layer.sheet.w, 0.0, 1.0);
     return float4((lit + fire * layer.path.w) * hides, hides);

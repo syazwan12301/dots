@@ -152,7 +152,7 @@ def clips(R):
                  'weapon': held(-.05, -.06, 1.12, (.05, -.78, -.62), (0, -.60, .80)), 'slide:hand.R': (.26,), 'slide:hand.L': (-.12,)})
     risen = p(reap, {'hips': (-8, 0, 34), 'move:hips': (.02, -.18, -.06), 'spine': (-10, 0, 8), 'chest': (-16, 0, 26), 'neck': (-4, 0, -10), 'head': (-18, 0, -34), 'clavicle.R': (0, 16, 0), 'weapon': held(.10, -.32, 1.24, (.36, .10, .93), (.3, 1, 0)), 'slide:hand.R': (.36,), 'slide:hand.L': (-.04,), 'elbow.R': (-1, -.4, .3)})
     past_ = p(coil, {'hips': (8, 0, -8), 'move:hips': (-.02, .05, -.12), 'chest': (4, 0, -12), 'weapon': held(-.10, -.40, 1.20, (-.14, .80, .58), (-1, -.3, .3)), 'slide:hand.R': (.05,)})
-    strike2 = R.clip('strike2', .8, [(0, S), (.10, past_), (.20, coil, 'out'), (.28, p(coil, {'move:hips': (-.03, .09, -.22)})), (.40, reap, 'snap'), (.47, risen, 'out'), (.57, p(risen, {'move:hips': (.02, -.17, -.07)})), (.80, S)])
+    strike2 = R.clip('strike2', .8, [(0, S), (.09, past_), (.16, p(past_, {'weapon': held(-.16, -.28, 1.16, (-.12, .86, -.45), (-.8, .2, .5)), 'hips': (12, 0, -20)})), (.23, coil, 'out'), (.28, p(coil, {'move:hips': (-.03, .09, -.22)})), (.40, reap, 'snap'), (.47, risen, 'out'), (.57, p(risen, {'move:hips': (.02, -.17, -.07)})), (.80, S)])
 
     # The pole goes once round over his head and its foot strikes the stone as he shouts.
     dip = p(S, {'hips': (14, 0, 20), 'move:hips': (0, .02, -.17), 'spine': (8, 0, 0), 'chest': (10, 0, 6), 'head': (4, 0, -6), 'weapon': held(-.26, -.32, 1.02, (-.40, -.30, .87), (-.3, -1, 0))})
@@ -166,7 +166,7 @@ def clips(R):
     # Winds down to the ground and drives the point at the sky, all on one line from the back foot to the blade.
     wound = p(S, {'hips': (26, 0, 28), 'move:hips': (0, .03, -.32), 'spine': (12, 0, 8), 'chest': (14, 0, 12), 'neck': (6, 0, 0), 'head': (10, 0, -10), 'weapon': held(-.26, -.10, .80, (-.52, -.12, .84), (-1, -.6, 0)), 'slide:hand.R': (.22,), 'slide:hand.L': (-.18,)})
     skyward = p(S, {'hips': (4, 0, -26), 'move:hips': (-.02, -.15, -.13), 'spine': (-10, 0, -6), 'chest': (-18, 6, -18), 'neck': (-8, 0, 0), 'head': (-28, 0, 18), 'clavicle.R': (0, 28, 0), 'at:foot.L': (.200, -.360, .085), 'at:foot.R': (-.240, .330, .15), 'foot.R': (44, 0, -16),
-                    'weapon': held(-.44, -.12, 1.20, (-.10, -.24, .97), (-1, -.5, 0)), 'slide:hand.R': (.66,), 'elbow.R': (-1, .1, .2), 'free.L': (1,), 'open.L': (1,), 'at:hand.L': (.68, .24, 1.02), 'elbow.L': (.5, .9, -.3)})
+                    'weapon': held(-.40, -.16, 1.62, (-.12, -.26, .96), (-1, -.5, 0)), 'slide:hand.R': (.26,), 'elbow.R': (-1, .1, .2), 'free.L': (1,), 'open.L': (1,), 'at:hand.L': (.68, .24, 1.02), 'elbow.L': (.5, .9, -.3)})
     cast = R.clip('cast', 1.1, [(0, S), (.24, wound, 'out'), (.30, p(wound, {'move:hips': (0, .04, -.345)})), (.40, skyward, 'snap'), (.48, p(skyward, {'move:hips': (0, -.14, .00), 'chest': (-18, 0, -18)}), 'out'), (.74, skyward), (1.1, S)], False, shake(.40, .70, 1.3))
 
     knocked = p(S, {'hips': (-14, 0, 38), 'move:hips': (.02, .13, -.07), 'spine': (-10, 0, 8), 'chest': (-16, 0, 12), 'neck': (-8, 0, 0), 'head': (-20, 0, -30), 'weapon': held(-.26, -.14, 1.26, (-.30, .06, .95), (-1, -.6, 0)), 'slide:hand.L': (-.26,), 'elbow.L': (1, .1, -.3)})

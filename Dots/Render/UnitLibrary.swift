@@ -73,7 +73,7 @@ nonisolated struct UnitLibrary {
 
     struct NoMemory: Error {}
 
-    private static let logger = Logger(subsystem: "com.syazwan12301.dots", category: "assets")
+    fileprivate static let logger = Logger(subsystem: "com.syazwan12301.dots", category: "assets")
 
     init(device: any MTLDevice, bundle: Bundle = .main) throws {
         let loader = try Loader(device: device, bundle: bundle)
@@ -95,6 +95,14 @@ nonisolated struct UnitLibrary {
         catalog.lords = Set(Trial.all.map(\.id).filter { id in UnitModel.lord(id).fileName.map(lords.contains) == true })
         for name in loader.names(startingWith: "wall") where add(.wall(catalog.walls), name, loader, loader.surface(name)) {
             catalog.walls += 1
+        }
+        let pieces = loader.surface("debris")
+        for name in loader.names(startingWith: "debris-") {
+            // Such as `debris-chunk` and `debris-chunk-b`.
+            guard let kind = name.split(separator: "-").dropFirst().first.flatMap({ EffectFile.Debris.Model(rawValue: String($0)) })
+            else { continue }
+            let count = catalog.debris[kind] ?? 0
+            if add(.debris(kind, count), name, loader, pieces) { catalog.debris[kind] = count + 1 }
         }
         let props = loader.names(startingWith: "prop-")
         if !props.isEmpty {
@@ -121,7 +129,7 @@ nonisolated struct UnitLibrary {
 
     // MARK: - Reading
 
-    private struct Loader {
+    fileprivate struct Loader {
         let device: any MTLDevice
         let bundle: Bundle
         /// Stand in for pictures that are missing.
@@ -242,11 +250,46 @@ nonisolated struct UnitLibrary {
 
         private static func pixelFormat(of format: TextureFile.Format) -> MTLPixelFormat {
             switch format.block {
+            case 1: format.isColor ? .rgba8Unorm_srgb : .rgba8Unorm
             case 4: format.isColor ? .astc_4x4_srgb : .astc_4x4_ldr
             case 5: format.isColor ? .astc_5x5_srgb : .astc_5x5_ldr
             case 6: format.isColor ? .astc_6x6_srgb : .astc_6x6_ldr
             default: format.isColor ? .astc_8x8_srgb : .astc_8x8_ldr
             }
         }
+    }
+}
+
+/// The pictures and colors that effects are made of.
+nonisolated struct EffectTextures {
+    let library: EffectLibrary
+    let shapes: any MTLTexture
+    let noise: any MTLTexture
+    /// The colors of every layer over its life.
+    let ramps: any MTLTexture
+
+    init(device: any MTLDevice, bundle: Bundle = .main) throws {
+        let loader = try UnitLibrary.Loader(device: device, bundle: bundle)
+        let (shapes, noise) = (loader.texture("fx_shapes"), loader.texture("fx_noise"))
+        // Without its shapes an effect would be a heap of squares.
+        let library = shapes == nil || noise == nil ? EffectLibrary() : EffectLibrary(bundle: bundle)
+        self.library = library
+        self.shapes = shapes ?? loader.plain.orm
+        self.noise = noise ?? loader.plain.orm
+        for (name, problem) in library.problems {
+            UnitLibrary.logger.error("The effect \(name, privacy: .public) can't be used. \(problem, privacy: .public)")
+        }
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rgba16Float, width: EffectLibrary.rampWidth, height: max(1, library.rampRows), mipmapped: false)
+        descriptor.usage = .shaderRead
+        descriptor.storageMode = .shared
+        guard let ramps = device.makeTexture(descriptor: descriptor) else { throw UnitLibrary.NoMemory() }
+        library.ramps.withUnsafeBytes { bytes in
+            guard let start = bytes.baseAddress, library.rampRows > 0 else { return }
+            ramps.replace(
+                region: MTLRegionMake2D(0, 0, EffectLibrary.rampWidth, library.rampRows), mipmapLevel: 0, withBytes: start,
+                bytesPerRow: EffectLibrary.rampWidth * MemoryLayout<SIMD4<Float16>>.stride)
+        }
+        self.ramps = ramps
     }
 }

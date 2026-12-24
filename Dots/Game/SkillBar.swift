@@ -15,14 +15,48 @@ struct SkillBar: View {
 
     /// Whether the present touch was a long press, so that letting go doesn't use the skill.
     @State private var wasHeld = false
+    /// The moves left when each side's seals were last in sight. In a Duel they take turns
+    /// here, and a skill that has come back meanwhile shows it on its owner's next turn.
+    @State private var seen: [Player: [Skill: Int]] = [:]
+    @State private var moments: [Skill: SealMoment] = [:]
 
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
             ForEach(board.skills(of: player)) { skill in seal(skill) }
         }
+        // One side's seals never turn into the other's.
+        .id(player)
+        .transition(.opacity)
+        .onChange(of: waits, initial: true) { notice() }
+        .onChange(of: selected) {
+            if let selected { moments[selected] = SealMoment(kind: .chosen, start: .now) }
+        }
         .animation(.easeOut(duration: 0.25), value: player)
         .animation(.easeOut(duration: 0.25), value: isEnabled)
         .animation(.easeOut(duration: 0.25), value: selected)
+    }
+
+    private struct Waits: Equatable {
+        let player: Player
+        let moves: [Skill: Int]
+    }
+
+    private var waits: Waits {
+        Waits(player: player, moves: Dictionary(
+            uniqueKeysWithValues: board.skills(of: player).map { ($0, board.cooldown(of: $0, for: player)) }))
+    }
+
+    /// Starts what has changed since this side's seals were last in sight.
+    private func notice() {
+        let before = seen[player]
+        seen[player] = waits.moves
+        moments = [:]
+        guard let before else { return }
+        for (skill, now) in waits.moves {
+            guard let old = before[skill], old != now else { continue }
+            moments[skill] = SealMoment(
+                kind: now == 0 ? .readied : now > old ? .struck : .ticked, start: .now)
+        }
     }
 
     private func seal(_ skill: Skill) -> some View {
@@ -33,7 +67,8 @@ struct SkillBar: View {
             if !wasHeld, isEnabled { onTap(skill) }
         } label: {
             VStack(spacing: size < 60 ? 5 : 9) {
-                SkillSealView(skill: skill, phase: phase, light: Theme.color(for: player), size: size)
+                SkillSealView(skill: skill, phase: phase, light: Theme.color(for: player), size: size,
+                    moment: moments[skill])
                 if showsNames {
                     Text(skill.title)
                         .font(.ui(.caption, weight: .medium))
@@ -76,16 +111,16 @@ struct SkillBar: View {
     }
 }
 
-/// Sinks a little under the thumb, and tells a tap from a long press.
+/// Winds up under the thumb, and tells a tap from a long press.
 private struct SealButtonStyle: ButtonStyle {
     let onPress: () -> Void
     let onHold: () -> Void
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.95 : 1)
-            .brightness(configuration.isPressed ? -0.06 : 0)
-            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed ? 0.92 : 1)
+            .brightness(configuration.isPressed ? 0.07 : 0)
+            .animation(.easeOut(duration: configuration.isPressed ? 0.09 : 0.2), value: configuration.isPressed)
             .onChange(of: configuration.isPressed) {
                 if configuration.isPressed { onPress() }
             }

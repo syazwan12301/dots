@@ -19,6 +19,7 @@ class Stage:
 
     def __init__(self, rig, arm, home, loose):
         self.rig, self.arm, self.home, self.loose, self.mesh = rig, arm, {k: np.array(v, float) for k, v in home.items()}, loose, None
+        self.trunk = ('hips', 'spine', 'chest', 'clavicle.L', 'clavicle.R')      # what a fallen body lies on
 
     def play(self, name, seconds, keys, loop=False, layer=None, freeze=None, free=(), floor=None):
         """`layer(t)` is added on top. `freeze`: {bone: when it is stone}; the keys end at the last of them. `free`: loose parts that the keys hold in
@@ -46,8 +47,13 @@ class Stage:
             for _ in range(5):
                 low = self._lowest(action); trunk = np.minimum(low.pop('move:hips'), low.pop('under') + .025); lies = times >= floor
                 value['move:hips'][:, 2] -= np.where(lies, trunk + .004, np.minimum(trunk + .004, 0))
-                for n, l in low.items(): value[n][:, 2] -= np.minimum(l + .004, 0)
+                for n in low.keys() & value.keys(): value[n][:, 2] -= np.minimum(low[n] + .004, 0)
                 self.rig.bpy.data.actions.remove(action); action = make()
+        elif self.mesh is not None and 'at:hand.L' not in value:
+            for _ in range(4):      # a fist that meets the ground holds the body up
+                low = self._lowest(action); under = np.minimum(np.minimum(low['at:hand.L'], low['at:hand.R']) + .004, 0)
+                if under.min() > -.006: break
+                value['move:hips'][:, 2] -= under; self.rig.bpy.data.actions.remove(action); action = make()
         return action
 
     def _swing(self, v, hangs, hz, damp, drag, loop):
@@ -72,7 +78,7 @@ class Stage:
             for p in o.data.vertices:
                 for g in p.groups: t[p.index, g.group] = g.weight
             most = np.array(names)[t.argmax(1)]; part = {'at:' + e + k: np.isin(most, [b + k for b in bones]) for e, bones in (('hand', ('forearm', 'hand', 'fingers')), ('foot', ('shin', 'foot', 'toes'))) for k in ('.L', '.R')}
-            part['move:hips'] = np.isin(most, ('hips', 'spine', 'chest', 'clavicle.L', 'clavicle.R')); part['under'] = np.isin(most, ('upper_arm.L', 'upper_arm.R', 'thigh.L', 'thigh.R'))
+            part['move:hips'] = np.isin(most, self.trunk); part['under'] = np.isin(most, ('upper_arm.L', 'upper_arm.R', 'thigh.L', 'thigh.R'))
             self.skin = names, t / np.maximum(t.sum(1, keepdims=True), 1e-9), np.array([(*p.co, 1) for p in o.data.vertices]), [np.linalg.inv(np.array(arm.data.bones[b].matrix_local)) for b in names], part
         names, t, co, rest, part = self.skin; d = arm.animation_data_create(); d.action = action; d.action_slot = action.slots[0]; out = {n: [] for n in part}
         for f in range(int(action.frame_range[1]) + 1):

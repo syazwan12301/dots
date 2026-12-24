@@ -174,7 +174,7 @@ function linkUp(cellA, ground) {
   const living = (x, y) => {
     const at = wrap(x, y);
     const taken = cellA[at + 2] > 0 && !cellA[at + 3];
-    return cellA[at] === 1 || cellA[at] === 2 ? (taken ? 0 : cellA[at]) : 0;
+    return (cellA[at] === 1 || cellA[at] === 2) && cellA[at + 1] > 0.5 ? (taken ? 0 : cellA[at]) : 0;
   };
   for (let y = 0; y < MAP; y++) for (let x = 0; x < MAP; x++) {
     const kind = living(x, y);
@@ -294,7 +294,7 @@ function uploadTexture(gl, image, isColor, blank) {
 }
 
 // Small props share one set of textures, and so do the far arches.
-const sharedSurface = (name) => (name.startsWith('prop-') ? 'props' : name.startsWith('arch-') ? 'arch' : name);
+const sharedSurface = (name) => (name.startsWith('prop-') ? 'props' : name.startsWith('debris-') ? 'debris' : name.startsWith('arch-') ? 'arch' : name);
 
 const surfaces = new Map();
 async function surface(gl, name) {
@@ -377,6 +377,7 @@ async function model(gl, name) {
 
 // MARK: Who stands where
 
+const CLIPS = ['idle', 'arrive', 'brace', 'strike', 'cheer', 'roar', 'cast', 'strike2', 'flinch', 'petrify', 'wake', 'die', 'fidget', 'rest'];
 const LOOKS = { 1: ['shieldbearer', 'halberdier', 'veteran'], 2: ['ravener', 'brute', 'maw'] };
 const chance = (x, y, salt) => {
   const v = Math.sin(x * 127.1 + y * 311.7 + salt * 74.7) * 43758.5453;
@@ -393,11 +394,14 @@ async function placeUnits(gl, state, maps, fx) {
     const at = seconds * c.fps, last = Math.max(1, c.count - 1);
     return c.first + (c.loop ? at % last : Math.min(at, last));
   };
-  const named = (about, clip) => {
+  const named = (about, clip, who) => {
     const other = { strike2: 'strike', rest: 'idle' }[clip];
     const name = about.clips[clip] ? clip : about.clips[other] ? other : null;
-    if (!name) throw new Error(`${about.name ?? 'a model'} has no clip "${clip}", only ${Object.keys(about.clips).join(' ')}`);
-    return { name, ...about.clips[name] };
+    if (name) return { name, ...about.clips[name] };
+    if (!CLIPS.includes(clip)) throw new Error(`unknown clip "${clip}". There are ${CLIPS.join(' ')}`);
+    // Not made yet for this figure.
+    console.warn(`${who} has no clip "${clip}" and rests instead`);
+    return { name: 'idle', ...about.clips.idle };
   };
   const walls = [];
   for (const name of ['wall', 'wall-a', 'wall-b', 'wall-c', 'wall-d']) if (await model(gl, name)) walls.push(name);
@@ -434,13 +438,13 @@ async function placeUnits(gl, state, maps, fx) {
     let [pose, held, weight] = [resting, resting, 1];
     if (extra.start !== undefined) {
       // Starts within the film, and blends out of rest and back into it as in the app.
-      const clip = named(made.about, extra.clip), since = (state.moment ?? 0) - extra.start, length = (clip.count - 1) / clip.fps;
+      const clip = named(made.about, extra.clip, look), since = (state.moment ?? 0) - extra.start, length = (clip.count - 1) / clip.fps;
       if (since > 0 && (since < length || extra.hold)) {
-        pose = row(made.about, extra.clip, since);
+        pose = row(made.about, clip.name, since);
         weight = Math.min(1, since / 0.10, extra.hold ? 1 : (length - since) / 0.15);
       }
     } else if (extra.clip || extra.at !== undefined) {
-      pose = held = row(made.about, extra.clip ? named(made.about, extra.clip).name : 'idle', extra.at ?? 0);
+      pose = held = row(made.about, extra.clip ? named(made.about, extra.clip, look).name : 'idle', extra.at ?? 0);
     }
     const stone = extra.stone ?? f.a[2];
     add(look, [f.x, extra.lift ?? 0, f.y, turn, pose, held, weight, 1.05 + 0.08 * chance(f.x, f.y, 4),
@@ -466,8 +470,9 @@ async function placeUnits(gl, state, maps, fx) {
     add(u.name, [u.at[0], u.at[2] ?? 0, u.at[1], ((u.turn ?? 0) * Math.PI) / 180, pose, held, 1 - (u.held?.weight ?? 0), u.scale ?? 1, u.stone ?? 0, u.ghost ?? 0, u.bounty ?? 0, u.presence ?? 1, u.force, u.seed ?? 0.4, 0, u.linked ?? 0]);
   }
   for (const p of fx.pieces) {
-    // Until a piece is modelled, rubble stands in for it.
-    const name = (await model(gl, p.model)) ? p.model : 'prop-rubble';
+    const other = `debris-${p.model}-b`;
+    const name = p.seed > 0.5 && (await model(gl, other)) ? other : `debris-${p.model}`;
+    if (!(await model(gl, name))) throw new Error(`Dots/Models/${name}.unit is missing`);
     const about = (await model(gl, name)).about;
     const wide = Math.max(...[0, 1, 2].map((k) => about.bounds.max[k] - about.bounds.min[k]));
     add(name, [...p.place, ...p.spin, 1, p.size / wide, 0, 0, 0, 1, 0, p.seed, 0, p.heat]);

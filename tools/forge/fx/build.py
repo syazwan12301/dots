@@ -25,17 +25,18 @@ PLACES = dict(
     smoke=16, flame=32, burst=48,
     slash=56, slashThin=57, petal=58, shard=59, feather=60, veil=61, chain=62, wisp=63)
 TILES = ("veil", "chain")  # these fill their cell to its edges
-LIT = ("dust", "smoke")  # here g is light from above, not heat
 
 
 def main(names):
     if names and SHAPES.exists():
-        sheet = np.array(Image.open(SHAPES).convert("RGB"))
+        sheet = np.array(Image.open(SHAPES).convert("RGBA"))
     else:
-        sheet, names = np.zeros((8 * CELL, 8 * CELL, 3), np.uint8), names or list(PLACES)
+        sheet, names = np.zeros((8 * CELL, 8 * CELL, 4), np.uint8), names or list(PLACES)
 
     def put(cell, channels):
         row, column = divmod(cell, 8)
+        if len(channels) < 4:
+            channels = (*channels, np.full((CELL, CELL), 0.5))
         picture = np.dstack([small(c) if c.shape[0] > CELL else c for c in channels])
         sheet[row * CELL:(row + 1) * CELL, column * CELL:(column + 1) * CELL] = (np.clip(picture, 0, 1) * 255 + 0.5).astype(np.uint8)
 
@@ -56,8 +57,6 @@ def main(names):
             atlas[name]["frames"] = counts[name]
         if name in TILES:
             atlas[name]["tile"] = True
-        if name in LIT:
-            atlas[name]["lit"] = True
     lines = ",\n".join(f'  "{name}": {json.dumps(about)}' for name, about in atlas.items())
     (ROOT / "Dots/Effects/atlas.json").write_text('{"cells": {\n' + lines + "\n}}\n")
 

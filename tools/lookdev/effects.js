@@ -7,7 +7,7 @@ const FROM = ['point', 'disc', 'ring', 'box', 'sphere', 'line', 'path'];
 const LAYER = [
   'note', 'shape', 'texture', 'blend', 'count', 'start', 'spread', 'loop', 'life', 'size', 'aspect', 'grow', 'alpha', 'erode', 'color', 'from',
   'radius', 'height', 'speed', 'up', 'inward', 'gravity', 'drag', 'swirl', 'wobble', 'stretch', 'angle', 'spin', 'arc', 'sweep', 'scroll', 'frames',
-  'tall', 'flare', 'lift', 'edge', 'heat', 'repeat', 'toward', 'bounce', 'lean',
+  'tall', 'flare', 'lift', 'edge', 'heat', 'repeat', 'toward', 'bounce', 'lean', 'open', 'tilt', 'snap', 'run',
 ];
 const LIGHT = ['note', 'start', 'life', 'loop', 'height', 'radius', 'color', 'power'];
 const CAMERA = ['note', 'kind', 'start', 'life', 'amount', 'radius'];
@@ -103,20 +103,21 @@ export function readEffect(name, file, atlas, palette) {
       r.fault(at('life'), `ends at ${(start + spread + life[1]).toFixed(2)} s, but the effect's length is ${length}`);
     }
     const shape = SHAPES.indexOf(r.one(at('shape'), l.shape, SHAPES, 'sprite'));
+    if (l.run && l.from !== 'path') r.fault(at('run'), 'only works with "from": "path"');
     if (shape === 2 && !l.tall) r.fault(at('tall'), 'a column needs its height');
     return {
       shape, cell: cell.cell, frames: l.frames ? cell.frames : 0, over: r.one(at('blend'), l.blend, ['add', 'over'], 'add') === 'over',
-      loop: !!l.loop, inward: !!l.inward, count: r.number(at('count'), l.count, 1), start, spread, life,
+      loop: !!l.loop, inward: !!l.inward, run: !!l.run, count: r.number(at('count'), l.count, 1), start, spread, life,
       size: r.pair(at('size'), l.size, [1, 1]), aspect: r.number(at('aspect'), l.aspect, 1),
       grow: r.keys(at('grow'), l.grow, [[0, 1]], 2), alpha: r.keys(at('alpha'), l.alpha, [[0, 1]], 2),
       erode: r.keys(at('erode'), l.erode, [[0, 0]], 2), heat: r.keys(at('heat'), l.heat, [[0, 0]], 2),
       color: r.keys(at('color'), typeof l.color === 'string' ? [[0, l.color, 1]] : l.color, [[0, 'white', 1]], 3)
         .map(([t, c, s]) => ({ t, tints: [1, 2].map((force) => r.color(at('color'), c, force).map((v) => v * s)) })),
       from: FROM.indexOf(r.one(at('from'), l.from, FROM, 'point')), speed: r.pair(at('speed'), l.speed, [0, 0]),
-      angle: r.pair(at('angle'), l.angle, [0, 0]), spin: r.pair(at('spin'), l.spin, [0, 0]), scroll: r.pair(at('scroll'), l.scroll, [0, 0]),
+      angle: r.pair(at('angle'), l.angle, [0, 0]), spin: r.pair(at('spin'), l.spin, [0, 0]), scroll: r.pair(at('scroll'), l.scroll, [0, 0]), tilt: r.pair(at('tilt'), l.tilt, [0, 0]),
       ...Object.fromEntries(Object.entries({
         radius: 0, height: 0, up: 0, gravity: 0, drag: 0, swirl: 0, wobble: 0, stretch: 0, arc: 180, sweep: shape === 4 ? 0.15 : 0,
-        tall: 1, flare: 0, lift: 0, edge: 1, repeat: 1, toward: 0.3, bounce: 0, lean: 0,
+        tall: 1, flare: 0, lift: 0, edge: 1, repeat: 1, toward: 0.3, bounce: 0, lean: 0, open: 0.5, snap: 0,
       }).map(([field, fallback]) => [field, r.number(at(field), l[field], fallback)])),
     };
   });
@@ -220,11 +221,11 @@ export async function playEffects(state) {
         over: l.over, count: l.count, vertices: VERTICES[l.shape], name: `${e.name} ${i + 1}`,
         values: {
           place: [x, h, z, scale], aim: [ax, ah, az, force], clock: [since, l.spread, ...l.life],
-          kind: [l.shape, chance(number * 31 + i, 1), l.count, (l.loop ? 1 : 0) + (l.over ? 2 : 0) + (l.frames ? 4 : 0) + (l.inward ? 8 : 0)],
+          kind: [l.shape, chance(number * 31 + i, 1), l.count, (l.loop ? 1 : 0) + (l.over ? 2 : 0) + (l.frames ? 4 : 0) + (l.inward ? 8 : 0) + (l.run ? 16 : 0)],
           birth: [l.from, l.radius, l.height, l.lift], motion: [...l.speed, l.up, l.gravity], drift: [l.drag, l.swirl, l.wobble, l.stretch],
-          body: [...l.size, l.aspect, l.tall], turn: [...l.angle, ...l.spin].map((v) => v * RADIANS), strip: [l.arc * RADIANS, l.sweep, l.flare, l.cell],
+          body: [...l.size, l.aspect, l.tall], turn: [...l.angle, ...l.spin].map((v) => v * RADIANS), strip: [l.arc * RADIANS, l.shape ? l.sweep : l.snap, l.flare, l.cell],
           sheet: [...l.scroll, l.frames, 1], grow: four(l.grow, 1), times: four(l.grow, 0), fade: [l.edge, l.repeat, l.toward, l.bounce],
-          more: [l.lean, 0, 0, 0], path: [first, (e.path ?? []).length, row, 1],
+          more: [l.lean, l.open, l.tilt[0] * RADIANS, l.tilt[1] * RADIANS], path: [first, (e.path ?? []).length, row, 1],
         },
       });
     });

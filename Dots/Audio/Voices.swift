@@ -46,11 +46,12 @@ nonisolated enum Voice: CaseIterable {
         }
     }
 
-    /// What the body adds to the voice, and when: a shieldbearer beats his shield before he shouts, and
-    /// the dying fall.
+    /// What the body adds to the voice, and when: a shieldbearer beats his shield before he shouts, a
+    /// halberdier spins his pole and grounds it, and the dying fall.
     func body(of model: UnitModel) -> (sound: Feedback.Sound, delay: TimeInterval)? {
         switch (self, model) {
         case (.roar, .shieldbearer): (.shieldBeat, 0)
+        case (.roar, .halberdier): (.poleGround, 0)
         case (.death, .shieldbearer), (.death, .halberdier), (.death, .veteran): (.fallBlack, 0.7)
         case (.death, .ravener), (.death, .brute), (.death, .maw): (.fallRed, 0.7)
         default: nil

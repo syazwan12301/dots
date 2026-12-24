@@ -15,8 +15,8 @@ nonisolated enum UnitModel: Hashable, Sendable {
     /// Models of which there can be several, counted from 0.
     case wall(Int)
     case prop(Int)
-    /// A small piece that an effect throws about.
-    case debris(EffectFile.Debris.Model)
+    /// A small piece that an effect throws about. There can be several of each.
+    case debris(EffectFile.Debris.Model, Int)
 
     static let vigil: [UnitModel] = [.shieldbearer, .halberdier, .veteran]
     static let brood: [UnitModel] = [.ravener, .brute, .maw]
@@ -58,8 +58,7 @@ nonisolated enum UnitModel: Hashable, Sendable {
         case .giant: "giant"
         case .lord(let id): Trial.all.first { $0.id == id }.map { "lord-\($0.keeper.lowercased())" }
         case .gate: "arch-gate"
-        case .debris(let model): "debris-\(model.rawValue)"
-        case .wall, .prop: nil
+        case .wall, .prop, .debris: nil
         }
     }
 }
@@ -146,6 +145,7 @@ nonisolated struct UnitCatalog: Equatable, Sendable {
     /// is loaded, and has clips.
     var lords: Set<Int> = []
     var props = 0
+    var debris: [EffectFile.Debris.Model: Int] = [:]
 }
 
 /// Which clip a fighter plays, and how it passes from one to the next.

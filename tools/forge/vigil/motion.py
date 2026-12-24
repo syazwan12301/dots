@@ -144,15 +144,15 @@ class Rig:
     def clip(self, name, seconds, keys, loop=False, layer=None, stand=None):
         """Every frame of a clip as (frames, bones, 3, 4) matrices from rest, in metres."""
         full = [(k[0], {**(stand or {}), **k[1]}, *k[2:]) for k in keys]
-        tr = curves(full, seconds, loop, {k: self.head[k] for k in ('foot.L', 'foot.R')} | {k[3:]: v for k, v in HANG.items()}, self.turned); n = max(1, round(seconds * FPS)); out = []; worst = 0
+        tr = curves(full, seconds, loop, {k: self.head[k] for k in ('foot.L', 'foot.R')} | {k[3:]: v for k, v in HANG.items()}, self.turned); n = max(1, round(seconds * FPS)); out = []; worst = (0, 0)
         for f in range(n + 1):
             t = f / n * seconds; pose = at(tr, t, seconds, loop, self.turned)
             if layer:
                 for k, v in layer(t).items():
                     if k in self.turned: pose[k] = (pose[k][0] + v[:3], rig._turn(v[3:]) @ pose[k][1]); continue
                     pose[k] = np.asarray(pose.get(k, self.head[k[3:]] if k.startswith('at:') else np.zeros(len(v))), float) + v
-            T, S, miss = self.solve(pose); worst = max(worst, miss); out.append((T, S))
-        if worst > .012: print(f'motion: {name}: a hand is {worst * 100:.1f} cm from its handle')
+            T, S, miss = self.solve(pose); worst = max(worst, (miss, t)); out.append((T, S))
+        if worst[0] > .012: print(f'motion: {name}: a hand is {worst[0] * 100:.1f} cm from its handle at {worst[1]:.2f} s')
         self.trail(out, loop); M = np.zeros((n + 1, len(self.names), 3, 4))
         for f, (T, S) in enumerate(out):
             for i, k in enumerate(self.names): M[f, i, :, :3] = T[k]; M[f, i, :, 3] = S[k]
@@ -170,7 +170,7 @@ class Rig:
                     want = head + unit(self.clear(k, want - head, T, ph)) * np.linalg.norm(self.tail[k] - self.head[k]); x, v = state.get(k, (want, np.zeros(3)))
                     gust = np.asarray(wind(f / FPS, len(frames) / FPS), float) if wind else pull; w = 2 * np.pi * freq
                     for _ in range(4): v = v + ((want + gust - x) * w * w - 2 * damp * w * v) * dt; x = x + v * dt
-                    L = np.linalg.norm(self.tail[k] - self.head[k]); d = unit(self.clear(k, x - head, T, ph)); d = self.above(head, d, L, .03 if k != 'rag' else .01); x = head + d * L; state[k] = (x, v)
+                    L = np.linalg.norm(self.tail[k] - self.head[k]); d = unit(self.clear(k, x - head, T, ph)); d = self.above(head, d, L, .01 if k == 'rag' else .08, .16 * k.startswith(('cloak', 'drape'))); x = head + d * L; state[k] = (x, v)
                     r0 = base @ unit(self.tail[k] - self.head[k]); T[k] = rig._between(r0, d) @ base; S[k] = head - T[k] @ self.head[k]
 
     def clear(self, k, d, T, parent):
@@ -186,9 +186,10 @@ class Rig:
             B = T['chest']; q = B.T @ d; q[1] = max(q[1], .10 * np.linalg.norm(d)); return B @ q
         return d
 
-    def above(self, head, d, L, floor):
+    def above(self, head, d, L, floor, wide):
         """The free end lies on the ground instead of going through it."""
-        low = (floor - head[2]) / L / 1.3  # the hem hangs lower than the bone
+        low = (floor - head[2]) / L / 1.3  # the hem hangs lower than the bone, and a wide cloth's edges lower still when it lies
+        low += wide * np.sqrt(max(1 - low * low, 0)) / L / 1.3 if low > -1 else 0
         if d[2] >= low: return d
         low = min(low, .6); flat = V(d[0], d[1], 0); flat = flat if np.linalg.norm(flat) > 1e-3 else V(0, 1, 0); return unit(flat) * np.sqrt(1 - low * low) + V(0, 0, low)
 

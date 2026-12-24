@@ -145,7 +145,7 @@ nonisolated struct EffectFile: Decodable, Equatable, Sendable {
                 case .sprite, .decal: 6
                 case .beam, .soul: 48
                 case .column, .slash: 144
-                case .dome: 576
+                case .dome: 1152
                 }
             }
         }
@@ -155,7 +155,7 @@ nonisolated struct EffectFile: Decodable, Equatable, Sendable {
         private enum Field: String, CodingKey {
             case shape, texture, blend, count, start, spread, loop, life, size, aspect, grow, alpha, erode, heat, color
             case from, radius, height, speed, up, inward, gravity, drag, swirl, wobble, stretch, angle, spin, arc, sweep
-            case scroll, frames, tall, flare, lift, edge, `repeat`, toward, bounce, lean, note
+            case scroll, frames, tall, flare, lift, edge, `repeat`, toward, bounce, lean, open, tilt, snap, run, note
         }
 
         let shape: Shape
@@ -173,12 +173,15 @@ nonisolated struct EffectFile: Decodable, Equatable, Sendable {
         let speed: Range
         let up: Double
         let inward: Bool
+        /// Fire that runs round the ring.
+        let run: Bool
         let gravity, drag, swirl, wobble, stretch: Double
         let angle, spin: Range
         let arc, sweep: Double
         let scroll: Range
         let frames: Bool
-        let tall, flare, lift, edge, `repeat`, toward, bounce, lean: Double
+        let tall, flare, lift, edge, `repeat`, toward, bounce, lean, open, snap: Double
+        let tilt: Range
 
         init(from decoder: any Decoder) throws {
             let fields = try decoder.fields(Field.self)
@@ -203,6 +206,7 @@ nonisolated struct EffectFile: Decodable, Equatable, Sendable {
             speed = try fields.value(.speed, Range(0, 0))
             up = try fields.value(.up, 0)
             inward = try fields.value(.inward, false)
+            run = try fields.value(.run, false)
             gravity = try fields.value(.gravity, 0)
             drag = try fields.value(.drag, 0)
             swirl = try fields.value(.swirl, 0)
@@ -222,12 +226,16 @@ nonisolated struct EffectFile: Decodable, Equatable, Sendable {
             toward = try fields.value(.toward, 0.3)
             bounce = try fields.value(.bounce, 0)
             lean = try fields.value(.lean, 0)
+            open = try fields.value(.open, 0.5)
+            snap = try fields.value(.snap, 0)
+            tilt = try fields.value(.tilt, Range(0, 0))
             guard (1...EffectFile.mostSprites).contains(count) else {
                 throw decoder.problem("count has to be from 1 to \(EffectFile.mostSprites)")
             }
             guard start >= 0, spread >= 0, life.least > 0, life.most >= life.least else {
                 throw decoder.problem("start, spread and life can't be below 0")
             }
+            guard !run || from == .path else { throw decoder.problem("run only works with from path") }
         }
 
         /// When the last of it is gone, unless it loops.
@@ -289,7 +297,6 @@ nonisolated struct EffectFile: Decodable, Equatable, Sendable {
 
     /// Small solid pieces that fly, fall, bounce once, lie and sink.
     struct Debris: Decodable, Equatable, Sendable {
-        /// In alphabetical order, the order in which the models are counted.
         enum Model: String, Decodable, CaseIterable, Sendable { case chunk, plate, shard, splinter }
 
         private enum Field: String, CodingKey {
@@ -345,7 +352,7 @@ nonisolated struct EffectFile: Decodable, Equatable, Sendable {
         lights = try fields.value(.lights, [])
         camera = try fields.value(.camera, [])
         debris = try fields.value(.debris, [])
-        guard length > 0, length <= 12 else { throw decoder.problem("length has to be above 0 and at most 12") }
+        guard length > 0 else { throw decoder.problem("length has to be above 0") }
         guard reads > 0, reads <= Self.latestReads else {
             throw decoder.problem("reads has to be above 0 and at most \(Self.latestReads)")
         }
@@ -366,8 +373,9 @@ nonisolated struct EffectAtlas: Decodable, Equatable, Sendable {
             self.frames = frames
         }
 
+        /// The atlas also says things that only its tools need, so unknown fields are fine here.
         init(from decoder: any Decoder) throws {
-            let fields = try decoder.fields(Field.self)
+            let fields = try decoder.container(keyedBy: Field.self)
             cell = try fields.decode(Int.self, forKey: .cell)
             frames = try fields.value(.frames, 1)
             guard cell >= 0, frames >= 1, cell + frames <= 64 else { throw decoder.problem("there are 64 cells") }

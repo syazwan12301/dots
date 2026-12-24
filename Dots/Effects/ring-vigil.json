@@ -1,0 +1,37 @@
+{
+  "length": 3.0,
+  "reads": 1.2,
+  "layers": [
+    { "blend": "over", "texture": "dust", "count": 12, "spread": 0.2, "life": [0.35, 0.5], "from": "ring", "radius": 1.5, "lift": 0.1, "inward": true, "speed": [1.4, 2.2], "size": [0.3, 0.5], "color": [[0, "ash", 1]], "alpha": [[0, 0], [0.4, 0.7], [1, 0]] },
+    { "shape": "decal", "texture": "streak", "count": 90, "start": 0.06, "spread": 0.42, "life": [0.4, 0.55], "from": "path", "run": true, "size": [0.07, 0.1], "aspect": 3.2, "color": [[0, "white", 5], [0.2, "corona", 2.2], [0.6, "corona", 1.2], [1, "bronze", 0]] },
+    { "shape": "decal", "texture": "glow", "count": 44, "start": 0.06, "spread": 0.42, "life": [0.3, 0.45], "from": "path", "run": true, "size": [0.4, 0.55], "color": [[0, "corona", 1.6], [0.3, "corona", 0.7], [1, "bronze", 0]] },
+    { "texture": "glow", "count": 120, "start": 0.06, "spread": 0.42, "life": [0.05, 0.07], "from": "path", "run": true, "lift": 0.06, "size": [0.3, 0.36], "color": [[0, "white", 5], [1, "corona", 2]] },
+    { "texture": "spark", "count": 56, "start": 0.07, "spread": 0.42, "life": [0.2, 0.45], "from": "path", "run": true, "radius": 0.05, "speed": [0.5, 1.5], "up": 0.8, "gravity": 4, "drag": 2, "stretch": 0.1, "size": [0.022, 0.042], "color": [[0, "white", 6], [0.3, "corona", 3], [1, "bronze", 0]] },
+    { "texture": "streak", "count": 40, "start": 0.08, "spread": 0.42, "life": [0.3, 0.45], "from": "path", "run": true, "lift": 0.32, "angle": [0, 0], "size": [0.1, 0.18], "aspect": 5, "grow": [[0, 0.3], [0.3, 1], [1, 0.6]], "color": [[0, "white", 1.5], [0.3, "corona", 1], [1, "bronze", 0]] },
+    { "shape": "decal", "blend": "over", "texture": "scorch", "start": 0.1, "life": [1.5, 1.5], "size": [5, 5], "color": [[0, "void", 1]], "alpha": [[0, 0], [0.26, 0.8], [0.6, 0.65], [1, 0]] },
+    { "shape": "column", "blend": "over", "texture": "veil", "start": 0.48, "life": [0.6, 0.6], "size": [2.5, 2.5], "tall": 1.7, "open": 0.3, "repeat": 14, "edge": 0, "alpha": [[0, 0], [0.1, 1], [0.5, 0.8], [1, 0]], "color": [[0, "void", 1]], "lift": -1.7, "speed": [34.0, 34.0], "up": 2, "drag": 20 },
+    { "shape": "decal", "texture": "scorch", "start": 0.49, "life": [0.12, 0.12], "from": "path", "size": [0.9, 0.9], "color": [[0, "white", 5], [1, "corona", 1]] },
+    { "shape": "decal", "texture": "rune", "start": 0.5, "life": [2.3, 2.3], "size": [2.7, 2.7], "edge": 0.12, "erode": [[0, 0.9], [0.07, 0], [0.4, 0.1], [1, 1]], "color": [[0, "corona", 2], [0.08, "corona", 1.2], [0.28, "gold", 0.45], [1, "bronze", 0.4]] },
+    { "shape": "column", "texture": "veil", "start": 0.5, "life": [0.7, 0.7], "size": [2.35, 2.35], "tall": 1.79, "open": 0.3, "repeat": 14, "scroll": [0, 0.5], "edge": 0.25, "erode": [[0, 0.16], [0.35, 0.24], [0.65, 0.55], [1, 1]], "color": [[0, "white", 2], [0.1, "corona", 0.75], [0.5, "gold", 0.45], [1, "bronze", 0.4]], "lift": -1.6, "speed": [32.0, 32.0], "up": 2, "drag": 20 },
+    { "texture": "spark", "count": 50, "start": 0.52, "spread": 0.05, "life": [0.3, 0.75], "from": "ring", "radius": 0.95, "speed": [1.2, 3.6], "up": 0.75, "gravity": 7, "drag": 2, "stretch": 0.09, "size": [0.028, 0.055], "color": [[0, "white", 7], [0.2, "corona", 4], [0.6, "bronze", 2], [1, "bronze", 0]] },
+    { "blend": "over", "texture": "dust", "count": 20, "start": 0.55, "spread": 0.05, "life": [0.5, 0.9], "from": "ring", "radius": 1.15, "lift": 0.14, "speed": [0.9, 2], "up": 0.1, "drag": 4, "size": [0.4, 0.7], "grow": [[0, 0.5], [0.3, 1], [1, 1.4]], "color": [[0, "ash", 1.6]], "alpha": [[0, 0], [0.1, 0.9], [0.5, 0.6], [1, 0]] },
+    { "shape": "column", "texture": "veil", "start": 0.58, "life": [0.34, 0.34], "size": [2.2, 2.2], "tall": 1.3, "open": 0.95, "repeat": 8, "edge": 0.2, "grow": [[0, 1], [0.35, 0.72], [0.8, 0.26], [1, 0.18]], "alpha": [[0, 0], [0.2, 1], [1, 0.8]], "erode": [[0, 0.2], [0.6, 0.25], [1, 0.9]], "color": [[0, "corona", 0.5], [0.7, "corona", 0.8], [1, "corona", 0.4]] },
+    { "texture": "spark", "count": 26, "start": 0.6, "spread": 0.16, "life": [0.24, 0.3], "from": "ring", "radius": 0.98, "lift": 1.65, "speed": [-6.6, -5.8], "up": 0.62, "stretch": 0.11, "size": [0.15, 0.22], "color": [[0, "corona", 4], [0.4, "white", 8], [1, "corona", 4]] },
+    { "texture": "shard", "count": 24, "start": 0.78, "spread": 0.12, "life": [0.4, 0.8], "from": "ring", "radius": 0.5, "height": 0.8, "lift": 0.2, "speed": [1, 2.6], "up": 0.45, "gravity": 5, "drag": 2, "spin": [-300, 300], "angle": [0, 360], "size": [0.06, 0.14], "color": [[0, "white", 3], [0.3, "corona", 1.6], [1, "bronze", 0]] },
+    { "texture": "glow", "count": 10, "start": 0.8, "spread": 0.14, "life": [0.1, 0.16], "from": "disc", "radius": 0.5, "lift": 0.12, "size": [0.28, 0.48], "color": [[0, "white", 5], [1, "corona", 0]] },
+    { "texture": "ember", "count": 26, "start": 0.8, "spread": 0.5, "life": [0.8, 1.6], "from": "disc", "radius": 0.9, "lift": 0.1, "speed": [0.25, 0.7], "up": 1, "drag": 1, "wobble": 0.05, "size": [0.02, 0.045], "color": [[0, "white", 3], [0.3, "corona", 2], [1, "bronze", 0]] }
+  ],
+  "lights": [
+    { "start": 0.1, "life": 0.42, "height": 0.4, "radius": 2, "color": "corona", "power": [[0, 0], [1, 1.5]] },
+    { "start": 0.5, "life": 1.4, "height": 0.8, "radius": 3.2, "color": "corona", "power": [[0, 0], [0.03, 6], [0.25, 2], [1, 0]] }
+  ],
+  "camera": [
+    { "kind": "dim", "start": 0.1, "life": 1.3, "amount": 0.3 },
+    { "kind": "shake", "start": 0.5, "life": 0.35, "amount": 0.03 },
+    { "kind": "hold", "start": 0.5, "life": 0.07 }
+  ],
+  "debris": [
+    { "model": "plate", "count": 6, "start": 0.53, "life": [1.2, 1.9], "from": "ring", "radius": 0.9, "speed": [1.2, 2.4], "up": 0.7, "size": [0.07, 0.13], "spin": [-500, 500] },
+    { "model": "chunk", "count": 6, "start": 0.53, "life": [1.2, 1.9], "from": "ring", "radius": 0.9, "speed": [1, 2.2], "up": 0.7, "size": [0.06, 0.12], "spin": [-400, 400] }
+  ]
+}

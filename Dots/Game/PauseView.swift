@@ -16,12 +16,14 @@ struct PauseView: View {
                     .font(.display(46, relativeTo: .largeTitle))
                     .accessibilityAddTraits(.isHeader)
                     .padding(.bottom, 24)
+                    .arrives(0)
                 Button("Resume", action: onResume)
                     .buttonStyle(BronzeButtonStyle())
+                    .arrives(1)
                 Group {
-                    Button(action: onRules) { Text("How to play").frame(maxWidth: .infinity) }
-                    Button(action: onSettings) { Text("Settings").frame(maxWidth: .infinity) }
-                    Button(action: onLeave) { Text("Leave").frame(maxWidth: .infinity) }
+                    Button(action: onRules) { Text("How to play").frame(maxWidth: .infinity) }.arrives(2)
+                    Button(action: onSettings) { Text("Settings").frame(maxWidth: .infinity) }.arrives(3)
+                    Button(action: onLeave) { Text("Leave").frame(maxWidth: .infinity) }.arrives(4)
                 }
                 .buttonStyle(QuietButtonStyle())
                 if isUnderway {
@@ -29,6 +31,7 @@ struct PauseView: View {
                         .font(.ui(.footnote))
                         .boneText(0.85)
                         .padding(.top, 12)
+                        .arrives(5)
                 }
             }
         }
@@ -47,14 +50,18 @@ struct ReturnView: View {
                 Text("Ready?")
                     .font(.display(46, relativeTo: .largeTitle))
                     .accessibilityAddTraits(.isHeader)
+                    .arrives(0)
                 Text("The clock starts when you go on.")
                     .font(.ui(.callout))
                     .boneText(0.85)
                     .padding(.bottom, 24)
+                    .arrives(1)
                 Button("Go on", action: onResume)
                     .buttonStyle(BronzeButtonStyle())
+                    .arrives(2)
                 Button(action: onLeave) { Text("Leave").frame(maxWidth: .infinity) }
                     .buttonStyle(QuietButtonStyle())
+                    .arrives(3)
             }
         }
         .accessibilityAction(.escape, onLeave)

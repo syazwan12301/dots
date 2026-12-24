@@ -68,6 +68,7 @@ final class BoardRenderer: NSObject, MTKViewDelegate {
     private func use(_ resources: BoardResources) {
         self.resources = resources
         stage.catalog = resources.library.catalog
+        stage.effects = resources.effects.library
     }
 
     /// Keeps the model of the lord on stage, and of nobody else.
@@ -201,6 +202,7 @@ final class BoardRenderer: NSObject, MTKViewDelegate {
             stage.catalog = resources.library.catalog
         }
         BoardResources.shared = resources
+        stage.effects = resources.effects.library
         let commands = try need(device.makeCommandQueue()?.makeCommandBuffer(), "a command buffer")
         let slot = try need(FrameSlot(device: device), "the maps")
         let shadows = try need(ShadowMaps(device: device), "a shadow map")
@@ -318,6 +320,7 @@ private nonisolated final class FrameLog: Sendable {
 nonisolated struct BoardResources {
     let pipelines: BoardPipelines
     var library: UnitLibrary
+    let effects: EffectTextures
 
     /// Kept, because every renderer uses the same ones.
     @MainActor static var shared: BoardResources?
@@ -325,6 +328,7 @@ nonisolated struct BoardResources {
     init(device: any MTLDevice) throws {
         pipelines = try BoardPipelines(device: device)
         library = try UnitLibrary(device: device)
+        effects = try EffectTextures(device: device)
     }
 
     /// Loads them off the main thread.
@@ -351,6 +355,8 @@ nonisolated struct BoardPipelines {
     let sky: any MTLRenderPipelineState
     let spectre: any MTLRenderPipelineState
     let spark: any MTLRenderPipelineState
+    /// Covers and adds light at once.
+    let effect: any MTLRenderPipelineState
     let prefilter: any MTLRenderPipelineState
     let down: any MTLRenderPipelineState
     let up: any MTLRenderPipelineState
@@ -421,7 +427,7 @@ nonisolated struct BoardPipelines {
                 blending: blending, vertices: vertices)
         }
 
-        func effect(_ name: String, _ format: MTLPixelFormat, adds: Bool = false) throws -> any MTLRenderPipelineState {
+        func picture(_ name: String, _ format: MTLPixelFormat, adds: Bool = false) throws -> any MTLRenderPipelineState {
             try pipeline("frameVertex", name, color: format, blending: adds ? .add : .none)
         }
 
@@ -443,11 +449,12 @@ nonisolated struct BoardPipelines {
         sky = try scene("frameVertex", "skyFragment")
         spectre = try scene("unitVertex", "spectreFragment", blending: .over, vertices: Self.vertices)
         spark = try scene("sparkVertex", "sparkFragment", blending: .over)
-        prefilter = try effect("prefilterFragment", Self.bloomFormat)
-        down = try effect("downFragment", Self.bloomFormat)
-        up = try effect("upFragment", Self.bloomFormat, adds: true)
-        finish = try effect("finishFragment", Self.screenFormat)
-        finishPicture = try effect("finishFragment", .bgra8Unorm)
+        effect = try scene("fxVertex", "fxFragment", blending: .over)
+        prefilter = try picture("prefilterFragment", Self.bloomFormat)
+        down = try picture("downFragment", Self.bloomFormat)
+        up = try picture("upFragment", Self.bloomFormat, adds: true)
+        finish = try picture("finishFragment", Self.screenFormat)
+        finishPicture = try picture("finishFragment", .bgra8Unorm)
 
         let depth = MTLDepthStencilDescriptor()
         depth.depthCompareFunction = .lessEqual
@@ -511,13 +518,50 @@ private extension MTLTextureDescriptor {
 /// What the interface writes for one frame and the GPU reads.
 private final class FrameSlot {
     let maps: MapTextures
+    /// The numbers of every layer of the effects, and the points some of them follow.
+    let layers: any MTLBuffer
+    let paths: any MTLTexture
     private let device: any MTLDevice
     private var instances: (any MTLBuffer)?
 
     init?(device: any MTLDevice) {
-        guard let maps = MapTextures(device: device) else { return nil }
+        let points = MTLTextureDescriptor.texture2DDescriptor(
+            pixelFormat: .rgba32Float, width: Self.pathWidth, height: EffectPlayer.mostPathPoints / Self.pathWidth,
+            mipmapped: false)
+        points.usage = .shaderRead
+        points.storageMode = .shared
+        guard let maps = MapTextures(device: device), let paths = device.makeTexture(descriptor: points),
+              let layers = device.makeBuffer(
+                  length: EffectPlayer.mostLayers * MemoryLayout<FxLayer>.stride, options: .storageModeShared)
+        else { return nil }
         self.maps = maps
+        self.paths = paths
+        self.layers = layers
         self.device = device
+    }
+
+    private static let pathWidth = 256
+
+    /// Copies what the effects need for one frame.
+    func update(from frame: EffectPlayer.Frame) {
+        frame.numbers.withUnsafeBytes { bytes in
+            if let start = bytes.baseAddress, bytes.count <= layers.length {
+                layers.contents().copyMemory(from: start, byteCount: bytes.count)
+            }
+        }
+        frame.path.withUnsafeBytes { bytes in
+            guard let start = bytes.baseAddress else { return }
+            let texel = MemoryLayout<SIMD4<Float>>.stride
+            let rowBytes = Self.pathWidth * texel
+            var offset = 0
+            while offset < bytes.count {
+                let count = min(rowBytes, bytes.count - offset)
+                paths.replace(
+                    region: MTLRegionMake2D(0, offset / rowBytes, count / texel, 1), mipmapLevel: 0,
+                    withBytes: start + offset, bytesPerRow: rowBytes)
+                offset += count
+            }
+        }
     }
 
     /// Copies the instances into a buffer that is big enough.
@@ -725,6 +769,9 @@ private struct FrameWork {
     private let shadow: any MTLTexture
     private let noShadow: any MTLTexture
     private let maps: MapTextures
+    private let effects: EffectTextures
+    private let slot: FrameSlot
+    private let draws: [EffectPlayer.Frame.Draw]
     private let list: DrawList
     private let instances: any MTLBuffer
     private let uniforms: BoardUniforms
@@ -744,6 +791,11 @@ private struct FrameWork {
         ) { resources.library.assets[$0]?.shape }
         guard let instances = slot.buffer(for: list) else { return nil }
         slot.maps.update(from: stage.maps)
+        let frame = stage.effects(quality: quality)
+        slot.update(from: frame)
+        effects = resources.effects
+        self.slot = slot
+        draws = frame.draws
         pipelines = resources.pipelines
         library = resources.library
         self.textures = textures
@@ -828,7 +880,27 @@ private struct FrameWork {
         encoder.setDepthBias(0, slopeScale: 0, clamp: 0)
         encoder.setRenderPipelineState(pipelines.spark)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: sparks)
+        drawEffects(encoder)
         encoder.endEncoding()
+    }
+
+    /// Smoke and other dark things first, then all that shines.
+    private func drawEffects(_ encoder: any MTLRenderCommandEncoder) {
+        guard !draws.isEmpty else { return }
+        encoder.setRenderPipelineState(pipelines.effect)
+        for (index, texture) in [effects.shapes, effects.noise, effects.ramps, slot.paths].enumerated() {
+            encoder.setVertexTexture(texture, index: 12 + index)
+            encoder.setFragmentTexture(texture, index: 12 + index)
+        }
+        encoder.setVertexBuffer(slot.layers, offset: 0, index: 2)
+        encoder.setFragmentBuffer(slot.layers, offset: 0, index: 2)
+        for draw in draws {
+            let offset = draw.index * MemoryLayout<FxLayer>.stride
+            encoder.setVertexBufferOffset(offset, index: 2)
+            encoder.setFragmentBufferOffset(offset, index: 2)
+            encoder.drawPrimitives(
+                type: .triangle, vertexStart: 0, vertexCount: draw.vertices, instanceCount: draw.instances)
+        }
     }
 
     /// The uniforms and maps that every shader of the field reads.

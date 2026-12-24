@@ -68,6 +68,8 @@ final class Feedback {
         case effortBlack = "effort-black"
         /// Two blows of steel on a shield, 0.13 s and 0.27 s in.
         case shieldBeat = "shield-beat"
+        /// A pole spun from 0.15 s and grounded on stone at 0.4 s.
+        case poleGround = "pole-ground"
         /// A dead body and all it wears hitting the ground.
         case fallBlack = "fall-black"
         case fallRed = "fall-red"
@@ -297,7 +299,7 @@ final class Feedback {
         stop(.hurry)
         let isVigil = impact.player == .black
         if isPlaced { play(isVigil ? .placeBlack : .placeRed) }
-        let timing = BoardTiming.capture(stones: impact.stones)
+        let timing = BoardTiming.capture(stones: impact.stones, isPlaced: isPlaced)
         if UserDefaults.standard.isOn(StorageKey.sounds) {
             for (index, time) in timing.dims.enumerated() {
                 // Each a little higher than the last, so the ring is heard to tighten.

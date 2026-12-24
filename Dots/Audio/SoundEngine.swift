@@ -171,7 +171,9 @@ final class SoundEngine {
     ) -> Bool {
         guard engine.isRunning, makeRoom(for: sound) else { return false }
         let speed = sound.varies ? rate * .random(in: 0.97...1.03) : rate
-        let level: Float = (sound.varies ? .random(in: -2...0) : 0) - 14 * distance
+        // Menus are quiet, and what roars there does so again and again.
+        let calm: Float = place == .menu && sound.voiceRank != nil ? -8 : 0
+        let level: Float = (sound.varies ? .random(in: -2...0) : 0) + calm - 14 * distance
         // Uses the channel whose sound ended first, or is nearest its end.
         func play(on channels: inout [Channel]) {
             guard let index = channels.indices.min(by: { channels[$0].end < channels[$1].end }) else { return }

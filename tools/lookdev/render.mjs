@@ -61,7 +61,7 @@ async function lasting() {
 
 /// Moments for a strip: more of them early, where the blow is.
 async function moments(wish) {
-  if (wish.includes(',')) return wish.split(',').map(Number);
+  if (/[,.]/.test(wish)) return wish.split(',').map(Number);
   const [count, end] = [Number(wish), await lasting()];
   return Array.from({ length: count }, (_, i) => Math.round(end * ((i + 0.5) / count) ** 1.5 * 100) / 100);
 }
@@ -88,6 +88,12 @@ const browser = await chromium.launch({
 try {
   const page = await browser.newPage();
   page.setDefaultTimeout(0);
+  const said = new Set();
+  page.on('console', (message) => {
+    if (message.type() !== 'warning' || message.text().startsWith('[.WebGL') || said.has(message.text())) return;
+    said.add(message.text());
+    console.warn(message.text());
+  });
   page.on('pageerror', (error) => console.error(error.message));
   await page.goto(`http://127.0.0.1:${server.address().port}/tools/lookdev/index.html`);
   const started = Date.now();
@@ -101,6 +107,8 @@ try {
     }
   } else if (options.film) {
     const [from, to, fps] = options.film.split(',').map(Number);
+    // The app draws figures this small with their middle model too.
+    if (state.size[1] < 1000) state.lod ??= 1;
     drawn = Math.max(1, Math.round((to - from) * fps));
     const film = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(fps), '-i', '-',
       '-vf', 'crop=trunc(iw/2)*2:trunc(ih/2)*2', '-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out], { stdio: ['pipe', 'inherit', 'inherit'] });

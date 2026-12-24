@@ -344,7 +344,10 @@ nonisolated struct EffectPlayer: Sendable {
     }
 
     /// Adds the solid pieces that fly about.
-    func addDebris(to units: inout [PlacedUnit], at time: Double) {
+    /// `kinds` says how many models there are of each.
+    func addDebris(
+        to units: inout [PlacedUnit], at time: Double, kinds: [EffectFile.Debris.Model: Int] = [:]
+    ) {
         guard !isCalm else { return }
         var left = Self.mostDebris
         for run in runs.reversed() {
@@ -354,7 +357,7 @@ nonisolated struct EffectPlayer: Sendable {
                 for index in 0..<min(debris.count, left) {
                     let dice = Dice(seed: run.seed, layer: number, index: index)
                     guard let instance = debris.piece(index, age: age - debris.start, dice, cue: run.cue) else { continue }
-                    units.append(PlacedUnit(model: .debris(debris.model), instance: instance))
+                    units.append(PlacedUnit(model: .debris(debris.model, index % max(1, kinds[debris.model] ?? 1)), instance: instance))
                     left -= 1
                 }
             }

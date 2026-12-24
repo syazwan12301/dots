@@ -740,7 +740,11 @@ FN float unitCoverage(UnitPoint p) {
 
 // Thin lines where two halves of a noise meet: cracks through a body.
 FN float veins(float3 p) {
-    return smoothstep(0.050, 0.008, abs(noise3(p * 7.0) - 0.5)) * smoothstep(0.36, 0.52, noise3(p * 3.1 + 11.0));
+    // The finer noise breaks the lines of the coarse one, as stone would, and adds side cracks close to them.
+    float fine = noise3(p * 24.0) - 0.5;
+    float coarse = abs(noise3(p * 8.0) - 0.5 + fine * 0.30);
+    float side = smoothstep(0.050, 0.010, abs(fine)) * smoothstep(0.16, 0.04, coarse);
+    return max(smoothstep(0.034, 0.006, coarse), 0.55 * side);
 }
 
 FN float3 mapNormal(UnitPoint p, float3 texel) {
@@ -853,7 +857,7 @@ FN float4 shadeUnit(UnitPoint p, SURFACE_ARGS) {
     float3 glow = p.glow * (isVigil ? 1.0 : 0.55 / (1.0 + 2.5 * flash));
     float3 lit = lightSurface(s, p.world, shadow, glow, WORLD_PASS) + front;
     lit += (isVigil ? CORONA * 0.45 * rim * rim * rim : EMBER * 2.4 * rim * rim * rim) * flash * flash * living;
-    if (blow > 0.0) { lit = mix(lit, float3(1.0, 0.86, 0.66) * (0.9 + 5.0 * rim * rim + 3.0 * s.albedo), blow); }
+    if (blow > 0.0) { lit = mix(lit, float3(1.0, 0.72, 0.42) * (0.25 + 5.5 * rim * rim + 5.0 * s.albedo * (0.4 + 0.6 * facing)), blow); }
     lit = mix(lit, float3(0.36, 0.35, 0.33), U.access.x * stone * smoothstep(0.62, 0.82, rim));
 
     lit *= 1.0 - 0.75 * sunk;
@@ -865,10 +869,10 @@ FN float4 shadeUnit(UnitPoint p, SURFACE_ARGS) {
     if (p.state.w < 0.999) {
         // The hem burns, and what it reaches next is already black. In the menus' dusk a little of that light goes a long way.
         float margin = max(unitMargin(p), 0.0);
-        float hem = exp(-margin * 34.0) * mix(1.0, 0.12, U.hero.x);
+        float hem = exp(-margin * (isVigil ? 60.0 : 40.0)) * mix(1.0, 0.12, U.hero.x);
         lit *= mix(1.0, smoothstep(0.0, 0.24, margin), 0.85);
         // Stone falls to dust and has no fire left.
-        lit += (isVigil ? mix(CORONA, float3(1.0), hem) * 3.2 : molten(0.30 + 0.75 * hem) * 1.9) * hem * (0.10 + 0.90 * living);
+        lit += (isVigil ? mix(float3(1.0, 0.46, 0.15), CORONA, hem) * 2.4 : molten(0.30 + 0.75 * hem) * 1.9) * hem * (0.10 + 0.90 * living);
     }
     return float4(addAir(lit, p.world, WORLD_PASS), cover);
 }

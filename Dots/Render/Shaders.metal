@@ -292,6 +292,56 @@ fragment float4 sparkFragment(SparkStage in [[stage_in]], WORLD_BINDINGS) {
     return float4(safe(color.rgb), clamp(color.a, 0.0, 1.0));
 }
 
+// MARK: - Effects
+
+#define FX_BINDINGS \
+    WORLD_BINDINGS, \
+    constant FxLayer &layer [[buffer(2)]], \
+    texture2d<float> fxShapes [[texture(12)]], \
+    texture2d<float> fxNoise [[texture(13)]], \
+    texture2d<float> fxRamp [[texture(14)]], \
+    texture2d<float> fxPath [[texture(15)]]
+
+struct FxStage {
+    float4 position [[position]];
+    float3 world;
+    float2 uv;
+    float2 across;
+    float4 color [[flat]];
+    float4 wear [[flat]];
+    float4 light;
+    float soft [[flat]];
+};
+
+vertex FxStage fxVertex(uint id [[vertex_id]], uint particle [[instance_id]], FX_BINDINGS) {
+    FxPoint p = placeFx(int(id), int(particle), layer, FX_PASS);
+    FxStage out;
+    out.position = p.clip;
+    out.world = p.world;
+    out.uv = p.uv;
+    out.across = p.across;
+    out.color = p.color;
+    out.wear = p.wear;
+    out.light = p.light;
+    out.soft = p.soft;
+    return out;
+}
+
+/// The color is multiplied by its opacity already. Opacity 0 only adds light.
+fragment float4 fxFragment(FxStage in [[stage_in]], FX_BINDINGS) {
+    FxPoint p;
+    p.clip = in.position;
+    p.world = in.world;
+    p.uv = in.uv;
+    p.across = in.across;
+    p.color = in.color;
+    p.wear = in.wear;
+    p.light = in.light;
+    p.soft = in.soft;
+    float4 color = shadeFx(p, layer, dfdx(in.uv), dfdy(in.uv), FX_PASS);
+    return float4(safe(color.rgb), clamp(color.a, 0.0, 1.0));
+}
+
 // MARK: - Bloom and finish
 
 static float2 texelSize(texture2d<float> image) {

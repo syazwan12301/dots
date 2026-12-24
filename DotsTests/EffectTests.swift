@@ -308,6 +308,29 @@ struct EffectTests {
         #expect(stage.playing.map(\.text).sorted() == ["land-vigil", "ring-vigil", "soul-brood", "stone-brood"])
     }
 
+    @Test func theFiresOfARingMeetAtWhoeverClosedIt() {
+        let stage = stage()
+        var board = Board(target: 50)
+        play(capture, on: &board, stage)
+        for _ in 0..<6 { stage.advance(by: 0.05) }
+        let path = stage.effects(quality: 2).path
+        #expect(path.count == 4 && path.first == SIMD4(0, 0, 1, 0))
+        for (a, b) in zip(path, path.dropFirst()) { #expect(max(abs(a.x - b.x), abs(a.z - b.z)) == 1) }
+    }
+
+    @Test func theTitleShakesWithTheRoar() {
+        let stage = stage()
+        stage.catalog = UnitCatalog(clips: [.giant: Self.clips])
+        stage.isHero = true
+        var (time, heard): (Double, [Double]) = (0, [])
+        stage.onRoar = { heard.append(time) }
+        while time < 5 {
+            stage.advance(by: 0.05)
+            time += 0.05
+        }
+        #expect(heard.count == 1 && abs((heard.first ?? 0) - 1.9) < 0.3, "\(heard)")
+    }
+
     @Test func aFinishedMatchEndsWithItsOwnEffect() {
         let stage = stage()
         var board = Board(target: 1)

@@ -41,6 +41,9 @@ nonisolated struct EffectName: Hashable, Sendable {
     /// The time of a skill's file at which it strikes, and of every `cast` clip.
     static let skillBeat = BoardTiming.cast
 
+    /// The time of a roar's file, and of a fighter's clip, at which the voice breaks out.
+    static let roarBeat = 0.4
+
     var heavy: EffectName { EffectName(text + "-heavy") }
 }
 
@@ -166,6 +169,7 @@ nonisolated struct EffectLibrary: Sendable {
         }
         let radians = Double.pi / 180
         let flags = (layer.loop ? 1 : 0) | (layer.blend == .over ? 2 : 0) | (layer.frames ? 4 : 0) | (layer.inward ? 8 : 0)
+            | (layer.run ? 16 : 0)
         // Unused keys repeat the last one.
         let keys = (0..<4).map { layer.grow.keys[min($0, layer.grow.keys.count - 1)] }
         let shape = EffectFile.Layer.Shape.allCases.firstIndex(of: layer.shape) ?? 0
@@ -178,7 +182,8 @@ nonisolated struct EffectLibrary: Sendable {
         numbers.drift = SIMD4(Float(layer.drag), Float(layer.swirl), Float(layer.wobble), Float(layer.stretch))
         numbers.body = SIMD4(lowHalf: pair(layer.size), highHalf: SIMD2(Float(layer.aspect), Float(layer.tall)))
         numbers.turn = SIMD4(lowHalf: pair(layer.angle, radians), highHalf: pair(layer.spin, radians))
-        numbers.strip = SIMD4(Float(layer.arc * radians), Float(layer.sweep), Float(layer.flare), Float(cell.cell))
+        numbers.strip = SIMD4(
+            Float(layer.arc * radians), Float(layer.shape == .sprite ? layer.snap : layer.sweep), Float(layer.flare), Float(cell.cell))
         numbers.sheet = SIMD4(lowHalf: pair(layer.scroll), highHalf: SIMD2(layer.frames ? Float(cell.frames) : 0, 1))
         for index in 0..<4 {
             numbers.grow[index] = Float(keys[index].value)
@@ -186,7 +191,7 @@ nonisolated struct EffectLibrary: Sendable {
         }
         numbers.fade = SIMD4(Float(layer.edge), Float(layer.repeat), Float(layer.toward), Float(layer.bounce))
 
-        numbers.more.x = Float(layer.lean)
+        numbers.more = SIMD4(lowHalf: SIMD2(Float(layer.lean), Float(layer.open)), highHalf: pair(layer.tilt, radians))
 
         let vigil = addRows(for: layer, side: .black, palette)
         let brood = layer.color.usesForce ? addRows(for: layer, side: .red, palette) : vigil

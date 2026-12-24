@@ -70,9 +70,14 @@ never dot, loop or crossing.
   `BoardCamera` looks at them, both without Metal; `BoardRenderer` draws; `BoardView` hosts it and
   handles gestures. `WorldCore.h` holds all shading and must stay valid as both Metal and
   GLSL ES 3.00
+  - `Effect*.swift` read and play the effects of `Dots/Effects/`; `FxCore.h` draws them. The match only
+    says what happened: `BoardStage.use` for a skill, then `show`. What shows of a skill waits for its blow at
+    `BoardTiming.cast`, 0.40 s after the tap. Rules, input, clocks and the computer never wait
   - `LordBody.swift` gives each lord of the Trials its body, pose and company. A lord's own model
     is `lord-<name>`; only the lord on stage is loaded, and none during play
 - `Dots/Models/`: models (`.unit`) and textures (`.ktx`), made by `tools/forge/`. Don't edit by hand
+- `Dots/Effects/`: every effect as a JSON file, named after its event. docs/EFFECTS.md has the format; look at
+  them with `tools/lookdev/`. Unknown fields are errors
 - `Dots/Audio/`: `Feedback.swift` (what plays when, setting keys), `SoundEngine.swift` (music,
   ambience, reverb, ducking), `Haptics.swift`, and the sounds. Everything is lossless, 48 kHz
   - `music.m4a` is a lossless loop, exactly 40 bars, and the two `ambience-*` files are loops too.
@@ -84,6 +89,7 @@ never dot, loop or crossing.
 - `tools/forge/`: makes the models and textures with Blender. `python3 tools/forge/check.py` checks them
 - `tools/lookdev/`: draws a scene with the game's own shading and models, without a Mac
 - `docs/DESIGN.md`: the look, the world and how the parts fit. Read it before visual work
+- `docs/EFFECTS.md`: how effects and the clips of fighters are made, and when each starts
 - `docs/CREDITS.md`: the source and licence of every model, texture and sound. Only use our own
   or CC0 material, and list it there
 
