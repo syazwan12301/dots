@@ -218,7 +218,13 @@ enum LastTouch {
 
 /// Sees every touch and takes none. Put it once behind everything.
 struct TouchWatcher: UIViewRepresentable {
-    func makeUIView(context: Context) -> UIView { WatcherView() }
+    func makeUIView(context: Context) -> UIView {
+        let view = WatcherView()
+        // The window does the watching. This view fills the screen in front of the board, and
+        // would swallow every touch meant for it.
+        view.isUserInteractionEnabled = false
+        return view
+    }
 
     func updateUIView(_ view: UIView, context: Context) {}
 

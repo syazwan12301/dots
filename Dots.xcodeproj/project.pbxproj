@@ -14,11 +14,19 @@
 			remoteGlobalIDString = D07500000000000000000006;
 			remoteInfo = Dots;
 		};
+		D07500000000000000000209 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = D07500000000000000000009 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D07500000000000000000006;
+			remoteInfo = Dots;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		D07500000000000000000001 /* Dots.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Dots.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D07500000000000000000101 /* DotsTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DotsTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		D07500000000000000000201 /* DotsUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DotsUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -35,6 +43,11 @@
 		D07500000000000000000102 /* DotsTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = DotsTests;
+			sourceTree = "<group>";
+		};
+		D07500000000000000000202 /* DotsUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = DotsUITests;
 			sourceTree = "<group>";
 		};
 		D07500000000000000000010 /* Config */ = {
@@ -59,6 +72,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		D07500000000000000000203 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -67,6 +87,7 @@
 			children = (
 				D07500000000000000000002 /* Dots */,
 				D07500000000000000000102 /* DotsTests */,
+				D07500000000000000000202 /* DotsUITests */,
 				D07500000000000000000010 /* Config */,
 				D07500000000000000000005 /* Products */,
 			);
@@ -77,6 +98,7 @@
 			children = (
 				D07500000000000000000001 /* Dots.app */,
 				D07500000000000000000101 /* DotsTests.xctest */,
+				D07500000000000000000201 /* DotsUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -125,6 +147,27 @@
 			productReference = D07500000000000000000101 /* DotsTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		D07500000000000000000206 /* DotsUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D07500000000000000000207 /* Build configuration list for PBXNativeTarget "DotsUITests" */;
+			buildPhases = (
+				D07500000000000000000205 /* Sources */,
+				D07500000000000000000203 /* Frameworks */,
+				D07500000000000000000204 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				D07500000000000000000208 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				D07500000000000000000202 /* DotsUITests */,
+			);
+			name = DotsUITests;
+			productName = DotsUITests;
+			productReference = D07500000000000000000201 /* DotsUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -139,6 +182,10 @@
 						CreatedOnToolsVersion = 27.0;
 					};
 					D07500000000000000000106 = {
+						CreatedOnToolsVersion = 27.0;
+						TestTargetID = D07500000000000000000006;
+					};
+					D07500000000000000000206 = {
 						CreatedOnToolsVersion = 27.0;
 						TestTargetID = D07500000000000000000006;
 					};
@@ -160,6 +207,7 @@
 			targets = (
 				D07500000000000000000006 /* Dots */,
 				D07500000000000000000106 /* DotsTests */,
+				D07500000000000000000206 /* DotsUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -173,6 +221,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		D07500000000000000000104 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D07500000000000000000204 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -196,6 +251,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		D07500000000000000000205 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -203,6 +265,11 @@
 			isa = PBXTargetDependency;
 			target = D07500000000000000000006 /* Dots */;
 			targetProxy = D07500000000000000000109 /* PBXContainerItemProxy */;
+		};
+		D07500000000000000000208 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = D07500000000000000000006 /* Dots */;
+			targetProxy = D07500000000000000000209 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -255,7 +322,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 10;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/Info.plist;
@@ -267,7 +334,7 @@
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.1.0;
+				MARKETING_VERSION = 1.1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.syazwan12301.dots;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -286,7 +353,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 10;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Config/Info.plist;
@@ -298,7 +365,7 @@
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.1.0;
+				MARKETING_VERSION = 1.1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.syazwan12301.dots;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -316,9 +383,9 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 10;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.1.0;
+				MARKETING_VERSION = 1.1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.syazwan12301.dots.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -335,9 +402,9 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 10;
 				GENERATE_INFOPLIST_FILE = YES;
-				MARKETING_VERSION = 1.1.0;
+				MARKETING_VERSION = 1.1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.syazwan12301.dots.tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -346,6 +413,40 @@
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Dots.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Dots";
+			};
+			name = Release;
+		};
+		D07500000000000000000210 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 10;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.1.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.syazwan12301.dots.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Dots;
+			};
+			name = Debug;
+		};
+		D07500000000000000000211 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 10;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.1.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.syazwan12301.dots.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = Dots;
 			};
 			name = Release;
 		};
@@ -375,6 +476,15 @@
 			buildConfigurations = (
 				D07500000000000000000110 /* Debug */,
 				D07500000000000000000111 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D07500000000000000000207 /* Build configuration list for PBXNativeTarget "DotsUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D07500000000000000000210 /* Debug */,
+				D07500000000000000000211 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

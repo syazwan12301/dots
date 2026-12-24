@@ -79,7 +79,7 @@ struct ContentView: View {
                     }
                 }
                 .id(legibilityWeight)
-                .background { TouchWatcher().accessibilityHidden(true) }
+                .background { TouchWatcher().allowsHitTesting(false).accessibilityHidden(true) }
                 .onChange(of: scene(size: size), initial: true) { _, scene in show(scene) }
             }
             .dynamicTypeSize(...DynamicTypeSize.accessibility3)

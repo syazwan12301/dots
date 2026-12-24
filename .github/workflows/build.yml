@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, "claude/**"]
     tags: ["v*"]
-    paths: ["Dots/**", "DotsTests/**", "Config/**", "Dots.xcodeproj/**", ".github/workflows/build.yml"]
+    paths: ["Dots/**", "DotsTests/**", "DotsUITests/**", "Config/**", "Dots.xcodeproj/**", ".github/workflows/build.yml"]
 
 concurrency:
   group: build-${{ github.ref }}
@@ -36,27 +36,46 @@ jobs:
               -c Dots/Render/Shaders.metal -o "$RUNNER_TEMP/$target.air"
           done
 
-      # "[ipa only]" in the commit message builds just the app: a few minutes instead of 15.
+      # A regular iPhone, an iPhone Duo and an iPad, whichever models are installed.
+      - name: Choose simulators
+        run: |
+          mkdir -p "$RUNNER_TEMP/shots"
+          xcrun simctl list devices available -j \
+            | jq '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[]]' > "$RUNNER_TEMP/devices.json"
+          pick() { jq -r --arg name "$1" '[.[] | select(.name | test($name))] | last | .udid' "$RUNNER_TEMP/devices.json"; }
+          {
+            echo "REGULAR=$(pick '^iPhone [0-9]+( Pro)?$')"
+            echo "DUO=$(pick '^iPhone.*Duo')"
+            echo "IPAD=$(pick '^iPad Pro 11')"
+          } >> "$GITHUB_ENV"
+
+      # Always, even for an IPA alone: nobody should get an app that can't be touched.
+      - name: Play with real touches
+        timeout-minutes: 12
+        run: |
+          set -o pipefail
+          TEST_RUNNER_SNAPSHOT_DIR="$RUNNER_TEMP/shots" xcodebuild test \
+            -project Dots.xcodeproj -scheme Dots -only-testing:DotsUITests -destination "id=$REGULAR" \
+            -derivedDataPath build -resultBundlePath "$RUNNER_TEMP/touches.xcresult" CODE_SIGN_IDENTITY=-
+
+      # "[ipa only]" in the commit message skips these: a few minutes instead of 15.
       - name: Test
         if: "!contains(github.event.head_commit.message, '[ipa only]')"
         run: |
           set -o pipefail
-          mkdir -p "$RUNNER_TEMP/shots"
-          # A regular iPhone, an iPhone Duo and an iPad, whichever models are installed.
-          phones=$(xcrun simctl list devices available -j | jq -c '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))]')
-          regular=$(jq -r '[.[] | select(.name | test("^iPhone [0-9]+( Pro)?$"))] | last | .udid' <<< "$phones")
-          duo=$(jq -r '[.[] | select(.name | contains("Duo"))] | last | .udid' <<< "$phones")
-          ipad=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPad Pro 11"))] | last | .udid')
           TEST_RUNNER_SNAPSHOT_DIR="$RUNNER_TEMP/shots" xcodebuild test \
-            -project Dots.xcodeproj -scheme Dots \
-            -destination "id=$regular" -destination "id=$duo" -destination "id=$ipad" \
-            -derivedDataPath build -resultBundlePath "$RUNNER_TEMP/tests.xcresult" CODE_SIGNING_ALLOWED=NO
+            -project Dots.xcodeproj -scheme Dots -skip-testing:DotsUITests \
+            -destination "id=$REGULAR" -destination "id=$DUO" -destination "id=$IPAD" \
+            -derivedDataPath build -resultBundlePath "$RUNNER_TEMP/tests.xcresult" CODE_SIGN_IDENTITY=-
 
       - name: Explain failed tests
         if: failure()
         run: |
-          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/tests.xcresult" \
-            | jq -r '.testFailures[]? | [.testName, .failureText] | @tsv' | sort | uniq -c | cut -c1-600
+          for result in touches tests; do
+            [ -e "$RUNNER_TEMP/$result.xcresult" ] || continue
+            xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/$result.xcresult" \
+              | jq -r '.testFailures[]? | [.testName, .failureText] | @tsv' | sort | uniq -c | cut -c1-600
+          done
 
       # Small copies in the log, so they can be seen even when artifact storage is full.
       # Decode one with: base64 -d

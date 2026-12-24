@@ -89,6 +89,8 @@ never dot, loop or crossing.
   - Effects are layered from CC0 recordings. Tonal ones are in D or A, to fit the music. A
     landing has four takes a player and falls `BoardTiming.fall` after the move
 - `DotsTests/`: tests for the rules, the stage and the screens
+- `DotsUITests/`: plays the app with real touches. Anything laid over the board can take its touches, and only
+  these tests notice. A `UIView` that fills the screen must have `isUserInteractionEnabled` off
 - `assets/textures/`: texture sources, as PNG
 - `tools/forge/`: makes the models and textures with Blender. `python3 tools/forge/check.py` checks them
 - `tools/lookdev/`: draws a scene with the game's own shading and models, without a Mac
@@ -97,7 +99,7 @@ never dot, loop or crossing.
 - `docs/CREDITS.md`: the source and licence of every model, texture and sound. Only use our own
   or CC0 material, and list it there
 
-`Dots/` and `DotsTests/` are synchronized folders: new files in them join their
+`Dots/`, `DotsTests/` and `DotsUITests/` are synchronized folders: new files in them join their
 target automatically. Don't edit `project.pbxproj` just to add, move or delete files.
 
 ## Build
@@ -127,7 +129,8 @@ xcodebuild -project Dots.xcodeproj -scheme Dots \
 GitHub Actions (`.github/workflows/build.yml`) builds and tests on Xcode 27 when
 app code changes on `main` or a `claude/` branch. Pushing a `v*` tag also
 publishes a GitHub release. macOS minutes are costly (about $0.80 a run, from $12 free a month), so
-avoid needless pushes: `[skip ci]` in the commit message runs nothing, and `[ipa only]` skips the tests.
+avoid needless pushes: `[skip ci]` in the commit message runs nothing, and `[ipa only]` runs only the touch tests
+before building the app.
 
 Claude Code cloud sessions can't push tags or create releases. Ask the user to
 publish the release on GitHub; the workflow then attaches the builds.
