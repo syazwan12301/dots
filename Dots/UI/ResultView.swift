@@ -4,6 +4,7 @@ import SwiftUI
 struct ResultView: View {
     let model: GameModel
     let winner: Player
+    let ending: MatchEnding
     /// Shows how the last ring was built, or nil if there is nothing to show.
     var onReplay: (() -> Void)?
     /// Opens the Trial after this one, or nil if there is none.
@@ -12,17 +13,21 @@ struct ResultView: View {
     let onExit: () -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.interfaceScale) private var scale
     /// The words then stay in the lower half, below the ring.
     @Environment(\.isShortInterface) private var isShort
 
     var body: some View {
         ViewThatFits(in: .vertical) {
-            column.frame(maxHeight: .infinity, alignment: .bottom)
-            ScrollView { column }
+            column
+                .frame(maxWidth: .infinity)
+                .background { shade }
+                .frame(maxHeight: .infinity, alignment: .bottom)
+            ScrollView { column.frame(maxWidth: .infinity) }
                 .defaultScrollAnchor(.bottom)
+                .background { Theme.void.opacity(reduceTransparency ? 1 : 0.85).ignoresSafeArea() }
         }
-        .frame(maxWidth: .infinity)
-        .scrim(.bottom, height: isShort ? 440 : 660)
         .accessibilityAddTraits(.isModal)
     }
 
@@ -33,7 +38,7 @@ struct ResultView: View {
                 .lineLimit(isShort ? 1 : 2)
                 .minimumScaleFactor(0.6)
                 .accessibilityAddTraits(.isHeader)
-            Text(subtitle)
+            subtitle
                 .font(.display(isShort ? 17 : 20, relativeTo: .headline))
                 .boneText(0.85)
                 .fixedSize(horizontal: false, vertical: true)
@@ -57,6 +62,35 @@ struct ResultView: View {
         .padding(.bottom, 12)
     }
 
+    /// The scene sinks into the dark from about half the height of the screen, and is as
+    /// good as gone behind the scores, where lit slabs would drown the thin line.
+    private var shade: some View {
+        let strength = { (opacity: Double) in reduceTransparency ? 1 : opacity }
+        return VStack(spacing: 0) {
+            LinearGradient(
+                stops: [
+                    .init(color: Theme.void.opacity(0), location: 0),
+                    .init(color: Theme.void.opacity(0.1), location: 0.28),
+                    .init(color: Theme.void.opacity(0.32), location: 0.6),
+                    .init(color: Theme.void.opacity(strength(0.6)), location: 1)
+                ],
+                startPoint: .top, endPoint: .bottom)
+                .frame(height: isShort ? 100 : scale > 1 ? 250 : 170)
+            LinearGradient(
+                stops: [
+                    .init(color: Theme.void.opacity(strength(0.6)), location: 0),
+                    .init(color: Theme.void.opacity(strength(0.86)), location: 0.3),
+                    .init(color: Theme.void.opacity(strength(0.92)), location: 0.6),
+                    .init(color: Theme.void.opacity(strength(0.95)), location: 1)
+                ],
+                startPoint: .top, endPoint: .bottom)
+        }
+        .padding(.top, isShort ? -100 : scale > 1 ? -250 : -170)
+        .ignoresSafeArea(edges: [.horizontal, .bottom])
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
     private func score(for player: Player) -> some View {
         let isWinner = player == winner
         return HStack(spacing: 14) {
@@ -71,7 +105,7 @@ struct ResultView: View {
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(model.name(of: player))
-        .accessibilityValue(Text("\(model.board.score(for: player))"))
+        .accessibilityValue(Text("^[\(model.board.score(for: player)) point](inflect: true)"))
     }
 
     private var buttons: some View {
@@ -118,21 +152,35 @@ struct ResultView: View {
 
     private var rematchTitle: LocalizedStringKey { isLoss ? "Try again" : "Rematch" }
 
-    private var subtitle: LocalizedStringKey {
-        let (won, lost) = (model.board.score(for: winner), model.board.score(for: winner.opponent))
-        if isLoss {
-            return "You were ^[\(max(1, model.options.target - lost)) point](inflect: true) short"
+    /// What happened, in a line. The scores right below have the numbers.
+    @ViewBuilder private var subtitle: some View {
+        if model.hasBeatenTrial, let trial = model.options.trial {
+            ViewThatFits(in: .horizontal) {
+                Text("\(trial.keeper), \(trial.epithet), has fallen.")
+                Text("\(trial.keeper) has fallen.")
+            }
+        } else {
+            Text(isLoss ? loss : victory)
         }
-        if let trial = model.options.trial {
-            return "You beat \(trial.keeper), \(trial.epithet)"
+    }
+
+    private var victory: LocalizedStringKey {
+        switch ending {
+        case .firstRing: return "One ring closed. It was enough."
+        case .close: return "It came down to the last ring."
+        case .clear:
+            return model.options.opponent == .computer
+                ? "The computer had no answer."
+                : "The \(model.name(of: winner.opponent)) had no answer."
         }
-        // A capture can lift both scores past the target.
-        guard won > lost else {
-            return model.options.opponent == .computer ? "You win on the last move" : "On the last move"
+    }
+
+    private var loss: LocalizedStringKey {
+        if ending == .firstRing { return "One ring closed. It was enough." }
+        if model.board.score(for: .black) == model.options.target - 1 {
+            return "You were one fighter short."
         }
-        let isYours = model.options.opponent == .computer
-        return isYours
-            ? "You win by ^[\(won - lost) point](inflect: true)"
-            : "By ^[\(won - lost) point](inflect: true)"
+        if ending == .close { return "It came down to the last ring." }
+        return "\(model.options.trial?.keeper ?? "The Brood") holds the field."
     }
 }

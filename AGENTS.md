@@ -51,8 +51,8 @@ never dot, loop or crossing.
   - Suicide (8): removes one of the player's captured dots.
 - Frenzy mode, for either opponent, gives each player 2 seconds per move. When time
   runs out the turn passes to the other player and cooldowns don't move on. The
-  clock starts after the first dot, restarts after a skill, and stops while a menu
-  is open or the app is in the background.
+  clock starts after the first dot, once the camera has come down to the board. It
+  restarts after a skill, and stops while a menu is open or the app is in the background.
 - A loop that loses a dot opens, and its prisoners go free. A captured area with
   no enemy dots left opens too.
 

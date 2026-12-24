@@ -347,6 +347,19 @@ struct GameModelTests {
         #expect(try #require(model.clock?.end) > end)
     }
 
+    /// The camera is still on its way to the board when the first fighter lands.
+    @Test func frenzyLosesNoTimeToTheOpening() throws {
+        let model = GameModel(options: MatchOptions(opponent: .friend, turnLimit: .seconds(2)))
+        defer { model.stop() }
+        let start = ContinuousClock.now
+        model.start(after: .seconds(1.6))
+        model.place(at: Point(column: 0, row: 0))
+        #expect(model.board.dots.count == 1)
+        let clock = try #require(model.clock)
+        #expect(clock.timeLeft == .seconds(2))
+        #expect(try #require(clock.end) >= start + .seconds(3.6))
+    }
+
     @Test func bombingTheWholeBoardKeepsTheClock() throws {
         let model = GameModel(options: MatchOptions(opponent: .friend, skills: [.bomb], turnLimit: .seconds(60)))
         defer { model.stop() }

@@ -49,17 +49,25 @@ struct SetupView: View {
     // MARK: - Score
 
     private var score: some View {
-        HStack(spacing: 28) {
+        HStack(spacing: layout.isWide || layout.isRoomy ? 28 : 20) {
             step("Lower", systemImage: "minus", by: -1)
-            adjustable(
-                VStack(spacing: 0) {
-                    Text("First to")
-                        .font(.ui(.subheadline))
-                        .foregroundStyle(Theme.bone.opacity(0.78))
-                    number(size: 72 * layout.scale)
-                        .frame(minWidth: 96)
-                })
+            adjustable(scoreWords(isStacked: layout.isWide || layout.isRoomy))
             step("Higher", systemImage: "plus", by: 1)
+        }
+    }
+
+    /// One line on an upright phone, or the words would reach the soldier's boots.
+    private func scoreWords(isStacked: Bool) -> some View {
+        let arrangement = isStacked
+            ? AnyLayout(VStackLayout(spacing: 0))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        return arrangement {
+            Text("First to")
+                .font(isStacked ? .ui(.subheadline) : .display(23, relativeTo: .title2))
+                .foregroundStyle(Theme.bone.opacity(isStacked ? 0.78 : 0.85))
+                .fixedSize()
+            number(size: 72 * layout.scale)
+                .frame(minWidth: isStacked ? 96 : nil)
         }
     }
 

@@ -10,6 +10,8 @@ nonisolated enum UnitModel: Hashable, Sendable {
     case giant
     /// A lord with a model of his own, by the number of his Trial. Never fights either.
     case lord(Int)
+    /// The ruin behind the title. It has no bones.
+    case gate
     /// Models of which there can be several, counted from 0.
     case wall(Int)
     case prop(Int)
@@ -34,10 +36,10 @@ nonisolated enum UnitModel: Hashable, Sendable {
         return standIns
     }
 
-    /// Everyone alive has bones and clips. Walls and props stand still.
+    /// Everyone alive has bones and clips. The rest stands still.
     var isFighter: Bool {
         switch self {
-        case .wall, .prop: false
+        case .gate, .wall, .prop: false
         default: true
         }
     }
@@ -53,6 +55,7 @@ nonisolated enum UnitModel: Hashable, Sendable {
         case .maw: "maw"
         case .giant: "giant"
         case .lord(let id): Trial.all.first { $0.id == id }.map { "lord-\($0.keeper.lowercased())" }
+        case .gate: "arch-gate"
         case .wall, .prop: nil
         }
     }

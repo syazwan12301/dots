@@ -56,11 +56,19 @@ eight neighbours, and a ring links the middles of its squares.
 - Ground: ancient paving, half drowned in ash and black mud, cracked and uneven, with puddles that hold the sky. The grid
   is the paving's own joints, with a worn metal stud where they meet: always readable, never loud.
 - Dressing at the corners of squares, low so it never hides a fighter: broken blades, shields, bones, rubble, dead grass. Far off, outside
-  play: ruined arches and banners in mist.
+  play: ruined arches and banners in mist. The title has one broken gate, only in views wider than tall.
 - Light: a low sun under heavy cloud, long shadows, cold sky fill. Brood fire and Vigil light touch the ground near them.
+  In a match a pool of that light lies round the fighters and the field beyond is dark, but its grid still shows. Past the top edge the
+  giant's fire lights the smoke, near black where the scores stand. Increase Contrast brings back even daylight.
+- Signs: captures of one side that touch share one border. The last fighter's own sign is heavier and slowly swells. Taken soldiers
+  are pale ash, taken monsters mid grey. Soldiers in a closed ring have no foot circle. No sign may rely on color alone.
 - Air: ash, embers, ground mist, distant smoke.
 - Camera: perspective, about 38° from vertical in play, so fighters stand up and show their faces. Drag, pinch.
-  A ring closing: short push-in, held beat. Winning: a slow low orbit round the last ring.
+  A ring closing: short push-in, held beat. Winning: a low camera, 62° from straight down,
+  fits the last ring into 80 % of the width above the words and swings slowly to and fro, 30° to either side. Large rings are cut off rather than small.
+  A match opens on both sides face to face, low over the field, and the camera comes down to the board in 1.6 s without a cut. It starts
+  the winning orbit where the prisoners and the winners' faces show best, while everyone else sinks into the dark, or
+  crumbles if they stand within three squares.
 - Post: HDR, filmic curve, restrained bloom, fine grain, slight vignette. No motion blur, no chromatic aberration.
 - Title screen: one soldier, seen from behind, before something enormous and burning in the mist.
 
@@ -155,12 +163,13 @@ the start of the blob; `first` and `count` count indices (`lods`) or skin rows (
 | `place` | x, height above the ground, z, turn in radians: a turn of t takes the model's +z to (sin t, cos t) |
 | `pose` | row of `SKIN` now, row it blends from, weight of the first (1 = no blend), scale. Rows are absolute and fractional, and never run past a clip's last frame |
 | `state` | stone 0…1, spectre 0…1, bounty 0…1, presence 0…1 |
-| `look` | force 1 or 2 (0 for walls and props), seed 0…1, flash 0…1, linked 0…1 |
+| `look` | force 1 or 2 (0 for walls and props), seed 0…1, flash 0…1, linked 0…1; below 0, down to -1: sunk into the dark on the winning screen |
 
 `BoardStage.units()` makes them, for fighters, walls, dressing and the title scene:
 
 - A square's look (one of its force's three), seed and wall model come from its position, so they never change by themselves.
 - Fighters face the middle of their ring, or else the nearest free enemy within 4 steps, or else roughly the player.
+  At rest they never turn more than 120° away from the player, so nobody shows only a back. A ring turns fully inwards for its blow.
 - `arrive` lands at 0.30 s (`BoardTiming.fall`), `strike` hits at 0.30 s (`BoardTiming.blow`), the moment the first prisoner next to
   the striker turns to stone. Rings then hold `brace`. Winners `cheer`. A frozen pose thaws when its fighter is freed.
 - Walls rise through `place.y` with presence 1. Presence below 1 dissolves, and only that is drawn with `discard`.
@@ -178,7 +187,7 @@ round the camera up to date. Everything is `RGBA16Float`, read without filtering
 | Map | r | g | b | a |
 |---|---|---|---|---|
 | `CELL_A` | kind: 0 empty, 1 Onyx, 2 Ember, 3 wall | presence 0…1 (appearing, vanishing) | captured 0…1 | ghost 0…1 |
-| `CELL_B` | bounty 0…1 | flash: 1 at impact, decays to 0 | target mark: 0 none, 0.5 small, 1 large | pressed 0…1: the slab under the finger |
+| `CELL_B` | bounty 0…1 | flash: 1 at impact, decays to 0 | target mark: 0 none, 0.5 small, 1 large; below 0, down to -1: the winning screen has let this fighter sink into the dark | pressed 0…1: the slab under the finger |
 | `GROUND` | Onyx patch code | Ember patch code | link bits | reveal 0…1 of the newest capture here |
 | `LINKS` | link to the east | south | south-east | south-west |
 
@@ -204,27 +213,30 @@ and 16, 32, 64, 128 for Ember. These come from `CaptureOutline`.
 | `shadowMatrix` | 4×4: world to the clip space of the shadow map, orthographic, fitted to the visible ground |
 | `time` | x seconds, y film grain seed, z reduce motion 0/1, w quality 0 (low) … 2 (high) |
 | `turn` | xy square of the last move, z its player (0 none, 1, 2), w whose turn it is (1, 2) |
-| `pulse` | shockwave: xy centre, z age in seconds (negative = none), w kind (0 capture Onyx, 1 capture Ember, 2 bomb, 3 other skill) |
+| `pulse` | shockwave: xy centre, z age in seconds (negative = none), w kind (0 capture Onyx, 1 capture Ember, 2 bomb, 3 other skill, 4 the first fighter of a side: ash, no light) |
 | `twist` | xy centre of the 3×3 box, z angle in radians still to turn, w active 0/1 |
 | `mood` | xyz key light tint, w fog density multiplier |
 | `mood2` | xyz sky tint, w ember or ash in the air 0…1 |
 | `sun` | xyz direction to the key light, w intensity |
-| `hero` | x 0 (board, lit lords) … 1 (title scene; 0.92 for lords in the dark), y share of the Trials beaten 0…1, z map look 0…1 (from 34 down to 28 points a step), w spare |
-| `access` | x increase contrast 0/1, y differentiate without colour 0/1, z dim flashing lights 0/1, w spare |
+| `hero` | x 0 (board, lit lords) … 1 (title scene; 0.92 for lords in the dark), y share of the Trials beaten 0…1, z map look 0…1 (from 34 down to 28 points a step), w battle light 0…1: 0 for the menus' even light, 1 in a match, up to 1.5 for a flare |
+| `access` | x increase contrast 0/1, y differentiate without colour 0/1, z dim flashing lights 0/1, w 0…1 the winning screen's light has closed in on the ring in `capture` |
 | `capture` | xy middle of the newest ring, z distance to its furthest fighter, w seconds since its first prisoner turned to stone (0 to 2, negative = none) |
+| `pool` | xy middle of the box around all fighters, zw half its size: the battle's light lies there and falls off over the next six squares |
 
 
 ## Swift side
 
 - `Dots/Render/`: `BoardCamera` (plain maths, no Metal), `BoardStage` (turns `Board` changes into animated
   unit instances, maps and uniforms, no Metal), `BoardRenderer` (Metal), `BoardView` (SwiftUI view with gestures).
-- `LordBody` holds the bodies of the nine lords: model, scale, turn, held pose, company. `BoardStage.lord` shows one instead of the title's
+- `LordBody` holds the bodies of the nine lords: model, scale, turn, held pose, company. `BoardStage.cast` shows one instead of the title's
   soldier and giant, against the fire until he is beaten and in his Trial's weather afterwards. A model named `lord-<name>` replaces the
   body from the table. Only the lord on stage is loaded, and none during play.
+- `WinningShot` works out the end of a match: the last ring, its prisoners, who steps out of the way, and the angle to start from.
 - `UnitFile` and `TextureFile` read `Dots/Models/` (plain Swift), `UnitLibrary` puts them on the GPU. For a missing or damaged
   fighter another of its side stands in, a missing wall or prop isn't drawn, a missing texture becomes a plain colour. Models named `wall*` and `prop-*` are picked up by themselves.
 - `BoardView(stage: BoardStage)`; `BoardStage`:
   `show(_ board: Board, acceptsMoves: Bool)`, `showTargets(_:small:)`, `showBox(around:turning:)`,
-  `hero: HeroFrame` (centre of the soldier, half the soldier's height, both as shares of the view, and phase; glides when set), `showAllDots()`, `onPlace`, `onTarget`, `controlsHeight`, `mood: StageMood`, `isHero`.
+  `hero: HeroFrame` (centre of the soldier, half the soldier's height, both as shares of the view, and phase; glides when set), `showAllDots()`, `onPlace`, `onTarget`, `controlsHeight`, `mood: StageMood`, `isHero`,
+  `cast` (title, a lord, or a duel), `open()` (begins a match: the camera comes down), `isResting` (all still and dark behind Pause).
 - `StageMood` (plain Swift, in `Dots/Rules/`): the numbers behind `mood`, `mood2` and `sun`, one for each Keeper.
 - `Theme` holds every colour, font and control style.

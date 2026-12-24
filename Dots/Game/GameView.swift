@@ -25,6 +25,7 @@ struct GameView: View {
     @State private var hasBegun = false
     @State private var showsResult = false
     @State private var replay: MatchReplay?
+    @State private var ending: MatchEnding?
     @State private var isReplaying = false
     @State private var gain: Gain?
     /// Explains why a tapped skill can't be used.
@@ -47,6 +48,9 @@ struct GameView: View {
                 if isCovered { Feedback.shared.stop(.hurry) }
             }
             .onChange(of: hidesBoard, initial: true) { stage.isCovered = hidesBoard }
+            .onChange(of: rests, initial: true) { stage.isResting = rests }
+            // The menus share the stage, and must find it awake.
+            .onDisappear { if stage.isHero { stage.isResting = false } }
             .onChange(of: cover) { AccessibilityNotification.ScreenChanged().post() }
             .onChange(of: showsResult) { AccessibilityNotification.ScreenChanged().post() }
             .onChange(of: model.board, initial: true) {
@@ -107,9 +111,9 @@ struct GameView: View {
                     .padding(.bottom, 24)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                     .transition(.opacity)
-            } else if showsResult, let winner = model.board.winner {
+            } else if showsResult, let winner = model.board.winner, let ending {
                 ResultView(
-                    model: model, winner: winner,
+                    model: model, winner: winner, ending: ending,
                     onReplay: replay == nil ? nil : { isReplaying = true },
                     onNextTrial: onNextTrial == nil ? nil : { openNextTrial() },
                     onRematch: rematch, onExit: leave)
@@ -128,6 +132,8 @@ struct GameView: View {
     private var isFrenzy: Bool { model.options.turnLimit != nil }
     private var isIntroducing: Bool { !hasBegun && model.board.dots.isEmpty }
     private var isCovered: Bool { isPaused || cover != nil }
+    /// Whether the board lies still and dim behind a few words.
+    private var rests: Bool { cover != nil || model.isWaitingToResume }
     /// Whether assistive technology should skip the board, which lies outside this view.
     private var hidesBoard: Bool {
         isIntroducing || isCovered || model.isWaitingToResume || showsResult || isReplaying
@@ -152,7 +158,8 @@ struct GameView: View {
         .padding(.bottom, isShort ? 4 : 12)
         .frame(maxWidth: 640 * max(1, scale))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .scrim(.top, height: isShort ? 150 : 230 * max(1, scale))
+        // The field's own haze lies behind the scores, unless the player wants solid ground there.
+        .scrim(.top, height: reduceTransparency ? (isShort ? 150 : 230 * max(1, scale)) : 0)
         .scrim(.bottom, height: isShort ? 170 : (explained == nil ? 270 : 500) * max(1, scale))
         .background {
             if isFrenzy {
@@ -277,8 +284,8 @@ struct GameView: View {
     // MARK: - Actions
 
     private func appear() {
-        // The lord of a Trial is on stage until the match begins.
-        stage.isHero = isIntroducing && model.options.trial != nil
+        // Those who are about to fight are on stage until the match begins.
+        stage.isHero = isIntroducing
         stage.mood = model.options.trial?.mood ?? .standard
         stage.onPlace = { model.place(at: $0) }
         stage.onTarget = { model.useSelectedSkill(at: $0) }
@@ -300,10 +307,9 @@ struct GameView: View {
     }
 
     private func begin() {
-        stage.isHero = false
         guard !hasBegun else { return }
         hasBegun = true
-        model.start()
+        model.start(after: .seconds(stage.open()))
     }
 
     private func rematch() {
@@ -368,6 +374,7 @@ struct GameView: View {
             guard !Task.isCancelled else { return }
         }
         replay = MatchReplay(winningLoopOf: model.record)
+        ending = MatchEnding(board: model.board, record: model.record)
         showsResult = true
     }
 

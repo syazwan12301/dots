@@ -90,6 +90,7 @@ nonisolated struct UnitLibrary {
             assets[model] = assets[standIn]
             catalog.clips[model] = catalog.clips[standIn]
         }
+        if let name = UnitModel.gate.fileName { add(.gate, name, loader, loader.surface("arch")) }
         let lords = loader.names(startingWith: "lord-")
         catalog.lords = Set(Trial.all.map(\.id).filter { id in UnitModel.lord(id).fileName.map(lords.contains) == true })
         for name in loader.names(startingWith: "wall") where add(.wall(catalog.walls), name, loader, loader.surface(name)) {

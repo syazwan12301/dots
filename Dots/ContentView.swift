@@ -16,7 +16,7 @@ struct ContentView: View {
     /// What the stage should be showing.
     private struct Scene: Equatable {
         let hero: HeroFrame
-        let lord: Lord?
+        let cast: Cast
         let mood: StageMood
         let isMenu: Bool
     }
@@ -197,18 +197,21 @@ struct ContentView: View {
         // A lord stays on stage while his match is announced.
         let trial = isPlaying
             ? match?.options.trial : path.last == .trials ? Trial.all.first { $0.id == chosenTrial } : nil
+        // Two people, or one against the computer, see both sides face each other first.
+        let isDuel = trial == nil && match?.board.dots.isEmpty == true
         return Scene(
             hero: MenuLayout(size: size).hero(
-                for: trial == nil ? place(of: path.last) : .trials,
+                for: trial != nil || isDuel ? .trials : place(of: path.last),
                 phase: Double(progress.beaten.count) / Double(Trial.all.count)),
-            lord: trial.map { Lord(id: $0.id, isBeaten: progress.beaten.contains($0.id)) },
+            cast: isDuel ? .duel
+                : trial.map { .lord(Lord(id: $0.id, isBeaten: progress.beaten.contains($0.id))) } ?? .title,
             mood: trial?.mood ?? .standard, isMenu: !isPlaying)
     }
 
     /// The match sets the stage for itself.
     private func show(_ scene: Scene) {
         stage.hero = scene.hero
-        stage.lord = scene.lord
+        stage.cast = scene.cast
         guard scene.isMenu else { return }
         stage.isHero = true
         stage.mood = scene.mood

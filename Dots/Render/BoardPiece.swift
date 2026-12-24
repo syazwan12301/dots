@@ -66,12 +66,18 @@ nonisolated struct Piece: Equatable, Sendable {
     private var captured = Track(0)
     private var ghost = Track(0)
     private var bounty = Track(0)
+    /// How far it has sunk into the dark, for whoever has no part in the end of a match.
+    private var sunk = Track(0)
+    /// How much of it has crumbled to embers, though it is still on the board.
+    private var crumbled = Track(0)
     /// Whether a wall is pushing up through the ground, rather than fading in.
     private var rises = false
     /// When its weight last hit the ground.
     private var impact: Double?
     /// What it is turning into, and when.
     private var next: (kind: Kind, model: UnitModel, time: Double)?
+    /// Where it looks after a glance, and from when.
+    private var nextTurn: (angle: Double, time: Double)?
 
     /// How deep a wall starts, and how far the Brood is dragged down.
     private static let wallDepth = 1.45
@@ -80,7 +86,8 @@ nonisolated struct Piece: Equatable, Sendable {
     static func == (a: Piece, b: Piece) -> Bool {
         a.kind == b.kind && a.model == b.model && a.seed == b.seed && a.isLeaving == b.isLeaving && a.motion == b.motion
             && a.presence == b.presence && a.turn == b.turn && a.linked == b.linked && a.captured == b.captured
-            && a.ghost == b.ghost && a.bounty == b.bounty && a.impact == b.impact && a.next?.time == b.next?.time
+            && a.ghost == b.ghost && a.bounty == b.bounty && a.sunk == b.sunk && a.crumbled == b.crumbled && a.impact == b.impact && a.next?.time == b.next?.time
+            && a.nextTurn?.angle == b.nextTurn?.angle && a.nextTurn?.time == b.nextTurn?.time
     }
 
     init(kind: Kind, model: UnitModel, seed: Double, turn: Double) {
@@ -135,6 +142,11 @@ nonisolated struct Piece: Equatable, Sendable {
     mutating func setGhost(_ isGhost: Bool, at time: Double) { ghost.go(to: isGhost ? 1 : 0, at: time, over: 0.5) }
     mutating func setBounty(_ hasBounty: Bool, at time: Double) { bounty.go(to: hasBounty ? 1 : 0, at: time, over: 0.5) }
 
+    mutating func setSunk(_ isSunk: Bool, at time: Double) { sunk.go(to: isSunk ? 1 : 0, at: time, over: 0.8) }
+    mutating func setCrumbled(_ isCrumbled: Bool, at time: Double) {
+        crumbled.go(to: isCrumbled ? 1 : 0, at: time, over: 0.8)
+    }
+
     /// Turns to stone from the feet up, or comes back to life.
     mutating func setCaptured(_ isCaptured: Bool, at time: Double, clips: UnitClips) {
         guard isCaptured != self.isCaptured else { return }
@@ -155,9 +167,16 @@ nonisolated struct Piece: Equatable, Sendable {
 
     /// Turns the short way round.
     mutating func face(_ angle: Double, at time: Double) {
+        nextTurn = nil
         let offset = (angle - turn.target).remainder(dividingBy: 2 * .pi)
         guard abs(offset) > 0.001 else { return }
         turn.go(to: turn.target + offset, at: time, over: 0.35)
+    }
+
+    /// Looks one way for a moment, and then another.
+    mutating func glance(at angle: Double, from start: Double, until end: Double, then rest: Double) {
+        face(angle, at: start)
+        nextTurn = (rest, end)
     }
 
     /// Turns along with its 3×3 box, a quarter clockwise.
@@ -172,6 +191,7 @@ nonisolated struct Piece: Equatable, Sendable {
             self.next = nil
             if isStill { appear(at: next.time) } else { arrive(at: next.time) }
         }
+        if let nextTurn, time >= nextTurn.time { face(nextTurn.angle, at: nextTurn.time) }
         motion.update(at: time, clips: clips(model))
     }
 
@@ -183,18 +203,21 @@ nonisolated struct Piece: Equatable, Sendable {
             self.next = nil
             presence = Track(1)
         }
+        if let nextTurn { face(nextTurn.angle, at: nextTurn.time) }
         presence.settle()
         turn.settle()
         linked.settle()
         captured.settle()
         ghost.settle()
         bounty.settle()
+        sunk.settle()
+        crumbled.settle()
         if !keepingClip { motion.settle() }
         impact = nil
     }
 
     func isMoving(at time: Double) -> Bool {
-        next != nil || [presence, turn, linked, captured, ghost, bounty].contains { $0.isMoving(at: time) }
+        next != nil || nextTurn != nil || [presence, turn, linked, captured, ghost, bounty, sunk, crumbled].contains { $0.isMoving(at: time) }
             || motion.isMoving(at: time) || flash(at: time) > 0 || impact.map { time < $0 } ?? false
     }
 
@@ -208,16 +231,18 @@ nonisolated struct Piece: Equatable, Sendable {
 
     func cellA(at time: Double) -> SIMD4<Float> {
         SIMD4(
-            kind.code, Float(presence.value(at: time)), Float(captured.value(at: time)),
+            kind.code, Float(shown(at: time)), Float(captured.value(at: time)),
             Float(ghost.value(at: time)))
     }
 
     func cellB(at time: Double) -> SIMD4<Float> {
-        SIMD4(Float(bounty.value(at: time)), Float(flash(at: time)), 0, 0)
+        SIMD4(Float(bounty.value(at: time)), Float(flash(at: time)), -Float(sunk.value(at: time)), 0)
     }
 
+    private func shown(at time: Double) -> Double { presence.value(at: time) * (1 - crumbled.value(at: time)) }
+
     func unit(at spot: SIMD2<Double>, time: Double, isStill: Bool, clips: UnitClips) -> PlacedUnit {
-        let shown = presence.value(at: time)
+        let shown = shown(at: time)
         var height = 0.0
         var opacity = shown
         var instance = UnitInstance()
@@ -228,7 +253,8 @@ nonisolated struct Piece: Equatable, Sendable {
             let pose = motion.pose(at: time, clips: clips, isStill: isStill)
             instance.pose = SIMD4(pose, instance.pose.w)
             instance.look.x = kind.code
-            instance.look.w = Float(linked.value(at: time))
+            let sunk = sunk.value(at: time)
+            instance.look.w = Float(linked.value(at: time) * (1 - sunk) - sunk)
             if isLeaving, player == .red { height = -Self.sinkDepth * (1 - shown) }
         case .wall:
             instance.pose.w = 1

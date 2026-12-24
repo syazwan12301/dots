@@ -9,7 +9,8 @@ struct TurnClock: Equatable {
 
     var timeLeft: Duration {
         guard let end else { return remaining }
-        return max(.zero, ContinuousClock.now.duration(to: end))
+        // It may be set to start in a moment.
+        return min(remaining, max(.zero, ContinuousClock.now.duration(to: end)))
     }
 }
 
@@ -104,6 +105,9 @@ final class GameModel {
     @ObservationIgnored private var computerTurn: Task<Void, Never>?
     @ObservationIgnored private var countdown: Task<Void, Never>?
     @ObservationIgnored private var hasStarted = false
+    /// When the camera has come down to the board. Until then a person may already move,
+    /// but the computer and the clock wait.
+    @ObservationIgnored private var opening: ContinuousClock.Instant?
     @ObservationIgnored private var hold: Task<Void, Never>?
     /// The board at the start of each of the player's turns.
     private var history: [Turn] = []
@@ -173,9 +177,11 @@ final class GameModel {
         }
     }
 
-    /// Lets the computer play if the match opens on its turn.
-    func start() {
+    /// Lets the computer play if the match opens on its turn. The camera needs `time` to
+    /// come down to the board.
+    func start(after time: Duration = .zero) {
         hasStarted = true
+        opening = time > .zero ? .now + time : nil
         playComputerTurnIfNeeded()
     }
 
@@ -289,7 +295,7 @@ final class GameModel {
 
     private func runClock() {
         guard !isHolding, clock?.end == nil, let remaining = clock?.remaining else { return }
-        let end = ContinuousClock.now + remaining
+        let end = max(.now, opening ?? .now) + remaining
         clock?.end = end
         countdown = Task {
             try? await Task.sleep(until: end, clock: .continuous)
@@ -437,7 +443,7 @@ final class GameModel {
             // The hold was for watching, so the next step still needs a moment.
             try? await Task.sleep(for: min(duration, .milliseconds(350)))
         }
-        try? await Task.sleep(until: start + duration, clock: .continuous)
+        try? await Task.sleep(until: max(start + duration, opening ?? start), clock: .continuous)
         return !Task.isCancelled
     }
 

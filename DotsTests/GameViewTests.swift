@@ -85,11 +85,18 @@ struct GameViewTests {
     }
 
     @Test func pauseAppears() async throws {
+        let model = GameModel(options: MatchOptions(opponent: .friend))
+        play(capture, on: model)
+        let stage = BoardStage()
+        stage.show(model.board, acceptsMoves: false)
+        stage.isResting = true
         try await show(
-            InterfaceFrame { _ in
-                PauseView(isUnderway: true, onResume: {}, onRules: {}, onSettings: {}, onLeave: {})
-            }.background(Theme.void),
-            named: "6 pause")
+            ZStack {
+                BoardView(stage: stage).ignoresSafeArea()
+                InterfaceFrame { _ in
+                    PauseView(isUnderway: true, onResume: {}, onRules: {}, onSettings: {}, onLeave: {})
+                }
+            }, named: "6 pause")
     }
 
     // MARK: Skills on the board
@@ -215,6 +222,69 @@ struct GameViewTests {
         }
     }
 
+    /// The moments that pass too quickly for a picture of the live screen: a ring closing on
+    /// three prisoners, counted from when its last fighter lands, and the camera on its way
+    /// down to a new match.
+    @Test(arguments: [Player.black, .red])
+    func aRingCloses(winner: Player) throws {
+        // Whoever goes second closes the ring on the last move.
+        let moves = [
+            (0, 0), (0, -1), (1, 0), (1, -1), (2, 0), (2, -1), (1, 3), (3, 0), (-2, 2), (2, 1), (4, 2), (1, 1), (-3, 0),
+            (0, 1), (4, -1), (-1, 0),
+        ]
+        let stage = pictureStage()
+        // Loads the models, whose clips the stage goes by.
+        _ = try picture(of: stage)
+        var board = Board(target: 50, first: winner.opponent)
+        for (index, move) in moves.enumerated() {
+            if index == moves.count - 1 { stage.finishMovements() }
+            board.place(at: Point(column: move.0, row: move.1))
+            stage.show(board, acceptsMoves: true)
+            stage.advance(by: 0.02)
+        }
+        #expect(board.score(for: winner) == 3)
+        var time = 0.02 - BoardTiming.fall
+        for moment in [0.35, 0.60] {
+            while time < moment - 0.001 {
+                let step = min(1.0 / 60, moment - time)
+                stage.advance(by: step)
+                time += step
+            }
+            let image = try picture(of: stage)
+            let side = winner == .black ? "vigil" : "brood"
+            try save(UIImage(cgImage: image), named: "4 ring \(side) \(Int(moment * 100))")
+            #expect(try #require(brightness(of: image)).max() ?? 0 > 200)
+        }
+    }
+
+    @Test func theCameraComesDownToANewMatch() throws {
+        let stage = pictureStage()
+        stage.isHero = true
+        stage.cast = .duel
+        stage.hero = MenuLayout(size: CGSize(width: stage.size.x, height: stage.size.y)).hero(for: .trials, phase: 0)
+        _ = try picture(of: stage)
+        stage.finishMovements()
+        try save(UIImage(cgImage: picture(of: stage)), named: "3 opening 0")
+        let time = stage.open()
+        for part in 1...4 {
+            for _ in 0..<24 { stage.advance(by: time / 96) }
+            let image = try picture(of: stage)
+            try save(UIImage(cgImage: image), named: "3 opening \(part * 25)")
+            #expect(try #require(brightness(of: image)).max() ?? 0 > 200)
+        }
+    }
+
+    private func pictureStage() -> BoardStage {
+        let stage = BoardStage()
+        let size = UIScreen.main.bounds.size
+        stage.size = SIMD2(size.width, size.height)
+        return stage
+    }
+
+    private func picture(of stage: BoardStage) throws -> CGImage {
+        try BoardRenderer.image(of: stage, width: Int(stage.size.x) * 2, height: Int(stage.size.y) * 2)
+    }
+
     /// All nine lords on one picture, lit and dark.
     @Test func everyLordIsDrawn() throws {
         let size = CGSize(width: 240, height: 300)
@@ -226,7 +296,7 @@ struct GameViewTests {
                 stage.isHero = true
                 stage.hero = HeroFrame(center: SIMD2(0.5, 0.6), radius: 0.2, phase: 0)
                 stage.mood = trial.mood
-                stage.lord = Lord(id: trial.id, isBeaten: isBeaten)
+                stage.cast = .lord(Lord(id: trial.id, isBeaten: isBeaten))
                 stage.finishMovements()
                 pictures.append(try BoardRenderer.image(of: stage, width: Int(size.width), height: Int(size.height)))
             }
@@ -311,7 +381,8 @@ struct GameViewTests {
         _ model: GameModel, named name: String, wait: Double = 1.5, change: (() -> Void)? = nil
     ) async throws {
         let stage = BoardStage()
-        stage.lord = model.options.trial.map { Lord(id: $0.id, isBeaten: false) }
+        stage.cast = model.options.trial.map { .lord(Lord(id: $0.id, isBeaten: false)) } ?? .duel
+        stage.hero = MenuLayout(size: UIScreen.main.bounds.size).hero(for: .trials, phase: 0)
         try await show(
             ZStack {
                 BoardView(stage: stage).ignoresSafeArea()

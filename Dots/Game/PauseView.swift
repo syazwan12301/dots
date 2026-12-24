@@ -27,7 +27,7 @@ struct PauseView: View {
                 if isUnderway {
                     Text("Your match will be waiting on the first screen.")
                         .font(.ui(.footnote))
-                        .boneText(0.75)
+                        .boneText(0.85)
                         .padding(.top, 12)
                 }
             }
@@ -49,7 +49,7 @@ struct ReturnView: View {
                     .accessibilityAddTraits(.isHeader)
                 Text("The clock starts when you go on.")
                     .font(.ui(.callout))
-                    .boneText(0.8)
+                    .boneText(0.85)
                     .padding(.bottom, 24)
                 Button("Go on", action: onResume)
                     .buttonStyle(BronzeButtonStyle())
@@ -61,11 +61,12 @@ struct ReturnView: View {
     }
 }
 
-/// Dark over the board, with something in the middle. It scrolls when it doesn't fit.
+/// Words in the middle of the resting board, which the stage has dimmed. It scrolls when it doesn't fit.
 private struct MatchVeil<Content: View>: View {
     @ViewBuilder let content: Content
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         ViewThatFits(in: .vertical) {
@@ -73,7 +74,7 @@ private struct MatchVeil<Content: View>: View {
             ScrollView { column }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { Theme.void.opacity(reduceTransparency ? 1 : 0.88).ignoresSafeArea() }
+        .background { Theme.void.opacity(reduceTransparency ? 1 : contrast == .increased ? 0.5 : 0).ignoresSafeArea() }
         .contentShape(.rect)
         .accessibilityAddTraits(.isModal)
     }

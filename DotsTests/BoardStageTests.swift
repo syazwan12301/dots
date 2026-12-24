@@ -143,20 +143,51 @@ struct BoardCameraTests {
         #expect(camera.pose == BoardCamera.Pose())
     }
 
-    @Test(arguments: [SIMD2(375.0, 667.0), SIMD2(402, 874), SIMD2(834, 1194), SIMD2(1194, 834)])
-    func theLastRingFillsMostOfTheWidth(size: SIMD2<Double>) {
+    /// The fighters themselves, from their feet to their heads, above the words.
+    @Test(arguments: [SIMD2(375.0, 667.0), SIMD2(402, 874), SIMD2(626, 911), SIMD2(834, 1194), SIMD2(1194, 834)])
+    func theLastRingFillsTheSpaceAboveTheWords(size: SIMD2<Double>) {
         for reach in [1.0, 2, 4, 6] {
-            var camera = camera(size.x, size.y)
-            camera.orbit([SIMD2(5 - reach, -3), SIMD2(5 + reach, -3), SIMD2(5, -3 - reach), SIMD2(5, -3 + reach)])
-            camera.settle()
-            let sight = camera.settledSight(at: camera.pose)
-            let places = [SIMD2(5 - reach, -3 + reach), SIMD2(5 + reach, -3 + reach), SIMD2(5, -3 - reach)].map { sight.screen($0) }
-            let width = (places[1].x - places[0].x) / size.x
-            // Between the fighters' feet, so less than what they take up themselves.
-            #expect(width > (reach == 1 ? 0.39 : 0.5) && width < 0.8, "\(reach): \(width)")
-            let middle = (places[0].y + places[2].y) / 2 / size.y
-            #expect(abs(middle - 0.32) < 0.06)
+            for yaw in [0, Double.pi / 4, 2.2] {
+                var camera = camera(size.x, size.y)
+                let ring = [SIMD2(5 - reach, -3), SIMD2(5 + reach, -3), SIMD2(5, -3 - reach), SIMD2(5, -3 + reach)]
+                camera.orbit(ring, from: yaw)
+                camera.settle()
+                let sight = camera.settledSight(at: camera.pose)
+                let across = SIMD2(sight.right.x, sight.right.z) * 0.36
+                let places = ring.flatMap { [sight.screen($0 - across), sight.screen($0 + across), sight.screen($0, height: 1.15)] }
+                let least = places.reduce(places[0], pointwiseMin) / size
+                let most = places.reduce(places[0], pointwiseMax) / size
+                let share = most - least
+                #expect(abs((least.x + most.x) / 2 - 0.5) < 0.03 && abs((least.y + most.y) / 2 - 0.32) < 0.03)
+                if reach <= 2 {
+                    #expect(max(share.x / 0.8, share.y / 0.49) > 0.97, "\(reach): \(share)")
+                    #expect(share.x < 0.82 && share.y < 0.51, "\(reach): \(share)")
+                } else {
+                    // Rather cut off than small.
+                    #expect(share.x > 0.7 || share.y > 0.45, "\(reach): \(share)")
+                }
+                let step = size.y / (2 * sight.lens * sight.distance)
+                #expect(step > 0.18 * min(size.x, size.y * 0.75))
+            }
         }
+    }
+
+    /// Slowly to and fro, with the ring where it is.
+    @Test func theOrbitNeverShowsTheOtherSide() {
+        var camera = camera()
+        camera.orbit([SIMD2(10, 3), SIMD2(12, 3), SIMD2(11, 2), SIMD2(11, 4)], from: 0.5)
+        camera.settle()
+        let place = camera.settledSight(at: camera.pose).screen(SIMD2(11, 3))
+        var turns: [Double] = []
+        for _ in 0..<600 {
+            camera.advance(by: 0.1)
+            turns.append(camera.pose.yaw - 0.5)
+            let now = camera.settledSight(at: camera.pose).screen(SIMD2(11, 3))
+            #expect(abs(now.x - place.x) < 1 && abs(now.y - place.y) < 1)
+        }
+        let limit = 30 * Double.pi / 180
+        #expect(turns.max() ?? 0 > limit * 0.98 && turns.min() ?? 0 < -limit * 0.98)
+        #expect(turns.allSatisfy { abs($0) <= limit + 0.0001 })
     }
 
     @Test func aBiggerCapturePushesInFurther() {
@@ -1025,13 +1056,297 @@ struct BoardStageTests {
         #expect(abs(last - 0.62) < 0.001)
     }
 
+    // MARK: Facing the player
+
+    @Test func nobodyTurnsTheirBackOnThePlayer() {
+        let stage = makeStage()
+        var board = Board(target: 50)
+        // Monsters right below, and to either side below, of soldiers.
+        play([(0, 0), (0, 2), (4, 0), (5, 3), (-4, 0), (-5, 3), (8, 0)], on: &board, stage: stage)
+        stage.finishMovements()
+        for (point, player) in board.dots where player == .red {
+            let way = way(unit(point.column, point.row, on: stage))
+            #expect(way.y > -0.51, "\(point) looks away")
+            #expect(way.y < 0, "\(point) doesn't look up at its enemy")
+        }
+        // The nearer side to whoever they look at.
+        #expect(way(unit(5, 3, on: stage)).x < 0)
+        #expect(way(unit(-5, 3, on: stage)).x > 0)
+    }
+
+    @Test func aRingTurnsInwardsOnlyToStrike() {
+        let stage = makeStage()
+        var board = Board()
+        play(Array(capture.prefix(6)), on: &board, stage: stage)
+        stage.finishMovements()
+        play([capture[6]], on: &board, stage: stage)
+        #expect(!board.captures.isEmpty)
+        // The soldier below the prisoner has its back to the player for the blow.
+        var least: Float = 1
+        for _ in 0..<12 {
+            stage.advance(by: 0.05)
+            least = min(least, way(unit(0, 1, on: stage)).y)
+        }
+        #expect(least < -0.99)
+        #expect(stage.isBusy)
+        stage.finishMovements()
+        #expect(way(unit(0, 1, on: stage)).y > -0.51)
+        #expect(!stage.isBusy)
+    }
+
+    // MARK: The battle light
+
+    @Test func theLightFollowsTheFighters() {
+        let stage = makeStage()
+        #expect(light(on: stage).pool == .zero && light(on: stage).hero.w == 1)
+        var board = Board()
+        play([(2, 0), (6, 4)], on: &board, stage: stage)
+        stage.advance(by: 0.1)
+        let before = light(on: stage).pool
+        #expect(before != .zero && before != SIMD4(4, 2, 2, 2), "it has to glide")
+        stage.finishMovements()
+        #expect(light(on: stage).pool == SIMD4(4, 2, 2, 2))
+        stage.isHero = true
+        stage.finishMovements()
+        #expect(light(on: stage).hero.w == 0)
+    }
+
+    // MARK: The opening
+
+    private func duelStage(width: Double = 402, height: Double = 874) -> BoardStage {
+        let stage = makeStage(width: width, height: height)
+        stage.catalog.walls = 2
+        stage.catalog.props = 3
+        stage.isHero = true
+        stage.cast = .duel
+        stage.hero = MenuLayout(size: CGSize(width: width, height: height)).hero(for: .trials, phase: 0)
+        stage.finishMovements()
+        return stage
+    }
+
+    @Test(arguments: [SIMD2(375.0, 647.0), SIMD2(402, 778), SIMD2(820, 1136), SIMD2(1180, 776)])
+    func aDuelOpensFaceToFace(size: SIMD2<Double>) throws {
+        let stage = duelStage(width: size.x, height: size.y)
+        let units = stage.units()
+        let soldier = try #require(units.first { $0.model == .veteran }).instance
+        let monster = try #require(units.first { $0.model == .brute }).instance
+        #expect(way(soldier).x > 0.8 && way(monster).x < -0.7)
+        // Both are whole, and clear of the words beside them on a wide screen.
+        let end = MenuLayout(size: CGSize(width: size.x, height: size.y)).isWide ? size.x * 0.56 : size.x
+        for (figure, reach) in [(soldier, 0.45), (monster, 0.5)] {
+            for side in [-reach, reach] {
+                let place = stage.steadySight.screen(SIMD2(Double(figure.place.x) + side, Double(figure.place.z)))
+                #expect(place.x > -2 && place.x < end + 2, "\(place.x) of \(end)")
+            }
+        }
+    }
+
+    @Test func theCameraComesDownWithoutACut() {
+        let stage = duelStage()
+        func gap(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Double { ((a - b) * (a - b)).sum().squareRoot() }
+        let start = stage.sight
+        #expect(stage.open() == 1.6)
+        #expect(!stage.isHero && stage.isBusy)
+        #expect(gap(stage.sight.position, start.position) < 0.001)
+        #expect(gap(stage.sight.back, start.back) < 0.001 && stage.sight.lens == start.lens)
+
+        var last = stage.sight
+        var lastLight = light(on: stage)
+        for _ in 0..<98 {
+            stage.advance(by: 1 / 60)
+            let sight = stage.sight
+            let light = light(on: stage)
+            #expect(stage.darkness == 0)
+            // A smooth way of about 20 steps, always further from the ground.
+            #expect(gap(sight.position, last.position) < 0.8)
+            #expect(sight.position.y > last.position.y - 0.02)
+            #expect(light.hero.x <= lastLight.hero.x && light.hero.w >= lastLight.hero.w)
+            (last, lastLight) = (sight, light)
+        }
+        #expect(!stage.units().contains { $0.model == .veteran || $0.model == .brute })
+        #expect(stage.sight == stage.camera.sight)
+        #expect(lastLight.hero == SIMD4(0, 0, 0, 1))
+        stage.finishMovements()
+        #expect(!stage.isBusy)
+    }
+
+    /// Halfway through, a tap means the square under the finger. A far one comes closer.
+    @Test func tapsCountWhileTheCameraComesDown() throws {
+        let stage = duelStage()
+        var placed: [Point] = []
+        stage.onPlace = { placed.append($0) }
+        stage.open()
+        stage.advance(by: 0.1)
+        for spot in [SIMD2(200.0, 60.0), SIMD2(20, 420), SIMD2(200, 700)] {
+            stage.tap(at: spot)
+            let point = try #require(placed.last)
+            #expect(stage.camera.isVisible(point.spot, margin: stage.controlsHeight), "\(point)")
+        }
+        #expect(placed.count == 3)
+        for _ in 0..<10 { stage.advance(by: 0.08) }
+        let place = try #require(stage.screenPoint(of: Point(column: 1, row: 1)))
+        stage.tap(at: SIMD2(place.x, place.y))
+        #expect(placed.last == Point(column: 1, row: 1))
+    }
+
+    @Test func theOpeningIsAShortFadeWithReduceMotion() {
+        let stage = duelStage()
+        stage.reducesMotion = true
+        #expect(stage.open() == 0.4)
+        for _ in 0..<4 { stage.advance(by: 0.1) }
+        #expect(stage.darkness < 0.001)
+        #expect(stage.steadySight == stage.camera.steadySight)
+        // Without a scene there is nothing to come down from.
+        #expect(stage.open() == 0)
+    }
+
+    @Test func aLordIsLetGoOnceHeHasDissolved() {
+        let stage = lordStage(Lord(id: 2, isBeaten: false), lords: [2])
+        stage.catalog.clips[.lord(2)] = .standard
+        stage.open()
+        stage.advance(by: 0.1)
+        #expect(stage.lordToLoad == 2)
+        #expect(stage.units().contains { $0.model == .lord(2) })
+        for _ in 0..<8 { stage.advance(by: 0.1) }
+        #expect(stage.lordToLoad == nil)
+    }
+
+    @Test func onlyTheFirstOfEachSideGetsAnEntrance() {
+        let stage = makeStage()
+        var board = Board()
+        for (index, move) in [(0, 0), (1, 1), (3, 0), (4, 1)].enumerated() {
+            play([move], on: &board, stage: stage)
+            for _ in 0..<5 { stage.advance(by: 0.1) }
+            let light = light(on: stage)
+            if index < 2 {
+                #expect(light.pulse.w == 4 && light.pulse.x == Float(move.0) && light.pulse.z > 0)
+                #expect(light.hero.w > 1.2 && light.hero.w <= 1.5)
+                #expect(stage.steadySight.distance < stage.camera.settledSight(at: stage.camera.pose).distance)
+            } else {
+                #expect(light.pulse.z < 0 && light.hero.w == 1)
+            }
+            stage.finishMovements()
+            #expect(self.light(on: stage).hero.w == 1)
+        }
+    }
+
+    // MARK: The winning shot
+
+    /// Black wins with a ring around one monster. Others of both sides stand close and far.
+    private func wonBoard(on stage: BoardStage) -> Board {
+        var board = Board(target: 1)
+        play([(0, -1), (0, 0), (-1, 0), (2, 0), (1, 0), (7, 7), (-8, 3), (0, 3), (0, 1)], on: &board, stage: stage)
+        return board
+    }
+
+    @Test func onlyTheLastRingStaysInTheLight() throws {
+        let stage = makeStage()
+        let board = wonBoard(on: stage)
+        #expect(board.winner == .black)
+        #expect(stage.units().allSatisfy { $0.instance.look.w >= 0 }, "not before the blow")
+        stage.finishMovements()
+        for star in [(0, -1), (-1, 0), (1, 0), (0, 1), (0, 0)] {
+            #expect(try #require(unit(star.0, star.1, on: stage)).look.w >= 0)
+            #expect(cell(star.0, star.1, on: stage).b.z == 0)
+        }
+        for other in [(7, 7), (-8, 3)] {
+            #expect(try #require(unit(other.0, other.1, on: stage)).look.w == -1)
+            #expect(cell(other.0, other.1, on: stage).b.z == -1)
+        }
+        // Living monsters next to the ring are gone, but not from the board.
+        for near in [(2, 0), (0, 3)] {
+            #expect(try #require(unit(near.0, near.1, on: stage)).state.w == 0)
+            #expect(cell(near.0, near.1, on: stage).a.y == 0)
+        }
+        #expect(stage.maps.links.allSatisfy { $0 == .zero })
+        let light = light(on: stage)
+        #expect(light.access.w == 1 && light.capture == SIMD4(0, 0, 1, -1) && light.pool == SIMD4(0, 0, 1, 1))
+
+        // A replay brings everyone back.
+        var start = Board(target: 1)
+        start.place(at: Point(column: 0, row: -1))
+        start.place(at: Point(column: 0, row: 0))
+        start.place(at: Point(column: -1, row: 0))
+        start.place(at: Point(column: 2, row: 0))
+        stage.show(start, acceptsMoves: false)
+        stage.finishMovements()
+        #expect(unit(2, 0, on: stage)?.state.w == 1 && unit(2, 0, on: stage)?.look.w == 0)
+        #expect(self.light(on: stage).access.w == 0)
+    }
+
+    @Test func theOrbitStartsWhereTheFacesShow() throws {
+        let stage = makeStage()
+        let board = wonBoard(on: stage)
+        // Between two of the winners, and not from behind one.
+        let shot = try #require(WinningShot(board: board, canTurn: true))
+        #expect(shot.crowd == [Point(column: 2, row: 0), Point(column: 0, row: 3)])
+        #expect(shot.prisoners == [Point(column: 0, row: 0)])
+        #expect(abs(abs(shot.yaw) - .pi / 4) < 0.4)
+        let others = shot.ring
+        #expect(WinningShot.visibility(of: Point(column: 0, row: 0), from: 0, past: others) < 0.7)
+        #expect(WinningShot.visibility(of: Point(column: 0, row: 0), from: shot.yaw, past: others) > 0.9)
+        #expect(WinningShot(board: board, canTurn: false)?.yaw == 0)
+        #expect(WinningShot(board: Board(), canTurn: true) == nil)
+
+        for _ in 0..<27 { stage.advance(by: 0.1) }
+        #expect(abs(stage.camera.pose.yaw - shot.yaw) < 0.1)
+        for winner in shot.ring {
+            let way = way(unit(winner.column, winner.row, on: stage))
+            let camera = SIMD2(Float(sin(shot.yaw)), Float(cos(shot.yaw)))
+            #expect((way * camera).sum() > 0.25, "\(winner) shows a back")
+        }
+    }
+
+    // MARK: Resting behind a menu
+
+    @Test func nothingMovesWhileResting() {
+        let stage = makeStage()
+        var board = Board()
+        stage.advance(by: 0.1)
+        play([(0, 0)], on: &board, stage: stage)
+        for _ in 0..<6 { stage.advance(by: 0.1) }
+        stage.isResting = true
+        #expect(stage.isBusy)
+        let (units, time) = (stage.units(), light(on: stage).time)
+        stage.advance(by: 0.1)
+        #expect(stage.rest > 0 && stage.rest < 1)
+        for _ in 0..<5 { stage.advance(by: 0.1) }
+        #expect(stage.rest == 1 && !stage.isBusy)
+        #expect(stage.units() == units && light(on: stage).time == time)
+
+        var placed: [Point] = []
+        stage.onPlace = { placed.append($0) }
+        let pose = stage.camera.pose
+        stage.drag(by: SIMD2(80, 0), to: SIMD2(200, 400))
+        stage.pinch(by: 2, about: SIMD2(200, 400))
+        stage.tap(at: SIMD2(200, 300))
+        #expect(stage.camera.pose == pose && placed.isEmpty)
+
+        stage.isResting = false
+        for _ in 0..<5 { stage.advance(by: 0.1) }
+        #expect(stage.rest == 0 && light(on: stage).time.x > time.x)
+    }
+
+    @Test func aBoardAppearsBeforeItRests() {
+        let stage = BoardStage()
+        stage.size = SIMD2(390, 844)
+        stage.isResting = true
+        #expect(stage.darkness == 1)
+        for _ in 0..<10 { stage.advance(by: 0.1) }
+        #expect(stage.darkness == 0 && stage.rest == 1)
+        stage.isResting = false
+        stage.reducesMotion = true
+        stage.advance(by: 0.01)
+        #expect(stage.rest == 0)
+    }
+
     // MARK: The lords
 
     private func lordStage(_ lord: Lord?, lords: Set<Int> = []) -> BoardStage {
         let stage = makeStage()
         stage.catalog.lords = lords
         stage.isHero = true
-        stage.lord = lord
+        stage.cast = lord.map { .lord($0) } ?? .title
         stage.finishMovements()
         return stage
     }
@@ -1073,7 +1388,7 @@ struct BoardStageTests {
         stage.hero = layout.hero(for: .trials, phase: 0)
         stage.isHero = true
         for (id, body) in LordBody.all {
-            stage.lord = Lord(id: id, isBeaten: false)
+            stage.cast = .lord(Lord(id: id, isBeaten: false))
             stage.finishMovements()
             let sight = stage.steadySight
             let feet = sight.screen(.zero).y
@@ -1088,7 +1403,7 @@ struct BoardStageTests {
     @Test func oneLordLeavesBeforeTheNextArrives() {
         let stage = lordStage(Lord(id: 1, isBeaten: true))
         let fog = light(on: stage).mood.w
-        stage.lord = Lord(id: 2, isBeaten: false)
+        stage.cast = .lord(Lord(id: 2, isBeaten: false))
         #expect(stage.isBusy)
         var least: Float = 1
         var bodies: [UnitModel] = []
@@ -1116,7 +1431,7 @@ struct BoardStageTests {
         #expect(dark.sun.w < lit.sun.w * 0.2)
         // Beating him turns the light on, without him leaving.
         let stage = lordStage(Lord(id: 4, isBeaten: false))
-        stage.lord = Lord(id: 4, isBeaten: true)
+        stage.cast = .lord(Lord(id: 4, isBeaten: true))
         for _ in 0..<30 {
             stage.advance(by: 0.03)
             #expect(stage.units().first { $0.model == .ravener }?.instance.state.w == 1)
@@ -1128,14 +1443,14 @@ struct BoardStageTests {
         let stage = makeStage()
         stage.reducesMotion = true
         stage.isHero = true
-        stage.lord = Lord(id: 5, isBeaten: true)
+        stage.cast = .lord(Lord(id: 5, isBeaten: true))
         stage.finishMovements()
         let before = stage.units()
         let fog = light(on: stage).mood.w
         for _ in 0..<10 { stage.advance(by: 0.1) }
         #expect(stage.units() == before)
         // A plain crossfade, without the mist closing in.
-        stage.lord = Lord(id: 6, isBeaten: true)
+        stage.cast = .lord(Lord(id: 6, isBeaten: true))
         for _ in 0..<20 {
             stage.advance(by: 0.03)
             #expect(light(on: stage).mood.w == fog)
@@ -1145,7 +1460,7 @@ struct BoardStageTests {
     @Test func onlyTheLordOnStageIsLoaded() {
         let stage = lordStage(Lord(id: 1, isBeaten: true), lords: [2, 6])
         #expect(stage.lordToLoad == nil)
-        stage.lord = Lord(id: 2, isBeaten: true)
+        stage.cast = .lord(Lord(id: 2, isBeaten: true))
         stage.advance(by: 0.1)
         #expect(stage.lordToLoad == nil)
         for _ in 0..<5 { stage.advance(by: 0.1) }
@@ -1156,7 +1471,7 @@ struct BoardStageTests {
         for _ in 0..<6 { stage.advance(by: 0.1) }
         #expect(stage.units().first { $0.model == .lord(2) }?.instance.state.w == 1)
         // The one leaving keeps his model until he is gone.
-        stage.lord = Lord(id: 6, isBeaten: true)
+        stage.cast = .lord(Lord(id: 6, isBeaten: true))
         stage.advance(by: 0.1)
         #expect(stage.lordToLoad == 2)
         for _ in 0..<4 { stage.advance(by: 0.1) }
@@ -1179,7 +1494,7 @@ struct BoardStageTests {
         let ground = stage.maps.ground
         let revision = stage.maps.revision
         stage.isHero = true
-        stage.lord = Lord(id: 7, isBeaten: true)
+        stage.cast = .lord(Lord(id: 7, isBeaten: true))
         stage.finishMovements()
         #expect(stage.maps.cellA.allSatisfy { $0 == .zero } && stage.maps.ground.allSatisfy { $0 == .zero })
         #expect(stage.maps.cellRows.allSatisfy { $0 > revision }, "the GPU has to hear of it")
@@ -1204,7 +1519,7 @@ struct BoardStageTests {
         #expect(stage.darkness == 0.5)
         #expect(stage.uniforms(width: 1, height: 1, quality: 2, seed: 0).hero.x == 1)
         stage.advance(by: 0.1)
-        #expect(stage.uniforms(width: 1, height: 1, quality: 2, seed: 0).hero == .zero)
+        #expect(stage.uniforms(width: 1, height: 1, quality: 2, seed: 0).hero == SIMD4(0, 0, 0, 1))
         stage.finishMovements()
         #expect(stage.darkness == 0)
     }
@@ -1264,7 +1579,7 @@ struct BoardStageTests {
     }
 
     @Test func uniformsMatchTheLayoutOfTheShader() {
-        #expect(MemoryLayout<BoardUniforms>.stride == 23 * 16)
+        #expect(MemoryLayout<BoardUniforms>.stride == 24 * 16)
         #expect(MemoryLayout<BoardUniforms>.offset(of: \.lens) == 64)
         #expect(MemoryLayout<BoardUniforms>.offset(of: \.viewProjection) == 80)
         #expect(MemoryLayout<BoardUniforms>.offset(of: \.time) == 208)

@@ -315,7 +315,7 @@ struct FinishUniforms {
     float4 lens;
     float4 time;
     float4 access;
-    /// x is how dark the frame is, from 0 to 1.
+    /// x is how dark the frame is, and y how far it has withdrawn behind a menu, from 0 to 1.
     float4 fade;
 };
 
@@ -328,5 +328,7 @@ fragment float4 finishFragment(
     float3 color = finishFrame(
         scene.sample(linearSampler, in.uv).rgb, bloom.sample(linearSampler, in.uv).rgb,
         in.uv, finish.lens, finish.time, finish.access);
+    float grey = dot(color, float3(0.30, 0.59, 0.11));
+    color = mix(color, float3(grey), 0.6 * finish.fade.y) * mix(1.0, 0.25, finish.fade.y);
     return float4(color * (1.0 - finish.fade.x), 1.0);
 }

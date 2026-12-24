@@ -104,6 +104,7 @@ struct BoardUniforms {
     float4 hero;
     float4 access;
     float4 capture;
+    float4 pool;
 };
 
 #ifndef __METAL_VERSION__
@@ -255,8 +256,20 @@ FN float2 screenPlace(float3 world, WORLD_ARGS) {
 
 // MARK: - Sky and air
 
+// How far the battle has its own light, 0…1: a pool round the fighters, and dark beyond.
+// Increase Contrast keeps the even daylight.
+FN float battle(WORLD_ARGS) {
+    return clamp(U.hero.w, 0.0, 1.0) * (1.0 - U.access.x);
+}
+
 FN float3 sunColor(WORLD_ARGS) {
-    return U.mood.xyz * U.sun.w;
+    // Low and warm in battle, so that lit stone and shadow part in colour too.
+    return U.mood.xyz * U.sun.w * mix(float3(1.0), float3(1.16, 0.93, 0.70), battle(WORLD_PASS));
+}
+
+// The light of the sky, colder in battle.
+FN float3 skyTint(WORLD_ARGS) {
+    return U.mood2.xyz * mix(float3(1.0), float3(0.66, 0.86, 1.18), battle(WORLD_PASS));
 }
 
 // The title's fire: a glow low on the horizon, behind the giant. `soft` 0…1 blurs it.
@@ -274,7 +287,7 @@ FN float3 titleFire(float3 d, float soft, WORLD_ARGS) {
 FN float3 mistColor(float3 d, WORLD_ARGS) {
     float2 toSun = normalize(U.sun.xz + 0.0001);
     float towards = 0.5 + 0.5 * dot(normalize(d.xz + 0.0001), toSun);
-    float3 color = U.mood2.xyz * 0.050 + sunColor(WORLD_PASS) * 0.030 * towards * towards * towards;
+    float3 color = (U.mood2.xyz * 0.050 + sunColor(WORLD_PASS) * 0.030 * towards * towards * towards) * (1.0 - 0.55 * battle(WORLD_PASS));
     return color * (1.0 - 0.80 * U.hero.x) + titleFire(d, 0.0, WORLD_PASS);
 }
 
@@ -319,6 +332,28 @@ FN float3 hushed(float3 color, float2 at, WORLD_ARGS) {
     return mix(color, mix(color, float3(grey), 0.6) * 0.4, outside);
 }
 
+// The smoke over the battle, on ground and sky alike. `seen` is the place on the screen.
+// Where the field ends, the giant's fire lights the smoke from behind. Above it the smoke closes to near
+// black, and the scores stand there.
+FN float3 addSmoke(float3 color, float2 seen, WORLD_ARGS) {
+    float fight = battle(WORLD_PASS);
+    if (fight <= 0.0 || seen.y <= 0.36) { return color; }
+    float3 ro = eye(WORLD_PASS);
+    float drift = U.time.x * 0.05 * (1.0 - U.time.z);
+    // Two layers of the painted cloud. They slide apart as the camera moves, and drift slowly.
+    float2 slide = float2(ro.x * 0.030 + drift * 0.10, 0.0);
+    float even = 1.0 / max(dot(U.mood2.xyz, float3(0.71, 1.15, 0.15)), 0.05);
+    float3 weight = float3(0.3, 0.6, 0.1) * even;
+    float back = dot(skyImage(normalize(float3(seen.x * 0.62 + slide.x * 0.4, 1.02 - 0.75 * seen.y, -1.0)), 0.5, WORLD_PASS), weight);
+    float near = dot(skyImage(normalize(float3(0.9 - seen.x * 0.42 - slide.x, 0.25 + 0.62 * seen.y, 0.8)), 1.0, WORLD_PASS), weight);
+    float lit = smoothstep(0.26, 0.66, back);
+    float veil = smoothstep(0.32, 0.72, near);
+    float height = seen.y + 0.16 * (veil - 0.5);
+    float glow = exp(-(height - 0.66) * (height - 0.66) * 42.0) * (0.55 + 0.45 * exp(-seen.x * seen.x * 1.2));
+    float3 smoke = float3(0.0085, 0.0040, 0.0030) + float3(0.23, 0.060, 0.020) * glow * (0.18 + 0.95 * lit) * (1.0 - 0.62 * veil);
+    return mix(color, smoke, smoothstep(0.42, 0.76, height) * 0.96 * fight);
+}
+
 FN float3 addAir(float3 color, float3 world, WORLD_ARGS) {
     float3 ro = eye(WORLD_PASS);
     float3 to = world - ro;
@@ -345,7 +380,15 @@ FN float3 addAir(float3 color, float3 world, WORLD_ARGS) {
     float2 place = abs(screenPlace(world, WORLD_PASS)) * float2(0.88, 0.93);
     place *= place;
     float edge = sqrt(sqrt(place.x * place.x + place.y * place.y)) + 0.16 * (noise2(world.xz * 0.35) - 0.5);
-    color = mix(color, mist * 0.20, clamp(smoothstep(0.70, 1.16, edge) * 0.90, 0.0, 1.0) * (1.0 - 0.8 * U.hero.x));
+    // In battle the pool of light does that work, and the grid stays readable to the edge.
+    float fight = battle(WORLD_PASS);
+    color = mix(color, mist * 0.20, clamp(smoothstep(0.70, 1.16, edge) * 0.90, 0.0, 1.0) * (1.0 - 0.8 * U.hero.x) * (1.0 - 0.80 * fight));
+    // When a match opens, the horizon is still in view: the last of the ground takes the colour of the mist there.
+    float last = smoothstep(-0.14, -0.015, d.y) * (1.0 - smoothstep(0.0, 0.5, world.y)) * smoothstep(0.0, 0.2, fight);
+    color = mix(color, mist, last);
+    // On the winning screen the smoke stays behind the fighters and off the last ring.
+    float clear2 = max(smoothstep(0.02, 0.15, world.y), 1.0 - smoothstep(U.capture.z + 0.6, U.capture.z + 2.2, length(world.xz - U.capture.xy)));
+    color = mix(addSmoke(color, screenPlace(world, WORLD_PASS), WORLD_PASS), color, 0.9 * U.access.w * clear2);
     return hushed(color, world.xz, WORLD_PASS);
 }
 
@@ -360,7 +403,8 @@ FN float3 shadeSky(float2 pixel, WORLD_ARGS) {
     float3 lit = cloud * 0.035 + float3(1.0, 0.17, 0.030) * relief * exp(-length(d.xy - float2(0.02, 0.10)) * 7.0);
     float3 color = mix(cloud * 0.45, lit, U.hero.x);
     float horizon = exp(-max(d.y, 0.0) * mix(7.0, 13.0, U.hero.x));
-    return mix(color, mistColor(d, WORLD_PASS), clamp(horizon, 0.0, 1.0));
+    color = mix(color, mistColor(d, WORLD_PASS), clamp(horizon, 0.0, 1.0));
+    return addSmoke(color, ndc, WORLD_PASS);
 }
 
 // MARK: - Light
@@ -413,7 +457,9 @@ FN float3 nearbyLight(float3 p, float3 n, int2 own, OUT(float) open, WORLD_ARGS)
             open *= 1.0 - (kind == 3 ? 0.70 : 0.52) * a.y * exp(-max(away - 0.10, 0.0) * 4.5) * window * exp(-p.y * 2.0);
             if (kind == 3) { continue; }
             float living = a.y * (1.0 - a.z);
-            float flash = CELL_B(cell).y * (1.0 - 0.65 * U.access.z);
+            float4 b = CELL_B(cell);
+            living *= 1.0 + min(b.z, 0.0);
+            float flash = b.y * (1.0 - 0.65 * U.access.z);
             if (a.z > 0.0 && p.y > 0.02) {
                 // Taken ground shines up at whoever stands round it, in the light of its new owner.
                 float3 to = float3(flat2.x, 0.05 - p.y, flat2.y);
@@ -434,12 +480,24 @@ FN float3 nearbyLight(float3 p, float3 n, int2 own, OUT(float) open, WORLD_ARGS)
             }
         }
     }
+    float fight = battle(WORLD_PASS);
+    if (fight > 0.0) {
+        // The fire beyond the top of the view catches every edge that faces it.
+        light += fight * float3(1.0, 0.24, 0.055) * 0.42 * clamp(dot(n, float3(0.0, 0.12, -0.99)), 0.0, 1.0);
+    }
     if (U.hero.x > 0.0) {
         // The fire stands behind the giant, so whoever faces it is a dark shape with a burning edge.
         float3 to = float3(0.6, 4.2, -34.0) - p;
         light += U.hero.x * float3(1.0, 0.33, 0.085) * 1.5 * clamp(dot(n, normalize(to)) + 0.04, 0.0, 1.0);
     }
     return light;
+}
+
+// How much of the battle's light reaches a point: 1 near the fighters, 0 six squares away.
+// On a crowded field it draws in towards the middle, or it would light everything alike.
+FN float battlePool(float2 at, WORLD_ARGS) {
+    float2 beyond = max(abs(at - U.pool.xy) - U.pool.zw * 0.45, float2(0.0));
+    return 1.0 - smoothstep(1.0, 6.5, length(beyond) + 1.6 * (noise2(at * 0.45 + 60.0) - 0.5));
 }
 
 // The sun comes through gaps in the cloud: broad pools of light on the field.
@@ -484,17 +542,26 @@ FN float3 lightSurface(Surface s, float3 world, float shadow, float3 local, WORL
     float visible = 0.25 / ((nl * (1.0 - k) + k) * (nv * (1.0 - k) + k));
     float edge = 1.0 - vh;
     float3 fresnel = f0 + (float3(1.0) - f0) * edge * edge * edge * edge * edge;
-    float3 sun = sunColor(WORLD_PASS) * nl * shadow * sunPool(world.xz, WORLD_PASS);
-    float3 color = sun * (base + min(shine * visible, 40.0) * fresnel);
+    float fight = battle(WORLD_PASS);
+    float pool = battlePool(world.xz, WORLD_PASS);
+    float gaps = sunPool(world.xz, WORLD_PASS);
+    // The gaps in the cloud only stir the pool. A flare lifts it for a moment.
+    float beam = mix(gaps, (0.50 + 0.50 * gaps) * mix(0.24, 0.92 + 0.8 * max(U.hero.w - 1.0, 0.0), pool), fight);
+    float dusk = mix(1.0, mix(0.56, 0.66, pool), fight);
+    float3 sun = sunColor(WORLD_PASS) * nl * shadow * beam;
+    // Seen from low down, on the title and the winning screen, wet stone in line with the sun would outshine
+    // everyone standing on it.
+    float most = mix(40.0, mix(1.5, 0.45, U.access.w), max(U.hero.x, U.access.w) * (1.0 - s.metal));
+    float3 color = sun * (base + min(shine * visible, most) * fresnel);
 
     // Sky: a wide soft light from above, and its reflection.
-    float3 fill = (U.mood2.xyz * (0.40 + 0.34 * s.normal.y) + sunColor(WORLD_PASS) * 0.030) * (1.0 - 0.92 * U.hero.x);
-    fill += (U.mood2.xyz * 0.75 + U.mood.xyz * 0.25) * s.front * nv * (1.0 - 0.96 * U.hero.x);
-    color += (base + f0 * 0.22 * s.metal) * fill * s.occlusion;
+    float3 fill = (skyTint(WORLD_PASS) * (0.40 + 0.34 * s.normal.y) + sunColor(WORLD_PASS) * 0.030) * (1.0 - 0.92 * U.hero.x);
+    fill += mix(skyTint(WORLD_PASS) * 0.75 + U.mood.xyz * 0.25, U.mood.xyz * 0.62, 0.6 * fight) * s.front * nv * (1.0 - 0.96 * U.hero.x);
+    color += (base + f0 * 0.22 * s.metal) * fill * s.occlusion * dusk;
     float4 r = rough * float4(-1.0, -0.0275, -0.572, 0.022) + float4(1.0, 0.0425, 1.04, -0.04);
     float bent = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
     float3 mirror = f0 * (-1.04 * bent + r.z) + (1.04 * bent + r.w);
-    color += skyLight(reflect(-v, s.normal), rough, WORLD_PASS) * mirror * s.occlusion * s.occlusion;
+    color += skyLight(reflect(-v, s.normal), rough, WORLD_PASS) * mirror * s.occlusion * s.occlusion * dusk;
 
     // The title's fire stands where its sun is, so the one shadow serves both.
     local *= mix(1.0, 0.25 + 0.75 * shadow, U.hero.x);
@@ -611,6 +678,9 @@ FN float4 shadeUnit(UnitPoint p, SURFACE_ARGS) {
     bool isVigil = p.look.x < 1.5;
     float flash = p.look.z * (1.0 - 0.65 * U.access.z);
     float still = 1.0 - U.time.z;
+    // Below zero on the winning screen: whoever isn't in the last ring sinks into the dark.
+    float bright = max(p.look.w, 0.0);
+    float sunk = max(-p.look.w, 0.0);
 
     Surface s;
     s.normal = mapNormal(p, SAMPLE(normalMap, p.uv).xyz);
@@ -620,18 +690,23 @@ FN float4 shadeUnit(UnitPoint p, SURFACE_ARGS) {
     s.rough = orm.y;
     s.metal = orm.z;
     s.front = 0.85;
+    // In the battle's low light the soldiers are the first thing to see.
+    if (isVigil) { s.front += 1.05 * battle(WORLD_PASS); }
     s.emission = float3(0.0);
 
     // Stone climbs from the feet behind a bright front.
     float grain = noise3(p.local * 7.0 + p.look.y * 30.0);
-    float height = p.state.x * 1.62 - 0.12 + (grain - 0.5) * 0.20;
-    float stone = p.state.x >= 0.999 ? 1.0 : (p.state.x <= 0.001 ? 0.0 : smoothstep(0.0, 0.05, height - p.local.y));
+    // A lord in the menus can stay half stone. Then nothing moves or burns: rock fades raggedly into flesh.
+    float resting = (1.0 - clamp(U.hero.w, 0.0, 1.0)) * step(p.state.x, 0.999);
+    float height = p.state.x * 1.62 - 0.12 + (grain - 0.5) * mix(0.20, 0.46, resting);
+    float stone = p.state.x >= 0.999 ? 1.0 : (p.state.x <= 0.001 ? 0.0
+        : smoothstep(-0.11 * resting, mix(0.05, 0.12, resting), height - p.local.y));
     float living = 1.0 - stone;
     float3 front = float3(0.0);
     if (p.state.x > 0.001 && p.state.x < 0.999) {
         float away = (p.local.y - height) / 0.010;
         // Whoever closed the ring lends the light.
-        front = (isVigil ? molten(0.95) : CORONA * 2.4) * exp(-away * away) * smoothstep(0.30, 0.62, noise3(p.local * 21.0));
+        front = (isVigil ? molten(0.95) : CORONA * 2.4) * exp(-away * away) * smoothstep(0.30, 0.62, noise3(p.local * 21.0)) * (1.0 - resting);
     }
 
     float facing = clamp(dot(s.normal, v), 0.0, 1.0);
@@ -639,19 +714,21 @@ FN float4 shadeUnit(UnitPoint p, SURFACE_ARGS) {
     if (isVigil) {
         // Steel keeps the pale light of the ring round its feet. The title screen has no ring, only the fire ahead.
         float up = clamp(0.35 - 0.65 * s.normal.y, 0.0, 1.0) * exp(-max(p.local.y, 0.0) * 2.6) * (1.0 - U.hero.x);
-        s.emission += CORONA * living * (0.04 + 0.60 * color.rgb) * up * (0.55 + 0.9 * p.look.w + 1.0 * flash);
-        s.emission += CORONA * living * color.a * (0.9 + 1.4 * p.look.w);
+        s.emission += CORONA * living * (0.04 + 0.60 * color.rgb) * up * (0.55 + 0.9 * bright + 1.0 * flash);
+        s.emission += CORONA * living * color.a * (0.9 + 1.4 * bright);
         s.emission += mix(U.mood2.xyz * 0.16, float3(1.0, 0.33, 0.085) * 1.7, U.hero.x) * living * rim * rim * rim * orm.x;
     } else {
         float flow = noise3(p.local * 6.0 + float3(0.0, -U.time.x * 0.35 * still, p.look.y * 17.0));
         float breath = 0.88 + 0.12 * sin(U.time.x * 1.7 + p.look.y * 40.0) * still;
-        float heat = color.a * (0.62 + 0.55 * flow) * breath * (1.0 + 0.18 * p.look.w + 0.8 * flash);
+        float heat = color.a * (0.62 + 0.55 * flow) * breath * (1.0 + 0.18 * bright + 0.8 * flash);
         // The title's giant is seen so large that his throat needs shades, not one white patch.
         heat *= 1.0 - U.hero.x * 0.42 * smoothstep(0.45, 1.0, heat);
-        s.emission += molten(heat) * 2.9 * living;
+        s.emission += molten(heat) * 2.9 * living * (1.0 - sunk);
         // A dark hide on dark mud needs an edge: firelight from the side the sun doesn't reach.
-        float lee = clamp(0.60 - dot(s.normal, U.sun.xyz), 0.0, 1.0) * (1.0 - U.hero.x);
-        s.emission += float3(1.0, 0.36, 0.11) * living * rim * rim * rim * (0.08 + 0.95 * lee) * (0.4 + 0.6 * orm.x);
+        // Lords in the dark (0.92) keep part of it. The title's giant (1) is a plain black shape before the fire.
+        float dark = clamp((1.0 - U.hero.x) * 12.5, 0.0, 1.0);
+        float lee = clamp(0.60 - dot(s.normal, U.sun.xyz), 0.0, 1.0) * max(1.0 - U.hero.x, 0.62 * dark);
+        s.emission += float3(1.0, 0.36, 0.11) * max(living, 0.6 * resting) * rim * rim * rim * (0.08 + 0.95 * lee) * (0.4 + 0.6 * orm.x);
     }
 
     if (stone > 0.0) {
@@ -661,11 +738,19 @@ FN float4 shadeUnit(UnitPoint p, SURFACE_ARGS) {
         float3 rock = float3(0.128, 0.127, 0.125) * (0.62 + 0.9 * clamp(shade * 2.2, 0.0, 0.8)) * (0.72 + 0.56 * worn);
         float dust = smoothstep(0.35, 0.95, s.normal.y + 0.35 * (grain - 0.5));
         rock = mix(rock, float3(0.185, 0.180, 0.170), dust * 0.55);
-        if (p.state.x < 0.999) { rock += 0.16 * worn * exp(-max(height - p.local.y, 0.0) * 16.0); }
+        // Taken soldiers are pale ash on black crust, taken monsters mid grey on mended stone.
+        rock *= isVigil ? 2.6 : 1.7;
+        // Chips have broken off a body that has stood for long, and the last heat dies in its cracks.
+        float chip = smoothstep(0.56, 0.70, noise3(p.local * 13.0 + 5.0)) * resting;
+        rock *= 1.0 + chip * 0.9 - 0.35 * resting * smoothstep(0.52, 0.56, noise3(p.local * 13.0 + 5.0)) * (1.0 - chip);
+        s.emission += molten(color.a * 0.85) * 2.2 * stone * resting * exp(-max(height - p.local.y, 0.0) * 7.0);
+        if (p.state.x < 0.999) { rock += (1.0 - resting) * 0.16 * worn * exp(-max(height - p.local.y, 0.0) * 16.0); }
         s.albedo = mix(s.albedo, rock, stone);
+        // In the dark the grey must still tell rock from hide.
+        s.emission += rock * float3(0.30, 0.25, 0.21) * stone * resting * U.hero.x * (0.35 + 0.65 * facing) * orm.x;
         s.rough = mix(s.rough, 0.93, stone);
         s.metal *= living;
-        s.front *= 1.0 - 0.45 * stone;
+        s.front *= 1.0 - (isVigil ? 0.60 : 0.45) * stone;
         if (U.access.y > 0.5) {
             // Without colour to go by, the dead still carry their force's pattern.
             float band = isVigil ? step(0.5, fract(p.local.y * 7.0)) : step(0.5, fract((p.local.x + p.local.y + p.local.z) * 5.0));
@@ -680,13 +765,15 @@ FN float4 shadeUnit(UnitPoint p, SURFACE_ARGS) {
     lit += (isVigil ? CORONA * 0.45 * rim * rim * rim : EMBER * 2.4 * rim * rim * rim) * flash * flash * living;
     lit = mix(lit, float3(0.36, 0.35, 0.33), U.access.x * stone * smoothstep(0.62, 0.82, rim));
 
+    lit *= 1.0 - 0.75 * sunk;
     // Seen from far off, the dead step back.
-    lit *= 1.0 - 0.60 * U.hero.z * stone;
+    lit *= 1.0 - (isVigil ? 0.0 : 0.25) * U.hero.z * stone;
 
     // Arriving and leaving: the body gathers from sparks, or falls to them.
     float cover = p.state.w >= 0.999 ? 1.0 : unitCoverage(p);
     if (p.state.w < 0.999) {
-        lit += (isVigil ? CORONA * 2.0 : molten(0.9)) * living * smoothstep(1.0, 0.55, cover);
+        // In the menus' dusk a little of that light goes a long way.
+        lit += (isVigil ? CORONA * 2.0 : molten(0.9)) * living * smoothstep(1.0, 0.55, cover) * mix(1.0, 0.12, U.hero.x);
     }
     return float4(addAir(lit, p.world, WORLD_PASS), cover);
 }
@@ -730,9 +817,10 @@ FN float4 shadeSpectre(UnitPoint p, WORLD_ARGS) {
 struct Ground {
     // How far each force's territory has taken over here, 0…1.
     float2 held;
-    // Distance to each force's border, and the direction to it from Onyx's.
+    // Distance to each force's border.
     float2 border;
-    float2 toBorder;
+    // 1 where that border only parts two captures of the same force.
+    float2 within;
     // 1 on the line where each force's newest capture is spreading right now.
     float2 front;
 };
@@ -747,7 +835,8 @@ FN float squareCode(float code, float2 f) {
     return 1.0;
 }
 
-FN void nearLine(float2 q, float2 end, float shown, INOUT(float) best, INOUT(float2) way) {
+// `way` leads to the nearest line, `across` is the direction square to it.
+FN void nearLine(float2 q, float2 end, float shown, INOUT(float) best, INOUT(float2) way, INOUT(float2) across) {
     float along = clamp(dot(q, end) / dot(end, end), 0.0, 1.0);
     float2 to = end * along - q;
     // An unfinished line is a distant line.
@@ -755,7 +844,17 @@ FN void nearLine(float2 q, float2 end, float shown, INOUT(float) best, INOUT(flo
     if (away < best) {
         best = away;
         way = to;
+        across = float2(-end.y, end.x);
     }
+}
+
+// Whether a force holds the ground on both sides of a line: 1 or 0.
+FN float isWithin(float2 at, float2 across, bool ofBrood, WORLD_ARGS) {
+    float2 one = at + across * 0.06;
+    float2 two = at - across * 0.06;
+    float4 a = GROUND(int2(floor(one)));
+    float4 b = GROUND(int2(floor(two)));
+    return squareCode(ofBrood ? a.y : a.x, one - floor(one)) * squareCode(ofBrood ? b.y : b.x, two - floor(two));
 }
 
 FN Ground readGround(float2 p, WORLD_ARGS) {
@@ -769,8 +868,10 @@ FN Ground readGround(float2 p, WORLD_ARGS) {
     float2 code = float2(0.0);
     float nearOnyx = 9.0;
     float nearEmber = 9.0;
-    float2 wayOnyx = float2(1.0, 0.0);
-    float2 wayEmber = float2(1.0, 0.0);
+    float2 wayOnyx = float2(0.0);
+    float2 wayEmber = float2(0.0);
+    float2 acrossOnyx = float2(0.0);
+    float2 acrossEmber = float2(0.0);
     for (int y = -1; y <= 1; y++) {
         for (int x = -1; x <= 1; x++) {
             int2 at = middle + int2(x, y);
@@ -785,18 +886,21 @@ FN Ground readGround(float2 p, WORLD_ARGS) {
             if (bits == 0) { continue; }
             float2 q = p - float2(at);
             float shown = smoothstep(0.0, 0.16, g.w);
-            if ((bits & 1) != 0) { nearLine(q, float2(1.0, 0.0), shown, nearOnyx, wayOnyx); }
-            if ((bits & 2) != 0) { nearLine(q, float2(0.0, 1.0), shown, nearOnyx, wayOnyx); }
-            if ((bits & 4) != 0) { nearLine(q, float2(1.0, 1.0), shown, nearOnyx, wayOnyx); }
-            if ((bits & 8) != 0) { nearLine(q, float2(-1.0, 1.0), shown, nearOnyx, wayOnyx); }
-            if ((bits & 16) != 0) { nearLine(q, float2(1.0, 0.0), shown, nearEmber, wayEmber); }
-            if ((bits & 32) != 0) { nearLine(q, float2(0.0, 1.0), shown, nearEmber, wayEmber); }
-            if ((bits & 64) != 0) { nearLine(q, float2(1.0, 1.0), shown, nearEmber, wayEmber); }
-            if ((bits & 128) != 0) { nearLine(q, float2(-1.0, 1.0), shown, nearEmber, wayEmber); }
+            if ((bits & 1) != 0) { nearLine(q, float2(1.0, 0.0), shown, nearOnyx, wayOnyx, acrossOnyx); }
+            if ((bits & 2) != 0) { nearLine(q, float2(0.0, 1.0), shown, nearOnyx, wayOnyx, acrossOnyx); }
+            if ((bits & 4) != 0) { nearLine(q, float2(1.0, 1.0), shown, nearOnyx, wayOnyx, acrossOnyx); }
+            if ((bits & 8) != 0) { nearLine(q, float2(-1.0, 1.0), shown, nearOnyx, wayOnyx, acrossOnyx); }
+            if ((bits & 16) != 0) { nearLine(q, float2(1.0, 0.0), shown, nearEmber, wayEmber, acrossEmber); }
+            if ((bits & 32) != 0) { nearLine(q, float2(0.0, 1.0), shown, nearEmber, wayEmber, acrossEmber); }
+            if ((bits & 64) != 0) { nearLine(q, float2(1.0, 1.0), shown, nearEmber, wayEmber, acrossEmber); }
+            if ((bits & 128) != 0) { nearLine(q, float2(-1.0, 1.0), shown, nearEmber, wayEmber, acrossEmber); }
         }
     }
     ground.border = float2(nearOnyx, nearEmber);
-    ground.toBorder = wayOnyx;
+    ground.within = float2(0.0);
+    // Further away, a border is too faint for it to matter.
+    if (nearOnyx < 0.4) { ground.within.x = isWithin(p + wayOnyx, acrossOnyx, false, WORLD_PASS); }
+    if (nearEmber < 0.4) { ground.within.y = isWithin(p + wayEmber, acrossEmber, true, WORLD_PASS); }
     if (code.x + code.y > 0.5) {
         // The change eats its way across the stone, with a ragged edge.
         float ragged = 0.30 * noise2(p * 5.0) + 0.12 * noise2(p * 17.0);
@@ -808,6 +912,21 @@ FN Ground readGround(float2 p, WORLD_ARGS) {
         ground.front = shape * exp(-line * line) * step(reveal, 0.995);
     }
     return ground;
+}
+
+// Whether a closed ring's border runs through a square, from 0 to 1 as it is drawn.
+FN float ringThrough(int2 cell, WORLD_ARGS) {
+    float4 g = GROUND(cell);
+    float shown = (int(g.z + 0.5) & 15) != 0 ? g.w : 0.0;
+    g = GROUND(cell - int2(1, 0));
+    if ((int(g.z + 0.5) & 1) != 0) { shown = max(shown, g.w); }
+    g = GROUND(cell - int2(0, 1));
+    if ((int(g.z + 0.5) & 2) != 0) { shown = max(shown, g.w); }
+    g = GROUND(cell - int2(1, 1));
+    if ((int(g.z + 0.5) & 4) != 0) { shown = max(shown, g.w); }
+    g = GROUND(cell + int2(1, -1));
+    if ((int(g.z + 0.5) & 8) != 0) { shown = max(shown, g.w); }
+    return smoothstep(0.0, 0.5, shown);
 }
 
 // Coverage of a line of half width `half2` whose centre is `away` from the pixel.
@@ -918,6 +1037,9 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
     s.albedo *= 1.0 - 0.42 * groove;
     s.albedo = mix(s.albedo, float3(0.215, 0.200, 0.180) * bold, clamp(seam * (0.35 + 0.55 * middle2) * bold * (1.0 - 0.5 * map), 0.0, 1.0));
 
+    // Every square must be easy to find, also in the dark round the battle.
+    s.emission += float3(1.0, 0.80, 0.55) * 0.026 * seam * battle(WORLD_PASS) * (1.0 - vigil) * (1.0 - brood);
+
     // Water stands in the low places and holds the sky.
     float wetness = smoothstep(0.52, 0.80, noise2(spot * 0.33 + 21.0) * 0.70 + noise2(spot * 1.3 + 5.0) * 0.30) * (1.0 - vigil) * (1.0 - brood);
     float water = smoothstep(0.0, 0.016 + width * 0.3, wetness * 0.70 - height * 0.64 + 0.05 * (noise2(spot * 5.0) - 0.5)) * (1.0 - 0.5 * seam);
@@ -943,12 +1065,13 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
     slope = mix(slope, swell, water);
     s.normal = normalize(float3(slope.x, 1.0, slope.y));
     s.rough = mix(s.rough, 0.05, water);
+    s.rough = mix(s.rough, max(s.rough, 0.88), U.access.w * (1.0 - water));
     s.albedo *= 1.0 - 0.72 * water;
     s.occlusion = mix(s.occlusion, 1.0, water);
 
     if (vigil > 0.0) {
-        // Mended: pale, whole stone.
-        s.albedo = mix(s.albedo, min(s.albedo * 2.3 + float3(0.150, 0.144, 0.132), float3(0.62)), vigil);
+        // Mended: pale, whole stone, but never as bright as the soldiers who won it.
+        s.albedo = mix(s.albedo, min(s.albedo * 1.75 + float3(0.088, 0.078, 0.062), float3(0.44, 0.41, 0.36)) * (1.0 - 0.25 * map), vigil);
         s.rough = mix(s.rough, 0.55, vigil * (1.0 - stud));
     }
 
@@ -964,7 +1087,7 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
     float4 b = CELL_B(int2(cell));
     int kind = int(a.x + 0.5);
     // A spectre fights on in its stone body, so its mark on the ground comes back.
-    float living = a.y * max(1.0 - a.z, a.w);
+    float living = a.y * max(1.0 - a.z, a.w) * (1.0 + min(b.z, 0.0));
     float turnAngle = ATAN2(local.y, local.x);
     // Glows drawn for one square end before the next one begins.
     float inside2 = smoothstep(0.50, 0.41, max(off.x, off.y));
@@ -977,8 +1100,15 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
     }
     // Whoever stands alone is quieter than a chain.
     float loud = living * mix(0.60, 1.0, linked) * (1.0 - map);
+    // The last fighter to arrive: its own sign is heavier, and slowly swells and fades.
+    float2 toLast = abs(cell - U.turn.xy);
+    float last = U.turn.z > 0.5 && max(toLast.x, toLast.y) < 0.5 ? 1.0 - U.access.w : 0.0;
+    float swell2 = last * (0.70 + 0.30 * sin(U.time.x * 1.8) * (1.0 - U.time.z));
+    loud = max(loud, last * living * (1.0 - map)) * (1.0 + 0.9 * swell2);
     if (kind == 1 && living > 0.0) {
-        float ring = hairline(abs(middleAway - 0.400), 0.0095, width);
+        // A closed ring's border joins its soldiers already.
+        if (last < 1.0 && abs(middleAway - 0.400) < 0.16) { loud *= 1.0 - (1.0 - last) * ringThrough(int2(cell), WORLD_PASS); }
+        float ring = hairline(abs(middleAway - 0.400), 0.0095 + 0.0060 * last, width);
         float around = 0.86 + 0.40 * sin(turnAngle + 2.4);
         s.emission += GILT * ring * loud * around * (1.75 + 5.0 * b.y);
         haze += GILT * loud * inside2 * 0.13 * exp(-abs(middleAway - 0.400) * 20.0);
@@ -993,7 +1123,7 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
         float tooth = abs(fract(along * 2.5 + hash1(cell + piece)) * 2.0 - 1.0);
         float radius = 0.375 + 0.055 * tooth + 0.022 * (hash1(cell * 1.7 + piece * 5.1) - 0.5);
         float taper = smoothstep(0.03, 0.22, along) * smoothstep(0.90, 0.66, along);
-        float crown = hairline(abs(middleAway - radius), 0.0165 * taper + 0.0005, width) * step(0.02, taper);
+        float crown = hairline(abs(middleAway - radius), (0.0165 + 0.0070 * last) * taper + 0.0005, width) * step(0.02, taper);
         s.albedo *= 1.0 - 0.78 * living * smoothstep(0.47, 0.34, middleAway) * (1.0 - brood);
         s.emission += molten(0.92) * crown * loud * (1.25 + 2.2 * b.y);
         haze += EMBER * loud * inside2 * 0.16 * exp(-abs(middleAway - 0.40) * 18.0);
@@ -1038,13 +1168,14 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
         float heat = smoothstep(gap + 0.02 + width * 1.5, 0.0, crack);
         float3 fire = molten(heat * (0.25 + 0.65 * smoothstep(0.2, 0.8, flow))) * 0.95;
         fire += EMBER * 0.10 * exp(-crack * 8.0) * (0.15 + 1.2 * flow * flow);
-        s.emission += fire * brood;
+        // From far off the crust goes quiet, so that living monsters burn brightest.
+        s.albedo *= 1.0 - 0.45 * map * brood;
+        s.emission += fire * brood * (1.0 - 0.75 * map);
     }
     if (vigil > 0.0) {
-        // White gold fills the cut lines: the joints, and a small ring round each stud. It never moves.
-        float carved = max(hairline(toJoint.x, 0.011, width), hairline(toJoint.y, 0.011, width)) * step(0.105, studAway);
-        float arc = hairline(abs(studAway - 0.105), 0.008, width);
-        s.emission += float3(1.0, 0.76, 0.47) * max(carved, arc) * vigil * 1.55;
+        // White gold lies quietly in the joints. It never moves.
+        float carved = max(hairline(toJoint.x, 0.010, width), hairline(toJoint.y, 0.010, width));
+        s.emission += float3(1.0, 0.76, 0.47) * carved * vigil * 0.75;
         haze += CORONA * (0.012 + 0.070 * exp(-joint * 13.0)) * vigil;
     }
 
@@ -1055,7 +1186,8 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
         // Exaggerated parallax, so that even a small puddle holds some cloud.
         float3 held = skyImage(normalize(bounce + float3(spot.x, 0.0, spot.y) * 0.22), 0.5, WORLD_PASS);
         float3 sky = mix(float3(dot(held, float3(0.3, 0.6, 0.1))), held, 0.35);
-        sky = sky * sky * 0.17 * (1.0 - 0.75 * U.hero.x) + titleFire(bounce, 0.1, WORLD_PASS);
+        sky = sky * sky * 0.17 * (1.0 - 0.75 * U.hero.x) * (1.0 - 0.85 * U.access.w) + titleFire(bounce, 0.1, WORLD_PASS)
+            + float3(0.026, 0.009, 0.005) * U.access.w;
         // Whoever stands behind the water shows in it, as a dark shape or a burning one.
         float lean2 = length(bounce.xz) / max(bounce.y, 0.1);
         float2 away = normalize(bounce.xz + 0.0001);
@@ -1091,7 +1223,7 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
     addLink(right2.y, 1.0 - f.x, crooked, whole, width, smoothLink, brokenLink);
     addLink(here.z, abs(f.x - f.y) * 0.7071, crooked, whole, width, smoothLink, brokenLink);
     addLink(right2.w, abs(1.0 - f.x - f.y) * 0.7071, crooked, whole, width, smoothLink, brokenLink);
-    float between = smoothstep(0.395, 0.415, middleAway);
+    float between = smoothstep(0.395, 0.415, middleAway) * (1.0 + min(b.z, 0.0));
     color = mix(color, GILT * 0.95, smoothLink * between);
     color = mix(color, molten(0.80) * 0.62, brokenLink * between);
 
@@ -1104,17 +1236,19 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
         float crown = clamp((middleAway - 0.335) / width + 0.5, 0.0, 1.0) * clamp((tear - 0.045) / width + 0.5, 0.0, 1.0);
         float3 sign2 = kind == 1 ? mix(float3(0.62, 0.55, 0.42), float3(0.02), heart) : mix(float3(0.006), float3(1.35, 0.36, 0.060), crown);
         // The stone still shows through, so the sign lies on the ground instead of the screen.
-        color = mix(color, sign2 * (0.62 + 1.9 * dot(slab.rgb, float3(0.333))), disc);
+        color = mix(color, sign2 * (0.62 + 1.9 * dot(slab.rgb, float3(0.333))) * (1.0 + 0.7 * swell2), disc);
     }
 
     // Borders: a clean line of light, or a molten seam that wanders and breathes.
-    float wire = hairline(ground.border.x, 0.032, width);
+    // Captures that touch are one region: what parts them is only a trace.
+    float2 edge2 = float2(1.0) - 0.80 * ground.within;
+    float wire = hairline(ground.border.x, 0.032, width) * edge2.x;
     color = mix(color, GILT * 2.7, wire);
-    haze += GILT * (0.17 * exp(-ground.border.x * 15.0) + 0.030 * exp(-ground.border.x * 4.5));
+    haze += GILT * edge2.x * (0.17 * exp(-ground.border.x * 15.0) + 0.030 * exp(-ground.border.x * 4.5));
     float wander = noise2(spot * 9.0 + U.time.x * 0.15 * (1.0 - U.time.z));
-    float molt = hairline(ground.border.y, 0.020 + 0.022 * wander, width);
+    float molt = hairline(ground.border.y, 0.020 + 0.022 * wander, width) * edge2.y;
     color = mix(color, molten(0.74 + 0.35 * wander) * 1.4, molt);
-    haze += EMBER * (0.30 * exp(-ground.border.y * 13.0) + 0.05 * exp(-ground.border.y * 4.5));
+    haze += EMBER * edge2.y * (0.30 * exp(-ground.border.y * 13.0) + 0.05 * exp(-ground.border.y * 4.5));
     color += CORONA * 1.3 * ground.front.x + molten(0.90) * 0.40 * ground.front.y;
 
     if (b.x > 0.0) {
@@ -1150,13 +1284,9 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
         color = mix(color, float3(1.0, 0.76, 0.46) * (1.05 + 0.45 * beat * strong), max(frame, bracket));
         haze += lit * 0.05 * exp(-abs(inner) * 16.0) * strong;
     }
-    if (U.turn.z > 0.5) {
-        // The last fighter to arrive: the four corners of its slab, quiet and still.
-        float2 from = abs(spot - U.turn.xy);
-        float reach = max(from.x, from.y);
-        float corner = hairline(abs(reach - 0.445), 0.011 * bold, width) * step(0.32, min(from.x, from.y)) * step(reach, 0.5);
-        if (U.access.y > 0.5) { corner = hairline(abs(reach - 0.445), 0.014 * bold, width); }
-        color = mix(color, float3(0.92, 0.80, 0.62) * 1.1, corner * (1.0 - b.z));
+    if (last > 0.5 && U.access.y > 0.5) {
+        // Without colour to go by, the last fighter's slab has a frame as well.
+        color = mix(color, float3(1.0, 0.88, 0.68), hairline(abs(max(off.x, off.y) - 0.445), 0.014 * bold, width) * (1.0 - max(b.z, 0.0)));
     }
     if (U.pulse.z >= 0.0) {
         float3 tint = U.pulse.w < 0.5 ? CORONA : (U.pulse.w < 2.5 ? EMBER * 1.5 : CORONA * 0.7);
@@ -1168,9 +1298,12 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
         // Reduce Motion: no travel, only this light, fading more slowly.
         float fade = exp(-age * mix(7.0, 3.5, U.time.z));
         fade *= mix(1.0, 0.35 * smoothstep(0.0, 0.15, age), U.access.z);
-        color += tint * fade * 0.8 / (1.0 + 3.0 * dot(away, away));
+        // The first fighter of a side only lifts ash: the pool of light flares instead.
+        color += tint * fade * 0.8 * step(U.pulse.w, 3.5) / (1.0 + 3.0 * dot(away, away));
     }
     float buried = mix(1.0, 0.03, pit);
+    // On the winning screen the light closes in on the last ring.
+    buried *= 1.0 - 0.65 * U.access.w * smoothstep(U.capture.z + 0.5, U.capture.z + 1.7, length(p.world.xz - U.capture.xy));
     return addAir(color * buried, p.world, WORLD_PASS) + hushed(haze * buried, p.world.xz, WORLD_PASS);
 }
 

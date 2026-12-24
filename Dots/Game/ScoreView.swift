@@ -36,7 +36,7 @@ struct ScoreView: View {
                     Text(target, format: .number)
                         .font(.display(25, relativeTo: .title2))
                         .foregroundStyle(Theme.bone)
-                        .shadow(color: Theme.void, radius: 4)
+                        .shade()
                         .accessibilityLabel("First to \(target)")
                     ScoreLine(player: .red, score: scores[.red, default: 0], target: target, delay: delay)
                 }

@@ -142,6 +142,18 @@ function buildMaps(state) {
   return { cellA, cellB, ground, links: linkUp(cellA, ground), stones };
 }
 
+/// The box around every fighter, as its middle and half its size: where the battle is lit.
+function around(state) {
+  const spots = [
+    ...(state.dots ?? []).map(([x, y]) => [x, y]),
+    ...[...readStones(state).values()].filter((stone) => stone.kind < 3).map((stone) => stone.spot),
+  ];
+  if (!spots.length) return [...(state.camera?.center ?? [0, 0]), 0, 0];
+  const low = [0, 1].map((k) => Math.min(...spots.map((spot) => spot[k])));
+  const high = [0, 1].map((k) => Math.max(...spots.map((spot) => spot[k])));
+  return [(low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (high[0] - low[0]) / 2, (high[1] - low[1]) / 2];
+}
+
 /// Links from each living fighter to its neighbours east, south, south-east and south-west:
 /// above zero for the Vigil, below for the Brood. A closed ring's own border stands in for its links.
 function linkUp(cellA, ground) {
@@ -225,9 +237,10 @@ function buildUniforms(state, width, height) {
     mood: state.mood ?? [1.0, 0.8, 0.56, 1],
     mood2: state.mood2 ?? [0.42, 0.52, 0.68, 0.08],
     sun: [...toSun, sun[3] ?? 3],
-    hero: state.hero ?? [0, 0, 0, 0],
+    hero: state.hero ?? [0, 0, 0, 1],
     access: state.access ?? [0, 0, 0, 0],
     capture: state.capture ?? [0, 0, 0, -1],
+    pool: state.pool ?? around(state),
   };
 }
 
@@ -381,7 +394,7 @@ async function placeUnits(gl, state, maps) {
     const pose = row(made.about, extra.clip ?? 'idle', extra.at ?? (state.time ?? 0) * (0.9 + 0.2 * seed) + seed * 9);
     const stone = extra.stone ?? f.a[2];
     add(look, [f.x, extra.lift ?? 0, f.y, turn, pose, pose, 1, 1.05 + 0.08 * chance(f.x, f.y, 4),
-      stone, f.a[3], f.b[0], f.a[1], f.a[0], seed, f.b[1], extra.linked ?? 0]);
+      stone, f.a[3], f.b[0], f.a[1], f.a[0], seed, f.b[1], extra.linked ?? Math.min(f.b[2], 0)]);
   }
   // Dressing between the crossings, away from anyone's feet, as the app scatters it.
   for (const [i, name] of (state.scatter ?? []).entries()) {

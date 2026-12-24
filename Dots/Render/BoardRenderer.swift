@@ -729,6 +729,7 @@ private struct FrameWork {
     private let instances: any MTLBuffer
     private let uniforms: BoardUniforms
     private let darkness: Float
+    private let rest: Float
     private let sparks: Int
 
     /// Takes in the stage as it is now. Nil when memory runs out.
@@ -755,6 +756,7 @@ private struct FrameWork {
             width: textures.sceneWidth, height: textures.sceneHeight, quality: quality, seed: seed,
             shadowTexels: shadow.width)
         darkness = Float(stage.darkness)
+        rest = Float(stage.rest)
         sparks = [400, 900, 1_400][min(max(quality, 0), 2)]
     }
 
@@ -875,7 +877,7 @@ private struct FrameWork {
         var lens = uniforms.lens
         lens.z = Float(textures.width)
         lens.w = Float(textures.height)
-        var finish = FinishUniforms(lens: lens, time: uniforms.time, access: uniforms.access, fade: SIMD4(darkness, 0, 0, 0))
+        var finish = FinishUniforms(lens: lens, time: uniforms.time, access: uniforms.access, fade: SIMD4(darkness, rest, 0, 0))
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentBytes(&finish, length: MemoryLayout<FinishUniforms>.stride, index: 0)
         encoder.setFragmentTexture(textures.sharpest, index: 0)
