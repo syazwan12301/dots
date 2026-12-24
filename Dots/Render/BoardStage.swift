@@ -497,7 +497,8 @@ final class BoardStage {
             let isGhost = board.ghosts.contains(point)
             let hasBounty = board.bounties.contains(point)
             if piece.isGhost != isGhost || piece.hasBounty != hasBounty { changed.insert(point) }
-            piece.setGhost(isGhost, at: clock)
+            // The spirit follows the flame that tears out of the stone.
+            piece.setGhost(isGhost, at: clock + (spell?.skill == .ghost ? 0.15 : 0))
             piece.setBounty(hasBounty, at: clock)
             piece.setCaptured(board.isCaptured(point), at: clock + (dims[point] ?? 0), clips: clips(of: piece.model))
             if !isAnimated { piece.settle() }
@@ -761,6 +762,12 @@ final class BoardStage {
             if spell?.skill == .bomb, let center = spell?.target { flinch(around: center) }
         }
 
+        if spell?.skill == .bounty, let target = spell?.target, var piece = pieces[target], !reducesMotion {
+            // The chains pull tight.
+            piece.play(.flinch, at: clock)
+            set(piece, at: target)
+        }
+
         for capture in gained.prefix(3) {
             celebrate(capture, on: old, prisoners: prisoners.count, delay: delay)
         }
@@ -820,7 +827,7 @@ final class BoardStage {
         }
     }
 
-    /// Souls of prisoners fly up to the score.
+    /// Souls of prisoners fly up to the score. `SoulFlight` counts the score up by the same times.
     private func release(_ prisoners: [Point], after delay: Double) {
         for (index, point) in prisoners.prefix(8).enumerated() {
             guard let side = board.dots[point] else { continue }
@@ -1434,6 +1441,9 @@ final class BoardStage {
             if let twist, left > 0, abs(point.spot.x - twist.center.x) <= 1, abs(point.spot.y - twist.center.y) <= 1 {
                 unit.instance.turnBack(by: left * .pi / 2, around: twist.center)
             }
+            if let blow, !reducesMotion, blow.spell.skill == .bomb, blow.spell.target == point, piece.kind != .wall {
+                Self.haul(&unit.instance, until: blow.time - clock)
+            }
             units.append(unit)
         }
         if let press, targets.isEmpty, pieces[press.point] == nil, !press.isFaded(at: clock) {
@@ -1447,6 +1457,15 @@ final class BoardStage {
         }
         player.addDebris(to: &units, at: clock, kinds: catalog.debris)
         return units
+    }
+
+    /// Whoever the bomb is meant for is pulled off his feet and trembles until it goes off.
+    private static func haul(_ instance: inout UnitInstance, until time: Double) {
+        let age = BoardTiming.cast - time
+        let rise = ((age - 0.08) / 0.3).clamped(to: 0...1)
+        let shake = ((age - 0.08) / 0.15).clamped(to: 0...1) * (Int(max(0, age) / 0.02).isMultiple(of: 2) ? 1 : -1)
+        instance.place.y += Float(0.24 * rise * (1.28 - 0.28 * rise))
+        instance.place.w += Float(shake * .pi / 20)
     }
 
     private static func crowdsTheScene(_ prop: PlacedUnit) -> Bool {

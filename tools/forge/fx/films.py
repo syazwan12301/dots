@@ -1,4 +1,4 @@
-"""The moving cells: smoke, flame and burst, from the gas simulation. Each yields its pictures as shape, heat, edge
+"""The moving cells: smoke from the gas simulation, a burst of thrown fire, and a drawn flame. Each yields its pictures as shape, heat, edge
 and light from above."""
 import numpy as np
 from PIL import Image

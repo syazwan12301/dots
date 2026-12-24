@@ -65,7 +65,7 @@ def check_unit(path):
         if i and l["maxHeightInPixels"] >= info["lods"][i - 1]["maxHeightInPixels"]:
             bad.append("levels of detail must go from large to small")
     triangles, clips = ALONE.get(name, (TRIANGLES, (*CLIPS, *ACTS)))
-    levels = len(triangles)
+    levels = 1 if name.startswith("debris-") else len(triangles)
     if len(info["lods"]) != levels:
         bad.append(f"{len(info['lods'])} levels of detail instead of {levels}")
     if not np.isfinite(v["position"]).all() or not np.isfinite(v["uv"]).all():
@@ -246,7 +246,7 @@ def check_ktx(path):
     block = (1, 1) if plain else BLOCKS.get(internal - 0x20 if srgb else internal)
     if order != 0x04030201 or not block:
         return [f"format {internal:#x} isn't one the game reads"], notes
-    if plain and os.path.basename(path) != "noise.ktx":
+    if plain and os.path.basename(path) != "fx_noise.ktx":
         bad.append("only noise may be uncompressed")
     color = path.endswith("_color.ktx")
     if color != srgb:
@@ -465,7 +465,7 @@ def main():
         names = {os.path.basename(p) for p in paths}
         sets = {SHARED.get(n.split("-")[0], n[:-5]) for n in names if n.endswith(".unit")}
         needed = [f"{name}_{kind}.ktx" for name in sorted(sets | {"ground", "mud"}) for kind in ("color", "normal", "orm")]
-        for name in needed + ["sky.ktx"]:
+        for name in needed + ["sky.ktx", "fx_noise.ktx", "fx_shapes.ktx"]:
             if name not in names:
                 failed += 1
                 print(f"FAIL {name} is missing")

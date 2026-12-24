@@ -56,6 +56,8 @@ struct BronzeButtonStyle: ButtonStyle {
     private struct BronzeBar: View {
         let configuration: Configuration
         @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @State private var glint: Date?
 
         var body: some View {
             let shape = CutPlate()
@@ -68,6 +70,7 @@ struct BronzeButtonStyle: ButtonStyle {
                 .frame(maxWidth: .infinity, minHeight: 56)
                 .shadow(color: Theme.corona.opacity(0.35), radius: 0, y: 1)
                 .background {
+                    // Lights the metal and leaves the letters dark.
                     ZStack {
                         shape.fill(LinearGradient(
                             stops: [
@@ -84,6 +87,10 @@ struct BronzeButtonStyle: ButtonStyle {
                         Rectangle()
                             .stroke(Theme.void.opacity(0.35), lineWidth: 1)
                             .padding(4.5)
+                        Glint(start: glint)
+                            .clipShape(shape)
+                        TouchLight(isPressed: configuration.isPressed, color: Theme.corona.opacity(0.4), radius: 150)
+                            .clipShape(shape)
                     }
                 }
                 .overlay {
@@ -94,13 +101,58 @@ struct BronzeButtonStyle: ButtonStyle {
                             startPoint: .top, endPoint: .bottom),
                         lineWidth: 1)
                 }
-                // Dark type needs the light, so pressing warms the bar instead of dimming it.
-                .brightness(configuration.isPressed ? 0.07 : 0)
+                .modifier(Struck(isPressed: configuration.isPressed))
                 .saturation(isEnabled ? 1 : 0)
                 .opacity(isEnabled ? 1 : 0.4)
                 .contentShape(.rect)
-                .animation(.easeOut(duration: 0.2), value: configuration.isPressed)
+                .animation(.easeOut(duration: 0.25), value: isEnabled)
+                .task(id: isEnabled && !reduceMotion) {
+                    guard isEnabled, !reduceMotion else { return }
+                    while (try? await Task.sleep(for: .seconds(MenuBeat.glintPause))) != nil { glint = .now }
+                }
         }
+    }
+}
+
+/// A slow light that crosses the main button now and then.
+private struct Glint: View {
+    let start: Date?
+
+    var body: some View {
+        Performed(start: start, length: MenuBeat.glint.end) { time in
+            if let time {
+                let place = MenuBeat.glint(time)
+                LinearGradient(
+                    stops: [
+                        .init(color: Theme.corona.opacity(0), location: 0),
+                        .init(color: Theme.corona.opacity(0.36 * MenuBeat.glintLight(time)), location: 0.5),
+                        .init(color: Theme.corona.opacity(0), location: 1)
+                    ],
+                    startPoint: UnitPoint(x: place - 0.16, y: 0.2), endPoint: UnitPoint(x: place + 0.16, y: 0.8))
+                    .blendMode(.plusLighter)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// Gives under the finger, and rings like struck metal when it's let go.
+struct Struck: ViewModifier {
+    let isPressed: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var release: Date?
+
+    func body(content: Content) -> some View {
+        Performed(start: release, length: MenuBeat.releaseLight.end) { time in
+            content
+                .brightness(0.1 * (time.map(MenuBeat.releaseLight.callAsFunction) ?? 0))
+                .scaleEffect(time.map(MenuBeat.releaseSize.callAsFunction) ?? 1)
+        }
+        .scaleEffect(isPressed && !reduceMotion ? MenuBeat.pressedSize : 1)
+        // The release takes over at once from where the press left it.
+        .animation(isPressed ? .easeOut(duration: 0.08) : nil, value: isPressed)
+        .onChange(of: isPressed) { release = isPressed || reduceMotion ? nil : .now }
     }
 }
 
@@ -127,6 +179,8 @@ struct QuietButtonStyle: ButtonStyle {
                         .fill(Theme.bronze.opacity(configuration.isPressed || contrast == .increased ? 1 : 0.75))
                         .frame(height: contrast == .increased ? 2 : 1)
                 }
+                .background { TouchLight(isPressed: configuration.isPressed, color: Theme.bronze.opacity(0.45), radius: 90) }
+                .modifier(Struck(isPressed: configuration.isPressed))
                 .opacity(isEnabled ? 1 : 0.45)
                 .contentShape(.rect)
                 .animation(.easeOut(duration: 0.2), value: configuration.isPressed)
@@ -161,15 +215,21 @@ struct IconButton: View {
             configuration.label
                 .foregroundStyle(configuration.isPressed ? Theme.corona : Theme.bone.opacity(0.85))
                 .shadow(color: Theme.void.opacity(0.8), radius: 6)
+                .background { TouchLight(isPressed: configuration.isPressed, color: Theme.bronze.opacity(0.5), radius: 30) }
                 .opacity(isEnabled ? 1 : 0.4)
                 .animation(.easeOut(duration: 0.2), value: configuration.isPressed)
         }
     }
 }
 
-/// An inlaid bronze line that fades out at both ends.
+/// An inlaid bronze line that fades out at both ends. It draws itself from the middle.
 struct Hairline: View {
+    /// How long it waits before it draws itself.
+    var delay = 0.0
+
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isDrawn = false
 
     var body: some View {
         let strength = contrast == .increased ? 1 : 0.65
@@ -182,6 +242,10 @@ struct Hairline: View {
             ],
             startPoint: .leading, endPoint: .trailing)
             .frame(height: contrast == .increased ? 2 : 1)
+            .scaleEffect(x: isDrawn || reduceMotion ? 1 : 0)
+            .onAppear {
+                withAnimation(.arriving(0.6).delay(delay)) { isDrawn = true }
+            }
             .accessibilityHidden(true)
     }
 }

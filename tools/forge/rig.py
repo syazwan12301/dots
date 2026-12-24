@@ -159,10 +159,21 @@ def bind(ob, armature, skip=("root", "prop.L", "prop.R", "jaw"), smooth=1):
         np.add.at(count, a, 1)
         np.add.at(count, b, 1)
         table = total / count[:, None]
-    _store(ob, names, table)
+    _store(ob, names, apart(names, table))
     if not any(m.type == "ARMATURE" for m in ob.modifiers):
         ob.modifiers.new("rig", "ARMATURE").object = armature
     return ob
+
+
+def apart(names, table, stray=0.15):
+    """An arm and a leg never share skin, but a hand that hangs beside a foot at rest pulls at it a little, and stretches it later."""
+    arm, leg = (np.array([n.split(".")[0] in part for n in names]) for part in
+                (("upper_arm", "forearm", "hand", "fingers", "thumb"), ("thigh", "shin", "foot", "toes")))
+    table = np.array(table, float)
+    a, b = table[:, arm].sum(1), table[:, leg].sum(1)
+    table[np.ix_((a < b) & (a < stray), arm)] = 0
+    table[np.ix_((b < a) & (b < stray), leg)] = 0
+    return table
 
 
 def _near(ob, armature, bones):

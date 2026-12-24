@@ -35,11 +35,7 @@ struct Seal: View {
         }
         .frame(width: size, height: size)
         .shadow(color: color.opacity(look == .lit ? 0.5 : 0), radius: size * 0.12)
-        .overlay {
-            if isSelected {
-                Circle().strokeBorder(Theme.bone, lineWidth: 1).padding(-size * 0.1)
-            }
-        }
+        .overlay { LockRing(size: size, isLocked: isSelected) }
         .scaleEffect(isSelected ? 1.16 : 1)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: isSelected)
         .animation(.easeOut(duration: 0.3), value: look)

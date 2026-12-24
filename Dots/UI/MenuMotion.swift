@@ -9,7 +9,7 @@ private struct SmokeWipe: ViewModifier, Animatable {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    var animatableData: Double {
+    nonisolated var animatableData: Double {
         get { gone }
         set { gone = newValue }
     }
@@ -45,8 +45,9 @@ final class Passage {
     var way = Way.deeper
 }
 
-/// Words come and go with the camera: going deeper, the old ones pass by it and the new ones
-/// come towards it. Going back, it's the other way round.
+/// Words come and go with the camera. Going deeper, the old ones pass by it. Going back, they
+/// return from beside it. Nothing ever gets smaller than the screen, or the shade behind the
+/// words would end before its edge.
 private struct PassageTransition: Transition {
     let passage: Passage
 
@@ -57,12 +58,10 @@ private struct PassageTransition: Transition {
     /// Read at the moment it's needed: a view that leaves was drawn before the way was known.
     private func size(in phase: TransitionPhase) -> Double {
         switch (phase, passage.way) {
-        case (.identity, _): 1
-        case (.willAppear, .back): 1.04
-        case (.willAppear, _): 0.97
-        case (.didDisappear, .back): 0.97
-        case (.didDisappear, .deeper): 1.05
-        case (.didDisappear, .dive): 1.12
+        case (.willAppear, .back): 1.05
+        case (.didDisappear, .deeper): 1.06
+        case (.didDisappear, .dive): 1.14
+        default: 1
         }
     }
 }

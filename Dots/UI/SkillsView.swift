@@ -7,6 +7,8 @@ struct SkillsView: View {
     let onBack: () -> Void
 
     @State private var player: Player
+    /// The skill just taken, while it's stamped into its slot.
+    @State private var taken: (skill: Skill, date: Date)?
     @AppStorage(StorageKey.skills) private var blackLoadout = Loadout.standard
     @AppStorage(StorageKey.redSkills) private var redLoadout = Loadout.standard
 
@@ -23,6 +25,8 @@ struct SkillsView: View {
             if player == .black { blackLoadout = newValue } else { redLoadout = newValue }
         }
     }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var isTaken: Bool { loadout.skills.contains(shown) }
     private var light: Color { Theme.color(for: player) }
@@ -91,11 +95,13 @@ struct SkillsView: View {
             let skill = loadout.skills[index]
             Button { remove(skill) } label: {
                 Seal(skill: skill, look: .lit, color: light, size: size)
+                    .stamped(at: taken?.skill == skill ? taken?.date : nil, size: size)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text("Slot \(index + 1), \(Text(skill.title))"))
             .accessibilityHint("Removes it")
-            .transition(.opacity)
+            // The stamp is its entrance.
+            .transition(.asymmetric(insertion: reduceMotion ? .opacity : .identity, removal: .opacity))
         } else {
             Seal(skill: nil, look: .empty, size: size)
                 .accessibilityElement()
@@ -178,7 +184,10 @@ struct SkillsView: View {
         }
         .frame(maxWidth: .infinity)
         .id(shown)
-        .transition(.opacity)
+        // One after the other, or two names would overlap.
+        .transition(.asymmetric(
+            insertion: .opacity.animation(.easeOut(duration: 0.22).delay(0.1)),
+            removal: .opacity.animation(.easeIn(duration: 0.1))))
         .animation(.easeOut(duration: 0.25), value: shown)
     }
 
@@ -192,6 +201,7 @@ struct SkillsView: View {
             remove(skill)
         } else {
             loadout.equip(skill)
+            taken = (skill, .now)
             Feedback.shared.play(.confirm)
         }
     }

@@ -66,7 +66,7 @@ struct SetupView: View {
                 .font(isStacked ? .ui(.subheadline) : .display(23, relativeTo: .title2))
                 .foregroundStyle(Theme.bone.opacity(isStacked ? 0.78 : 0.85))
                 .fixedSize()
-            number(size: 72 * layout.scale)
+            number(size: (isStacked ? 72 : 60) * layout.scale)
                 .frame(minWidth: isStacked ? 96 : nil)
         }
     }
@@ -125,9 +125,7 @@ struct SetupView: View {
                 .foregroundStyle(value == target ? Theme.corona : Theme.bone.opacity(0.75))
                 .shadow(color: Theme.void, radius: 5)
                 .overlay(alignment: .bottom) {
-                    Rectangle()
-                        .fill(Theme.bronze)
-                        .frame(height: value == target ? 1.5 : 0)
+                    ChosenLine(isChosen: value == target)
                         .offset(y: 2)
                 }
                 .frame(width: 46 * layout.controlScale, height: 46 * layout.controlScale)
@@ -205,7 +203,7 @@ struct SetupView: View {
 
     // MARK: - Terms
 
-    private var rowHeight: CGFloat { layout.isShort ? 52 : 58 }
+    private var rowHeight: CGFloat { layout.isShort ? 52 : 54 }
 
     private var terms: some View {
         VStack(spacing: 0) {

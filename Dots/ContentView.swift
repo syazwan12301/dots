@@ -42,6 +42,11 @@ struct ContentView: View {
     /// The skill open in Skills. The scene can act it out from here.
     @State private var chosenSkill = Skill.clone
     @State private var firstPlayer = Player.black
+    /// The lord who fell since the Trials were last open. His seal cracks there.
+    @State private var fallen: Int?
+    /// When the giant or a lord last roared.
+    @State private var roar: Date?
+    @State private var passage = Passage()
 
     init(path: [Screen] = []) {
         _path = State(initialValue: path)
@@ -74,6 +79,7 @@ struct ContentView: View {
                     }
                 }
                 .id(legibilityWeight)
+                .background { TouchWatcher().accessibilityHidden(true) }
                 .onChange(of: scene(size: size), initial: true) { _, scene in show(scene) }
             }
             .dynamicTypeSize(...DynamicTypeSize.accessibility3)
@@ -81,7 +87,10 @@ struct ContentView: View {
         .background(Theme.void)
         .statusBarHidden()
         .preferredColorScheme(.dark)
-        .task { await store.load() }
+        .task {
+            stage.onRoar = { roar = .now }
+            await store.load()
+        }
         .onChange(of: scenePhase, initial: true) {
             if scenePhase == .active {
                 Feedback.shared.updateMusic()
@@ -98,6 +107,7 @@ struct ContentView: View {
         }
         .onChange(of: match?.hasBeatenTrial) {
             guard let match, match.hasBeatenTrial, let trial = match.options.trial else { return }
+            if !progress.beaten.contains(trial.id) { fallen = trial.id }
             progress.beat(trial.id)
         }
     }
@@ -112,18 +122,18 @@ struct ContentView: View {
                 onNextTrial: match.options.trial == nil ? nil : { playNextTrial() },
                 onExit: leave)
                 .id(ObjectIdentifier(match))
-                .transition(.interface)
+                .transition(.passage(passage))
         } else {
             FirstMatchView(stage: stage, isPaused: isPaused, onDone: finishLearning)
-                .transition(.interface)
+                .transition(.passage(passage))
         }
     }
 
     private func home(size: CGSize) -> some View {
         HomeView(
-            layout: MenuLayout(size: size), lead: lead, nextTrial: progress.next,
+            layout: MenuLayout(size: size), lead: lead, nextTrial: progress.next, roar: roar,
             onLead: followLead, onOpen: open)
-            .transition(.interface)
+            .transition(.passage(passage))
     }
 
     private func menu(_ screen: Screen, size: CGSize, isOverMatch: Bool) -> some View {
@@ -138,7 +148,7 @@ struct ContentView: View {
             .accessibilityAction(.escape, goBack)
             .simultaneousGesture(edgeSwipe)
             .id(screen)
-            .transition(.interface)
+            .transition(.passage(passage))
     }
 
     /// The rules are long text, and a board behind a menu is busier than the title scene.
@@ -153,7 +163,7 @@ struct ContentView: View {
         switch screen {
         case .trials:
             TrialsView(
-                layout: layout, progress: progress, selection: $chosenTrial,
+                layout: layout, progress: progress, selection: $chosenTrial, fallen: $fallen, roar: roar,
                 onSkills: { open(.skills(.black)) },
                 onFace: { start(GameModel(options: MatchOptions(trial: $0, skills: loadout.skills))) },
                 onBack: goBack)
@@ -240,6 +250,7 @@ struct ContentView: View {
         } else {
             Feedback.shared.play(.tap)
         }
+        passage.way = .deeper
         withAnimation {
             if isPlaying { cover.append(screen) } else { path.append(screen) }
         }
@@ -247,12 +258,14 @@ struct ContentView: View {
 
     private func goBack() {
         Feedback.shared.play(.back)
+        passage.way = .back
         withAnimation {
             if isPlaying { _ = cover.popLast() } else { _ = path.popLast() }
         }
     }
 
     private func learn() {
+        passage.way = .dive
         withAnimation { isLearning = true }
     }
 
@@ -275,6 +288,7 @@ struct ContentView: View {
     }
 
     private func start(_ model: GameModel) {
+        passage.way = .dive
         withAnimation {
             match = model
             isLearning = false
@@ -293,20 +307,12 @@ struct ContentView: View {
     /// Goes back to where the match was started.
     private func leave() {
         if path.last == .trials, let next = progress.next { chosenTrial = next.id }
+        passage.way = .back
         withAnimation {
             match = nil
             isLearning = false
             cover = []
         }
-    }
-}
-
-private extension AnyTransition {
-    /// The old words fade before the new ones appear, and the stage moves in between.
-    static var interface: AnyTransition {
-        .asymmetric(
-            insertion: .opacity.animation(.easeOut(duration: 0.4).delay(0.3)),
-            removal: .opacity.animation(.easeOut(duration: 0.22)))
     }
 }
 

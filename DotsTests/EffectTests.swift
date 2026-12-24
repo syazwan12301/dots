@@ -331,6 +331,20 @@ struct EffectTests {
         #expect(heard.count == 1 && abs((heard.first ?? 0) - 1.9) < 0.3, "\(heard)")
     }
 
+    @Test func theBombPullsItsTargetOffTheGround() {
+        let stage = stage()
+        var board = Board(target: 50, skills: [.bomb])
+        play(capture + [(3, 0)], on: &board, stage)
+        stage.finishMovements()
+        func heights() -> [Float] {
+            stage.units().filter { $0.model.isFighter }.map(\.instance.place.y).sorted()
+        }
+        use(.bomb, at: Point(column: 1, row: 1), on: &board, stage)
+        for _ in 0..<7 { stage.advance(by: 0.05) }
+        let now = heights()
+        #expect((now.last ?? 0) > 0.15 && now.dropLast().allSatisfy { $0 < 0.05 }, "\(now)")
+    }
+
     @Test func aFinishedMatchEndsWithItsOwnEffect() {
         let stage = stage()
         var board = Board(target: 1)

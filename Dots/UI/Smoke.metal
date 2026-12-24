@@ -25,7 +25,9 @@ static float smokeNoise(float2 p) {
     float cloud = smokeNoise(p) * 0.55 + smokeNoise(p * 2.3 + 7.0) * 0.28 + smokeNoise(p * 5.1 + 3.0) * 0.17;
     float along = clamp((position.x - bounds.x) / max(bounds.z, 1.0), 0.0, 1.0);
     float thickness = cloud * 0.72 + along * 0.28;
-    float cut = gone * 1.2 - 0.1;
+    // The noise is mostly of middling thickness, so the middle is walked through slowly.
+    float s = gone * 2.0 - 1.0;
+    float cut = 0.5 + 0.6 * mix(s, s * s * s, 0.6);
     float left = smoothstep(cut, cut + 0.1, thickness);
     float edge = (1.0 - smoothstep(cut + 0.06, cut + 0.24, thickness)) * clamp(gone * 6.0, 0.0, 1.0);
     half3 glow = half3(1.0h, 0.45h, 0.17h) * color.a;

@@ -177,6 +177,7 @@ def feather():
     split = step(0.60, 0.70, lattice(slant * 9 + np.where(x < 0, 3, 17), np.where(x < 0, 0.5, 5.5) + 0 * x, 91)) * step(0.15, 0.6, np.abs(x) / half)
     body = step(1.0, 0.86, np.abs(x) / half + 0.10 * barb) * (1 - split)
     quill = np.exp(-((x / (0.016 * (1.15 - u))) ** 2)) * step(0, 0.02, u) * step(1, 0.96, u)
+    body, quill = (part * (np.abs(Y) < 0.89) for part in (body, quill))
     shape = np.clip(body * (0.45 + 0.40 * barb) + quill, 0, 1)
     return shape, np.clip(quill + body * 0.35 * step(0.6, 1, np.abs(x) / half), 0, 1), np.clip(body * (1 - np.abs(x) / half) + quill, 0, 1) * (1 - 0.4 * u)
 
@@ -201,7 +202,7 @@ def wisp():
 
 def slash_body(reach, seed, hairs):
     """The geometry bends the strip and tapers both ends, so this fills it, and only tears it."""
-    u, v = np.clip((X + 0.97) / 1.94, 0, 1), np.clip((0.95 - Y) / 1.90, 0, 1)
+    u, v = np.clip((X + 0.97) / 1.94, 0, 1), np.clip((0.95 - Y) / 1.90, -0.1, 1)
     v = v + 0.018 * np.sin(u * 5.0 + seed) * v  # no ruled lines
     hair = bristles(v, u, seed, hairs)
     d = v / reach
@@ -276,17 +277,57 @@ def claw():
 
 
 def fang():
-    """One tooth of the jaw that closes on Devour: root below, tip above, grooved and chipped."""
+    """One tooth of the jaw that closes on prey: broken black slag, snapped in steps, with the fire showing at its
+    edges and in a few cracks. Big forms only, as it is seen small and nine at a time."""
     u = np.clip((Y + 0.90) / 1.80, 0, 1)
-    spine = -0.20 + 0.52 * u**2.1
-    half = 0.36 * (1 - u) ** 0.80 * (1 + 0.16 * np.exp(-(((u - 0.10) / 0.07) ** 2))) + 1e-4
-    chip = (fbm(X * 7 + 5, Y * 7 + 5, 151, 4) - 0.5) * 0.16
-    side = (X - spine) / half
-    body = step(1.0, 0.94, np.abs(side) + chip * step(0.05, 0.5, 1 - u)) * (u > 0.004) * (u < 0.998)
-    groove = ridge(side * 2.4 + 6, u * 0.9 + 6, 153, 3)
-    form = np.clip(0.30 + 0.55 * np.sqrt(np.clip(1 - (side + 0.35) ** 2 * 0.62, 0, 1)) + 0.30 * (groove - 0.5), 0, 1)
-    hot = np.exp(-(((side - 0.86) / 0.16) ** 2)) * step(0, 0.35, u) + 0.8 * step(0.80, 1.0, u) + step(0.62, 0.78, groove) * step(0.55, 0, u) * 0.7
-    return body * form, np.clip(hot, 0, 1) * body, body * np.clip(0.25 + 0.75 * (1 - np.abs(side)), 0, 1) * (1 - 0.65 * u)
+    spine = -0.14 + 0.62 * u**2.0
+
+    def profile(steps, seed):
+        # Straight runs between corners, and ledges where a piece broke off.
+        rng = np.random.default_rng(seed)
+        at = np.linspace(0, 1, 15) + np.r_[0, rng.uniform(-0.022, 0.022, 13), 0]
+        out = 0.70 * (1 - at) ** 0.86 + np.r_[0, rng.uniform(-0.034, 0.034, 13) * (1.1 - at[1:-1]), 0]
+        width_ = np.interp(u, at, out)
+        for ledge, deep in steps:
+            slope = np.clip((u - ledge) / 0.30, 0, 1)
+            width_ = width_ - np.where(u > ledge, deep * (1 - slope), 0) + np.where(u <= ledge, deep * 0.45 * np.clip(1 - (ledge - u) / 0.12, 0, 1), 0)
+        return np.maximum(width_, 0)
+
+    left, right = profile(((0.24, 0.11), (0.52, 0.09), (0.77, 0.05)), 151), profile(((0.36, 0.10), (0.64, 0.07)), 158)
+    x = X - spine
+    mask = (x > -left) & (x < right) & (Y > -0.90) & (Y < 0.90)
+    deep = ndimage.distance_transform_edt(np.pad(mask, ((0, N // 4), (0, 0)), mode="edge"))[:N] / N * 2  # the base has no edge
+
+    # Facets: flat planes of random tilt, as slag breaks.
+    rng = np.random.default_rng(155)
+    seeds = np.c_[rng.uniform(-0.7, 0.7, 22), rng.uniform(-1, 1, 22)]
+    away = np.stack([np.hypot((x - a) * 1.5, Y - b) for a, b in seeds])
+    plane = rng.uniform(0.12, 0.88, 22)[np.argmin(away, 0)]
+    light = np.clip(plane + 0.22 * (x < 0) - 0.10 + 0.5 * step(0.10, 0.0, deep) * (x < 0) - 0.25 * step(0.10, 0.0, deep) * (x > 0), 0.05, 0.98)
+
+    def run(points, wide):
+        near = np.full_like(X, 9.0)
+        length = len(points) - 1
+        for k, ((ax, ay), (bx, by)) in enumerate(zip(points[:-1], points[1:])):
+            dx, dy = bx - ax, by - ay
+            t = np.clip(((x - ax) * dx + (Y - ay) * dy) / (dx * dx + dy * dy), 0, 1)
+            near = np.minimum(near, np.hypot(x - ax - dx * t, Y - ay - dy * t) / (wide * (1.05 - 0.75 * (k + t) / length)))
+        return step(1.0, 0.55, near)
+
+    # Each comes in from an edge, kinks and forks. None runs along the tooth.
+    cracks = np.max([
+        run([(-0.62, -0.42), (-0.36, -0.30), (-0.20, -0.40), (0.06, -0.22), (0.20, -0.27)], 0.034),
+        run([(-0.20, -0.40), (-0.12, -0.60), (0.03, -0.66)], 0.022),
+        run([(0.52, -0.20), (0.33, -0.02), (0.14, 0.00), (-0.02, 0.14)], 0.030),
+        run([(0.14, 0.00), (0.08, -0.12)], 0.018),
+        run([(-0.38, 0.12), (-0.18, 0.24), (-0.08, 0.19), (0.08, 0.36)], 0.026),
+        run([(-0.08, 0.19), (0.01, 0.10)], 0.015),
+        run([(0.20, 0.48), (0.06, 0.54), (-0.02, 0.50)], 0.020)], axis=0)
+    rim = step(0.050, 0.016, deep) * step(0.03, 0.16, u) + step(0.86, 0.97, u)
+    heat = np.clip(rim + cracks * step(0.05, 0.14, u), 0, 1) * mask
+    side = np.where(x < 0, -x / (left + 1e-4), x / (right + 1e-4))
+    edge = mask * np.clip(0.25 + 0.75 * (1 - side), 0, 1) * (1 - 0.65 * u)
+    return mask * 0.86, heat, edge, light * mask + 0.5 * (1 - mask)
 
 
 # MARK: Marks on the ground

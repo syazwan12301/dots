@@ -13,8 +13,18 @@ struct HomeView: View {
     let lead: Lead
     /// The lord to meet next, or nil once all are beaten.
     let nextTrial: Trial?
+    /// When the giant last roared.
+    var roar: Date?
     let onLead: () -> Void
     let onOpen: (ContentView.Screen) -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// When the name began to be forged, or nil once it stands.
+    @State private var forging: Date? = wasForged ? nil : .now
+    /// Whether the words are still to come. Until then a tap finishes the name.
+    @State private var isSkippable = !wasForged
+    /// Once per launch is enough.
+    private static var wasForged = false
 
     var body: some View {
         ViewThatFits(in: .vertical) {
@@ -26,25 +36,53 @@ struct HomeView: View {
                 .background { Theme.void.opacity(0.6).ignoresSafeArea() }
         }
         .frame(width: layout.size.width, height: layout.size.height)
+        .overlay {
+            if forging != nil, isSkippable {
+                Color.clear
+                    .contentShape(.rect)
+                    .onTapGesture { forging = nil }
+                    .accessibilityHidden(true)
+            }
+        }
+        .onAppear {
+            guard forging != nil else { return }
+            Self.wasForged = true
+            // Counted from the first picture: the launch itself may have taken a while.
+            forging = reduceMotion ? nil : .now.addingTimeInterval(0.15)
+        }
+        .task(id: forging) {
+            guard let forging else { return }
+            do {
+                try await Task.sleep(for: .seconds(forging.timeIntervalSinceNow + MenuBeat.ringClosed))
+                Feedback.shared.play(.lock)
+                let wordsShow = MenuBeat.wordsStart + 0.15
+                try await Task.sleep(for: .seconds(wordsShow - MenuBeat.ringClosed))
+                isSkippable = false
+                try await Task.sleep(for: .seconds(MenuBeat.titleLength - wordsShow))
+                self.forging = nil
+            } catch {
+                // Skipped, or already on another screen.
+            }
+        }
     }
 
     private var content: some View {
         VStack(spacing: 0) {
-            Image("Logo")
-                .resizable()
-                .scaledToFit()
+            ForgedTitle(start: forging)
                 .frame(maxWidth: 290 * layout.scale, maxHeight: 74 * layout.scale)
                 .shadow(color: Theme.void.opacity(0.7), radius: 12)
-                .accessibilityLabel("Vigil and Brood")
-                .accessibilityAddTraits(.isHeader)
+                .trembles(with: roar)
                 .padding(.bottom, 20 * layout.scale)
             leadButton
+                .followsTitle(0, from: forging)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) { places }
                 VStack(spacing: 0) { places }
             }
+            .followsTitle(2, from: forging)
             .padding(.top, 10)
             footer
+                .followsTitle(4, from: forging)
         }
         .padding(.horizontal, layout.margin)
         .frame(maxWidth: layout.isRoomy ? 580 : 480)
@@ -61,7 +99,7 @@ struct HomeView: View {
                     .foregroundStyle(Theme.bone.opacity(0.85))
             }
         }
-        .buttonStyle(LitLineButtonStyle())
+        .buttonStyle(LitLineButtonStyle(delay: forging == nil ? 0 : MenuBeat.wordsStart))
         .keyboardShortcut(.defaultAction)
         .animation(.easeOut(duration: 0.3), value: lead)
     }
@@ -114,6 +152,9 @@ struct HomeView: View {
 
 /// The one lit line of a menu: a band of bronze light between two hairlines.
 private struct LitLineButtonStyle: ButtonStyle {
+    /// How long its hairlines wait before they draw themselves.
+    let delay: Double
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(Theme.bone)
@@ -122,13 +163,14 @@ private struct LitLineButtonStyle: ButtonStyle {
             .frame(maxWidth: .infinity, minHeight: 64)
             .background {
                 EllipticalGradient(
-                    colors: [Theme.bronze.opacity(configuration.isPressed ? 0.65 : 0.42), Theme.bronze.opacity(0)],
+                    colors: [Theme.bronze.opacity(0.42), Theme.bronze.opacity(0)],
                     center: .center, startRadiusFraction: 0, endRadiusFraction: 0.5)
             }
-            .overlay(alignment: .top) { Hairline() }
-            .overlay(alignment: .bottom) { Hairline() }
+            .background { TouchLight(isPressed: configuration.isPressed, color: Theme.bronze.opacity(0.7), radius: 170) }
+            .overlay(alignment: .top) { Hairline(delay: delay) }
+            .overlay(alignment: .bottom) { Hairline(delay: delay) }
             .contentShape(.rect)
-            .animation(.easeOut(duration: 0.2), value: configuration.isPressed)
+            .modifier(Struck(isPressed: configuration.isPressed))
     }
 }
 

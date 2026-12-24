@@ -54,7 +54,7 @@ nonisolated struct MenuLayout: Equatable, Sendable {
         case (.setup, false) where isShort: (0.38, 0.3, 0.055)
         case (.skills, false) where isShort: (0.38, 0.3, 0.05)
         case (.trials, false): (0.5, 0.4, 0.112)
-        case (.setup, false): (0.38, 0.3, 0.08)
+        case (.setup, false): (0.38, 0.3, 0.07)
         case (.skills, false): (0.38, 0.41, 0.07)
         case (.settings, false): (0.82, 0.28, 0.1)
         case (.settings, true): (0.16, 0.6, 0.17)

@@ -78,7 +78,7 @@ by the effect's force) or `"#RRGGBB"`; strength above 1 blooms. Unknown fields a
 | `wobble` | 0 | how far noise carries them, in squares |
 | `stretch` | 0 | length along the flight, in shares of size per unit of speed. For a `soul`, the length of its tail in seconds |
 | `angle`, `spin` | [0,0], [0,0] | degrees, degrees a second; for a `slash` the tilt of its plane |
-| `arc`, `sweep` | 180, 0.15 | a slash's degrees, and the seconds it takes to run through them. A beam reaches its aim in `sweep` seconds |
+| `arc`, `sweep` | 180, 0.15 | a slash's degrees, and the seconds it takes to run through them. A beam reaches its aim in `sweep` seconds. A beam with `inward` runs from where it is born (`ring`, `path` …) to the layer's own middle instead; with `sweep` below 0 it grows from the middle outwards. With `repeat` above 1 the head pulls the pattern along. `spark`, `streak` and `wisp` point ahead and don't repeat |
 | `scroll` | [0, 0] | how fast the texture runs along a column, beam, slash or dome |
 | `frames` | false | play the texture's frames over the life |
 | `tall` | 1 | height of a column, and how much a dome or column widens to the top is `flare` (default 0) |
@@ -100,9 +100,16 @@ stage's clock but never the match's), `dim` (the surroundings, 0 to 1, beyond `r
 
 ### Atlas
 
-`Dots/Models/fx_shapes.ktx`, 2048², one channel each: r shape, g inner heat, b edge distance for erosion, a unused; 8 × 8 cells of 256. And `fx_noise.ktx`, 512², tiling, 4 different noises. Cell names and frames are in
+`Dots/Models/fx_shapes.ktx`, 2048², ASTC 4×4, 8 × 8 cells of 256, one thing in each channel: r shape, g inner heat, b what goes
+last when it is eaten away, a light from above for smoke, dust and solid pieces (0.5 is neutral), or, for `crack crackWide rune wheel seal`, the distance to
+the mark's edge (0.5 on it), which keeps marks sharp at any size. And `fx_noise.ktx`, 512², tiling, 4 different noises. Cell names and frames are in
 `Dots/Effects/atlas.json`: `{"cells": {"glow": {"cell": 0}, "smoke": {"cell": 16, "frames": 16}, …}}`.
-Cells: `glow spark dust ember flare streak ring ringThin crack crackWide scorch rune wheel seal claw fang slash slashThin petal shard feather` and flipbooks `smoke` (16) `flame` (16) `burst` (8).
+Cells: `glow spark dust ember flare streak ring ringThin crack crackWide scorch rune wheel seal claw fang slash slashThin petal shard feather veil chain wisp` and flipbooks `smoke` (16) `flame` (16) `burst` (8).
+
+- `veil`: a curtain of light for columns and domes. `chain`: links that run along a beam. Both fill their cell and repeat (`"tile": true`). `wisp`: a soul, a bright head with two
+  veils behind it.
+- `spark streak wisp` point up, along their flight; `fang petal feather shard` stand with the tip up.
+- **Marks draw themselves:** in the ground marks, b holds the order of drawing. An `erode` that runs from 1 to 0 draws them from the middle outwards, and from 0 to 1 wipes them away.
 
 ### Events
 

@@ -329,13 +329,13 @@ FN FxPoint placeFx(int vertexIndex, int particle, FxLayer layer, FX_ARGS) {
         point.uv = float2(q.x * layer.fade.y, 1.0 - q.y);
         point.across = float2(abs(dot(out3, normalize(ro - world))), q.y);
     } else if (shape == 4) {
-        // A band bent round the striker, its outer side the edge of the blade. The picture gives it its crescent.
+        // A crescent bent round the striker, its outer side the edge of the blade: widest behind the tip, thin at the tail.
         float2 q = fxCorner(vertexIndex, 24, 1);
         float3 ahead = layer.aim.xyz - layer.place.xyz;
         ahead = length(ahead.xz) > 0.01 ? normalize(float3(ahead.x, 0.0, ahead.z)) : float3(0.0, 0.0, 1.0);
         float3 side = float3(ahead.z, 0.0, -ahead.x) * cos(angle) + float3(0.0, sin(angle), 0.0);
         float bend = (q.x - 0.5) * layer.strip.x;
-        float thick = min(layer.body.z, 1.0) * 0.60;
+        float thick = min(layer.body.z, 1.0) * 0.60 * pow(max(sin(3.14159265 * pow(q.x, 1.7)), 0.0), 0.7);
         world = middle + (ahead * cos(bend) + side * sin(bend)) * half2 * (1.0 - thick * (1.0 - q.y));
         point.uv = float2(q.x * layer.fade.y, 1.0 - q.y);
         float came = clamp(age / max(layer.strip.y, 0.001), 0.0, 1.0);
@@ -346,10 +346,19 @@ FN FxPoint placeFx(int vertexIndex, int particle, FxLayer layer, FX_ARGS) {
         float2 q = fxCorner(vertexIndex, 8, 1);
         float3 one = middle;
         float3 two = layer.aim.xyz;
+        if (shape == 5 && fxHas(layer, 8)) {
+            // Between where it was born and the layer's own middle, drawn from either end.
+            two = layer.place.xyz + float3(0.0, layer.birth.w * scale, 0.0);
+            if (layer.strip.y < 0.0) {
+                float3 outer = one;
+                one = two;
+                two = outer;
+            }
+        }
         float3 at = middle;
         along = float3(0.0, 1.0, 0.0);
         if (shape == 5) {
-            float came = clamp(age / max(layer.strip.y, 0.001), 0.0, 1.0);
+            float came = clamp(age / max(abs(layer.strip.y), 0.001), 0.0, 1.0);
             along = two - one;
             at = one + along * q.x * came;
             if (layer.drift.z > 0.0) {
@@ -357,7 +366,12 @@ FN FxPoint placeFx(int vertexIndex, int particle, FxLayer layer, FX_ARGS) {
                 float free = sin(q.x * 3.14159265) * layer.drift.z * scale;
                 at += (float3(hash1(float2(q.x * 40.0, beat)), hash1(float2(beat, q.x * 40.0)), hash1(float2(q.x * 40.0 + 9.0, beat))) - 0.5) * 2.0 * free;
             }
-            point.uv = float2(q.x * layer.fade.y, 1.0 - q.y);
+            // A pattern that repeats is pulled along by the head, its links never stretch.
+            float laid = layer.fade.y > 1.0 ? (1.0 + (q.x - 1.0) * came) * layer.fade.y : q.x;
+            point.uv = float2(laid, 1.0 - q.y);
+            // Spark, streak and wisp point up in the atlas: here they point ahead.
+            int cellNow = int(cell + 0.5);
+            if (cellNow == 1 || cellNow == 5 || cellNow == 63) { point.uv = float2(1.0 - q.y, 1.0 - q.x); }
         } else {
             // Rises out of the body, hangs, and is drawn away faster and faster.
             float tail = max(layer.drift.w, 0.10);
@@ -498,8 +512,10 @@ FN float4 shadeFx(FxPoint point, FxLayer layer, float2 slopeX, float2 slopeY, FX
     }
 
     // Smoke, dust and dark. Light comes from the sun, the sky and the effects' lamps.
-    float above = mask.w > 0.996 ? 0.5 : mask.w;
-    float day = isCloud ? 0.06 + 2.60 * above * above + 0.45 * above : 1.0;
+    // Clouds, bursts and fangs know their own light from above.
+    bool isLit = isCloud || (cell > 14.5 && cell < 15.5) || (cell > 47.5 && cell < 55.5);
+    float above = isLit ? mask.w : 0.5;
+    float day = isLit ? 0.06 + 2.60 * above * above + 0.45 * above : 1.0;
     // Billows: deep between the lobes, light on them.
     float relief = isCloud ? 0.62 + 0.75 * billow : 0.72 + 0.5 * grain;
     float3 lit = point.color.rgb * (sunColor(WORLD_PASS) * point.light.w * 0.20 * day + skyTint(WORLD_PASS) * 0.36 * (0.5 + 0.5 * day)

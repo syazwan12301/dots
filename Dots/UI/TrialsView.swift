@@ -5,6 +5,10 @@ struct TrialsView: View {
     let layout: MenuLayout
     let progress: TrialProgress
     @Binding var selection: Int
+    /// The lord who fell since this was last open, until his seal has cracked.
+    @Binding var fallen: Int?
+    /// When the lord on stage last roared.
+    var roar: Date?
     let onSkills: () -> Void
     let onFace: (Trial) -> Void
     let onBack: () -> Void
@@ -22,7 +26,7 @@ struct TrialsView: View {
             EmptyView()
         } words: {
             VStack(spacing: 10 * layout.scale) {
-                March(progress: progress, selection: $selection, width: layout.columnWidth, scale: max(1, layout.controlScale))
+                March(progress: progress, selection: $selection, fallen: $fallen, width: layout.columnWidth, scale: max(1, layout.controlScale))
                     .padding(.horizontal, layout.isWide ? 0 : -layout.margin)
                 lord
             }
@@ -45,6 +49,7 @@ struct TrialsView: View {
                 .foregroundStyle(Theme.bone)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
+                .trembles(with: roar)
                 .accessibilityAddTraits(.isHeader)
             Text(trial.epithet)
                 .font(.display(19 * layout.scale, relativeTo: .title3))
@@ -56,9 +61,9 @@ struct TrialsView: View {
             facts
         }
         .frame(maxWidth: .infinity)
-        // Each lord is a new page, so the words fade instead of sliding.
+        // Each lord is a new page. His words blow away with him, and the next gather with the next.
         .id(trial.id)
-        .transition(.opacity)
+        .transition(.smoke(leaving: MenuBeat.lordLeaves, coming: MenuBeat.lordComes))
     }
 
     private var facts: some View {
@@ -115,10 +120,11 @@ extension ComputerPlayer.Level {
 
 #Preview {
     @Previewable @State var selection = 4
+    @Previewable @State var fallen: Int? = 3
     GeometryReader { proxy in
         TrialsView(
             layout: MenuLayout(size: proxy.size), progress: TrialProgress(rawValue: "1,2,3"),
-            selection: $selection, onSkills: {}, onFace: { _ in }, onBack: {})
+            selection: $selection, fallen: $fallen, onSkills: {}, onFace: { _ in }, onBack: {})
     }
     .background(Theme.basalt)
 }

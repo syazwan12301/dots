@@ -64,6 +64,22 @@ struct ChoiceRow<Value: Hashable>: View {
     }
 }
 
+/// Draws itself from the middle under what was just chosen.
+struct ChosenLine: View {
+    let isChosen: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        Rectangle()
+            .fill(Theme.bronze)
+            .frame(height: 1.5)
+            .scaleEffect(x: isChosen || reduceMotion ? 1 : 0)
+            .opacity(isChosen ? 1 : 0)
+            .animation(isChosen ? .arriving(0.4) : .easeIn(duration: 0.14), value: isChosen)
+    }
+}
+
 /// A word that lights up and gets a line under it once chosen.
 struct ChoiceButtonStyle: ButtonStyle {
     let isSelected: Bool
@@ -76,10 +92,9 @@ struct ChoiceButtonStyle: ButtonStyle {
             .padding(.horizontal, 9)
             .padding(.vertical, 7)
             .overlay(alignment: .bottom) {
-                Rectangle()
-                    .fill(Theme.bronze)
-                    .frame(height: isSelected ? 1.5 : 0)
+                ChosenLine(isChosen: isSelected)
             }
+            .background { TouchLight(isPressed: configuration.isPressed, color: Theme.bronze.opacity(0.4), radius: 60) }
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(.rect)
             .animation(.easeOut(duration: 0.2), value: isSelected)

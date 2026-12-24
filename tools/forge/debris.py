@@ -204,6 +204,9 @@ def plate(name, seed):
         """Upper side, under side, and the rim between them."""
         a, n = np.arange(columns) + columns * (rows - 1), columns * rows
         b, face = np.roll(a, -1), grid(columns, rows)
+        # The first row is a single point.
+        face[face < columns] = 0
+        face = face[(face[:, 0] != face[:, 1]) & (face[:, 1] != face[:, 2]) & (face[:, 0] != face[:, 2])]
         return np.concatenate([face[:, ::-1], face + n, np.column_stack([a, a + n, b + n]), np.column_stack([a, b + n, b])])
 
     faces = sheet(around, out)

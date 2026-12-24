@@ -6,6 +6,7 @@ nonisolated enum MenuBeat {
     // it from there outwards, and then the Brood opens its eyes.
     static let ringRun = Curve([0, 0, 0.12, 0.12, 0.38, 0.84, 0.48, 1])
     static let ringSpark = Curve([0, 0, 0.05, 1, 0.46, 1, 0.62, 0])
+    static let ringClosed = 0.48
     static let ringFlash = Curve([0.46, 0, 0.49, 1, 0.9, 0])
     static let lettersReach = Curve([0.44, 0, 0.6, 0.3, 1.0, 1])
     static let lettersHeat = Curve([0.44, 1, 1.0, 0.8, 1.45, 0])
@@ -39,14 +40,15 @@ nonisolated enum MenuBeat {
     // A skill is stamped into its slot.
     static let stampSize = Curve([0, 1.75, 0.11, 0.92, 0.17, 1.03, 0.25, 1])
     static let stampShown = Curve([0, 0, 0.05, 1])
-    static let stampFlash = Curve([0.09, 0, 0.11, 1, 0.45, 0])
-    static let stampShock = Curve([0.11, 0.95, 0.2, 1.35, 0.42, 1.6])
+    static let stampFlash = Curve([0.09, 0, 0.11, 1, 0.3, 0])
+    static let stampShock = Curve([0.11, 0.95, 0.18, 1.35, 0.3, 1.6])
     static let stampHit = 0.11
 
     // The road of the Trials burns up to where the army has come.
     static let roadBurn = Curve([0.18, 0, 0.32, 0.3, 0.78, 1])
     static let roadSpark = Curve([0.16, 0, 0.24, 1, 0.74, 1, 1.05, 0])
     // Or a lord has just fallen: his seal cracks, goes cold, and the fire moves on from him.
+    static let fallHit = 0.4
     static let fallCrack = Curve([0.4, 0, 0.44, 0.55, 0.52, 0.6, 0.6, 1])
     static let fallHeat = Curve([0.4, 0, 0.42, 1, 0.65, 0.75, 1.2, 0])
     /// How much of the living seal is left.
