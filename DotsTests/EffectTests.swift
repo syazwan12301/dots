@@ -227,6 +227,72 @@ struct EffectTests {
         #expect(player.lamps(at: 0.55, quality: 0).count == 3)
     }
 
+    @Test func whatFlashesIsWorkedOutFromTheFile() {
+        func flashes(_ layers: String) -> [Double] {
+            library(["land-vigil": #"{"length": 9, "layers": ["# + layers + "]}"]).effect(.land(.black))?.flashes.map(\.time) ?? [-1]
+        }
+        let core = #""life": [0.2, 0.2], "alpha": [[0, 1], [1, 0]]"#
+        #expect(flashes("{\(core)}") == [0])
+        #expect(flashes("{\(core), \"start\": 0.3}, {\(core), \"start\": 0.34}, {\(core), \"start\": 0.8}") == [0.3, 0.8])
+        // Too small, too dark, smoke, a shower of sparks, too slow, and what stays.
+        for calm in [
+            #""size": [0.2, 0.5]"#, #""color": [[0, "bronze", 0.5]]"#, #""blend": "over""#, #""count": 40"#,
+            #""alpha": [[0, 0], [1, 1]], "life": [2, 2]"#, #""alpha": 1, "life": [3, 3]"#, #""loop": true"#,
+        ] {
+            let base = calm.contains("life") ? "" : core + ", "
+            #expect(flashes("{" + (calm.contains("alpha") ? calm : base + calm) + "}") == [], "\(calm)")
+        }
+    }
+
+    @Test func tooManyFlashesDimTheLandingsFirst() {
+        let core = #"{"length": 1, "layers": [{"life": [0.1, 0.1], "alpha": [[0, 1], [1, 0]]}, {"shape": "decal"}]}"#
+        var player = player(["land-vigil": core, "roar-vigil": core, "ring-vigil": core])
+        func start(_ name: EffectName, at time: Double) {
+            player.start(EffectPlayer.Cue(name, at: time, on: SIMD2(time, 0), side: .black))
+        }
+        /// The strength of the cores that burn at a time.
+        func cores(at time: Double) -> [Float] {
+            player.update(at: time)
+            return frame(of: player, at: time).numbers.filter { $0.kind.x == 0 }.map(\.sheet.w)
+        }
+        for time in [0.2, 0.4, 0.6] { start(.land(.black), at: time) }
+        #expect(cores(at: 0.21) == [1])
+        // The first has been seen, so of the other two the last one gives way.
+        start(.roar(.black), at: 0.8)
+        #expect(cores(at: 0.41) == [1])
+        #expect(cores(at: 0.61) == [0.35] && cores(at: 0.81) == [1])
+        // Three within a second already, but a ring always shines. Its decals do anyway.
+        start(.ring(.black), at: 0.9)
+        #expect(cores(at: 0.91) == [1])
+        start(.roar(.black), at: 1.0)
+        #expect(cores(at: 1.01) == [0.35])
+        #expect(frame(of: player, at: 1.01).numbers.filter { $0.kind.x == 1 }.allSatisfy { $0.sheet.w == 1 })
+        // A second later there is room again.
+        start(.land(.black), at: 1.95)
+        #expect(cores(at: 1.96) == [1])
+    }
+
+    @Test func aBombRatherLosesItsBuildUpThanItsBlow() {
+        func flash(_ time: Double, _ size: Double) -> (FlashLimit.Flash, FlashLimit.Rank) {
+            (FlashLimit.Flash(time: time, amount: size), .other)
+        }
+        var limit = FlashLimit()
+        #expect(limit.allowed([flash(0.1, 1), flash(0.2, 2), flash(0.4, 9), flash(0.6, 3)]) == [false, true, true, true])
+        limit.show(at: 0)
+        limit.show(at: 0.05)
+        limit.show(at: 0.09)
+        #expect(limit.allowed([flash(0.2, 2), flash(0.4, 9)]) == [false, true])
+    }
+
+    @Test func flashesThatStrikeTogetherAreOne() {
+        let core = #"{"length": 1, "layers": [{"life": [0.1, 0.1], "alpha": [[0, 1], [1, 0]]}]}"#
+        var player = player(["land-vigil": core])
+        for index in 0..<6 {
+            player.start(EffectPlayer.Cue(.land(.black), at: 0.5 + 0.01 * Double(index), on: .zero, side: .black))
+        }
+        #expect(frame(of: player, at: 0.56).numbers.allSatisfy { $0.sheet.w == 1 })
+    }
+
     @Test func reduceMotionKeepsOnlyWhatIsCalm() {
         var player = player([
             "land-vigil": #"""

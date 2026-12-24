@@ -27,6 +27,8 @@ you use something.
 | [Dark Wood](https://polyhaven.com/a/dark_wood), Poly Haven | Shield and halberd pole | Dario Barresi, Dimitrios Savva, Rico Cilliers | CC0 | polyhaven.com/license |
 | [Human Base Meshes 1.4.1](https://www.blender.org/download/demo-files/), realistic male | Proportions and joints of the Vigil, measured; no mesh is copied | Blender Studio | CC0 | On the download page |
 
+The broken pieces (`debris-*`, `debris_*`) are our own, made from nothing by `tools/forge/debris.py`.
+
 Every shape and noise of the effects (`fx_shapes`, `fx_noise`) is our own, drawn and simulated by the scripts in `tools/forge/fx/`. No
 outside picture went into them.
 

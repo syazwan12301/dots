@@ -62,6 +62,8 @@ never dot, loop or crossing.
 - `Dots/ContentView.swift`: moves between home, trials, setup, settings and the match
 - `Dots/UI/`: theme, crests, skill sigils, home, trials, skills, setup, settings, rules and
   result screens
+  - Motion is timed in plain numbers: `Beat.swift` for a match, `MenuBeat.swift` for the menus. The views that
+    perform it are in `Performance.swift` and `MenuMotion.swift`. Change a timing there, not in a view
 - `Dots/Rules/`: rules, skills, trials, saved matches and the computer player. Plain Swift
   only. If a rule change makes old moves play out differently, raise `MatchRecord.version`
 - `Dots/Game/`: `GameModel.swift` (one match: turns, clock, undo, the computer's moves),
@@ -73,6 +75,8 @@ never dot, loop or crossing.
   - `Effect*.swift` read and play the effects of `Dots/Effects/`; `FxCore.h` draws them. The match only
     says what happened: `BoardStage.use` for a skill, then `show`. What shows of a skill waits for its blow at
     `BoardTiming.cast`, 0.40 s after the tap. Rules, input, clocks and the computer never wait
+  - `FlashLimit.swift` keeps a match to three flashes in any second. `EffectSafetyTests` checks the files; don't
+    loosen either to let an effect pass
   - `LordBody.swift` gives each lord of the Trials its body, pose and company. A lord's own model
     is `lord-<name>`; only the lord on stage is loaded, and none during play
 - `Dots/Models/`: models (`.unit`) and textures (`.ktx`), made by `tools/forge/`. Don't edit by hand

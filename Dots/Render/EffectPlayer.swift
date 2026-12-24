@@ -95,17 +95,20 @@ nonisolated struct EffectPlayer: Sendable {
     /// How long an effect takes to its rest phase when it is cut short, and a loop to go out.
     private static let cutTime = 0.15
     private static let fadeTime = 0.4
-    /// Nobody should see more flashes a second than this.
-    private static let mostFlashes = 3
-    /// Power from which a light counts as a flash.
-    private static let flashPower = 4.0
+
+    /// One of the moments at which an effect flashes.
+    private struct Flash: Sendable {
+        /// Its time is an age of the effect.
+        let flash: FlashLimit.Flash
+        var isDim = false
+        var isOver = false
+    }
 
     private struct Run: Sendable {
         let effect: EffectLibrary.Effect
         let cue: Cue
         let seed: Double
-        /// Dims its lights when there have been too many flashes.
-        var lightShare = 1.0
+        var flashes: [Flash]
         /// Since when it runs ahead to its rest phase, and how old it was then.
         var cut: (time: Double, age: Double)?
         /// When a loop ended.
@@ -116,6 +119,18 @@ nonisolated struct EffectPlayer: Sendable {
             let missing = max(0, effect.file.reads - cut.age)
             let sped = min(time - cut.time, cutTime)
             return cut.age + missing * sped / cutTime + max(0, time - cut.time - cutTime)
+        }
+
+        /// When it reaches an age. The opposite of `age(at:)`.
+        func time(of age: Double) -> Double {
+            guard let cut, age > cut.age else { return cue.time + age }
+            let missing = max(0, effect.file.reads - cut.age)
+            guard age - cut.age < missing else { return cut.time + cutTime + age - cut.age - missing }
+            return cut.time + (age - cut.age) / missing * cutTime
+        }
+
+        func isDim(_ flash: FlashLimit.Flash?) -> Bool {
+            flash.flatMap(effect.number).map { flashes[$0].isDim } ?? false
         }
 
         func strength(at time: Double) -> Double {
@@ -135,8 +150,8 @@ nonisolated struct EffectPlayer: Sendable {
     var isCalm = false
     var dimsFlashes = false
     private var runs: [Run] = []
-    /// Lately, and those still to come.
-    private var flashes: [Double] = []
+    private var limit = FlashLimit()
+    private var now = 0.0
     private var lastHold = -Double.infinity
     private var count = 0
 
@@ -162,22 +177,30 @@ nonisolated struct EffectPlayer: Sendable {
             runs.remove(at: index)
         }
         count += 1
-        var run = Run(effect: effect, cue: cue, seed: (Double(count) * 0.618034).truncatingRemainder(dividingBy: 1))
-        run.lightShare = lightShare(of: effect, at: cue.time)
-        runs.append(run)
+        runs.append(Run(
+            effect: effect, cue: cue, seed: (Double(count) * 0.618034).truncatingRemainder(dividingBy: 1),
+            flashes: effect.flashes.map { Flash(flash: $0) }))
+        limitFlashes()
     }
 
-    /// At most three flashes a second. Lights beyond that only glow.
-    private mutating func lightShare(of effect: EffectLibrary.Effect, at time: Double) -> Double {
-        let peaks = effect.lights.filter { $0.file.power.keys.contains { $0.value >= Self.flashPower } }
-            .map { time + $0.file.start }
-        guard let first = peaks.min() else { return 1 }
-        flashes.removeAll { $0 < time - 2 }
-        // Two lights of one effect that strike together are one flash.
-        guard flashes.allSatisfy({ abs($0 - first) > 0.06 }) else { return 1 }
-        guard flashes.count(where: { abs($0 - first) < 1 }) < Self.mostFlashes else { return 0.3 }
-        flashes.append(first)
-        return 1
+    /// Decides anew which of the flashes still to come are dimmed. What has begun stays as it is.
+    private mutating func limitFlashes() {
+        limit.forget(before: now - 1)
+        var coming: [(run: Int, number: Int, flash: FlashLimit.Flash)] = []
+        for (index, run) in runs.enumerated() {
+            for number in run.flashes.indices where !run.flashes[number].isOver {
+                var flash = run.flashes[number].flash
+                flash.time = run.time(of: flash.time)
+                guard flash.time <= now else {
+                    coming.append((index, number, flash))
+                    continue
+                }
+                runs[index].flashes[number].isOver = true
+                if !run.flashes[number].isDim { limit.show(at: flash.time) }
+            }
+        }
+        let allowed = limit.allowed(coming.map { ($0.flash, runs[$0.run].cue.name.rank) })
+        for (flash, isAllowed) in zip(coming, allowed) { runs[flash.run].flashes[flash.number].isDim = !isAllowed }
     }
 
     /// Lets everything that has begun run ahead to its rest phase.
@@ -186,6 +209,7 @@ nonisolated struct EffectPlayer: Sendable {
             let age = runs[index].age(at: time)
             if age > 0, age < runs[index].effect.file.reads { runs[index].cut = (time, age) }
         }
+        limitFlashes()
     }
 
     /// Ends the loops that aren't wanted any more.
@@ -197,11 +221,13 @@ nonisolated struct EffectPlayer: Sendable {
 
     mutating func clear() {
         runs = []
-        flashes = []
+        limit = FlashLimit()
     }
 
     /// Forgets what has ended.
     mutating func update(at time: Double) {
+        now = time
+        limitFlashes()
         if runs.contains(where: { $0.isOver(at: time) }) { runs.removeAll { $0.isOver(at: time) } }
     }
 
@@ -273,7 +299,7 @@ nonisolated struct EffectPlayer: Sendable {
         // The newest first, so that it is the oldest that goes without.
         for run in runs.reversed() {
             let age = run.age(at: time)
-            let strength = run.strength(at: time) * (dimsFlashes ? 0.35 : 1)
+            let strength = run.strength(at: time) * (dimsFlashes ? FlashLimit.share : 1)
             guard age >= 0, strength > 0 else { continue }
             let depth = sight.depth(of: run.cue.place)
             var path: (first: Int, count: Int)?
@@ -297,7 +323,8 @@ nonisolated struct EffectPlayer: Sendable {
                 numbers.clock.x = Float(layerAge)
                 numbers.kind.y = Float((run.seed + Double(number) * 0.381966).truncatingRemainder(dividingBy: 1))
                 numbers.kind.z = Float(instances)
-                numbers.sheet.w = Float(strength)
+                // Someone who asked for dim lights has them already.
+                numbers.sheet.w = Float(strength * (!dimsFlashes && run.isDim(layer.flash) ? FlashLimit.share : 1))
                 if path == nil {
                     let count = min(run.cue.path.count, Self.mostPathPoints - frame.path.count)
                     path = (frame.path.count, count)
@@ -328,8 +355,9 @@ nonisolated struct EffectPlayer: Sendable {
                 var share = (age - light.file.start) / light.file.life
                 if light.file.loop, share > 0 { share = share.truncatingRemainder(dividingBy: 1) }
                 guard share >= 0, share < 1 else { continue }
-                var power = light.file.power.value(at: share) * run.lightShare * run.strength(at: time)
-                if dimsFlashes { power = min(power * 0.35, Self.flashPower / 2) }
+                var power = light.file.power.value(at: share) * run.strength(at: time)
+                if run.isDim(light.flash) { power *= FlashLimit.lightShare }
+                if dimsFlashes { power = min(power * FlashLimit.share, FlashLimit.power / 2) }
                 guard power > 0.01 else { continue }
                 let color = run.cue.side == .black ? light.colors.vigil : light.colors.brood
                 let place = run.cue.place + SIMD3(0, light.file.height * run.cue.scale, 0)

@@ -187,6 +187,9 @@ float4 shadeFx(FxPoint point, FxLayer layer, float2 slopeX, float2 slopeY, FX_AR
 - Input never waits for an effect. A new move cuts everything older down to its rest phase.
 - **Reduce Motion:** only decals, lights and slow glows, no camera, no debris, no clips. **Dim Flashing Lights** and photosensitivity: never more than
   three flashes a second, no full-screen flash, `strength` drops to 0.35 when the setting is on.
+- The app keeps that count itself (`FlashLimit`). A flash is an `add` layer at least 0.8 squares wide that reaches full brightness within 0.2 s and is gone
+  0.5 s later, or a light of power 4 or more; what strikes within 0.06 s is one flash. From the fourth in any second on, their `strength` is 0.35:
+  landings give way first, then the smallest. A ring or a win never does, so keep each to three flashes a second.
 - Never colour alone: what a skill did must be clear from bodies and shapes when the effect has gone.
 
 ## Clips

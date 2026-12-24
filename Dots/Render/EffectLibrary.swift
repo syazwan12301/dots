@@ -44,6 +44,15 @@ nonisolated struct EffectName: Hashable, Sendable {
     /// The time of a roar's file, and of a fighter's clip, at which the voice breaks out.
     static let roarBeat = 0.4
 
+    /// Who keeps its light when there are too many flashes.
+    var rank: FlashLimit.Rank {
+        switch self {
+        case .ring(.black), .ring(.red), .win(.black), .win(.red): .ring
+        case .land(.black), .land(.red): .landing
+        default: .other
+        }
+    }
+
     var heavy: EffectName { EffectName(text + "-heavy") }
 }
 
@@ -75,6 +84,26 @@ nonisolated struct EffectLibrary: Sendable {
         let file: EffectFile
         let layers: [Layer]
         let lights: [Light]
+        let flashes: [FlashLimit.Flash]
+
+        init(file: EffectFile, layers: [Layer], lights: [Light]) {
+            self.file = file
+            var flashes: [FlashLimit.Flash] = []
+            for flash in (layers.compactMap(\.flash) + lights.compactMap(\.flash)).sorted(by: { $0.time < $1.time }) {
+                // What strikes together is one flash.
+                if let last = flashes.last, flash.time - last.time <= FlashLimit.together {
+                    flashes[flashes.count - 1].amount = max(last.amount, flash.amount)
+                } else {
+                    flashes.append(flash)
+                }
+            }
+            self.flashes = flashes
+            self.layers = layers
+            self.lights = lights
+        }
+
+        /// Which of its flashes a layer or a light is part of.
+        func number(of flash: FlashLimit.Flash) -> Int? { flashes.lastIndex { $0.time <= flash.time } }
     }
 
     struct Layer: Sendable {
@@ -87,12 +116,15 @@ nonisolated struct EffectLibrary: Sendable {
         let isCalm: Bool
         let count: Int
         let vertices: Int
+        /// Set if it lights up large and bright, only to go out again.
+        let flash: FlashLimit.Flash?
         /// Its row in the ramp texture for each side.
         let rows: (vigil: Int, brood: Int)
     }
 
     struct Light: Sendable {
         let file: EffectFile.Light
+        let flash: FlashLimit.Flash?
         let colors: (vigil: SIMD3<Float>, brood: SIMD3<Float>)
     }
 
@@ -132,7 +164,9 @@ nonisolated struct EffectLibrary: Sendable {
             effects[name] = Effect(
                 file: file, layers: file.layers.map { layer($0, cell: cells[$0.texture] ?? .init(cell: 0), palette) },
                 lights: file.lights.map { light in
-                    Light(file: light, colors: (light.color.linear(for: .black, palette), light.color.linear(for: .red, palette)))
+                    Light(
+                        file: light, flash: FlashLimit.flash(of: light),
+                        colors: (light.color.linear(for: .black, palette), light.color.linear(for: .red, palette)))
                 })
         }
     }
@@ -194,11 +228,17 @@ nonisolated struct EffectLibrary: Sendable {
 
         numbers.more = SIMD4(lowHalf: SIMD2(Float(layer.lean), Float(layer.open)), highHalf: pair(layer.tilt, radians))
 
+        /// How bright its brightest color is over its life. That finds saturated red too.
+        func light(_ row: Int) -> [Float] {
+            ramps[(row * Self.rampWidth)..<((row + 1) * Self.rampWidth)].map { Float(max($0.x, $0.y, $0.z) * $0.w) }
+        }
+
         let vigil = addRows(for: layer, side: .black, palette)
         let brood = layer.color.usesForce ? addRows(for: layer, side: .red, palette) : vigil
         return Layer(
             numbers: numbers, start: layer.start, end: layer.end, loops: layer.loop, isOver: layer.blend == .over,
-            isCalm: layer.isCalm, count: layer.count, vertices: layer.shape.vertices, rows: (vigil, brood))
+            isCalm: layer.isCalm, count: layer.count, vertices: layer.shape.vertices,
+            flash: FlashLimit.flash(of: layer, brightest: zip(light(vigil), light(brood)).map(max)), rows: (vigil, brood))
     }
 
     /// Color with opacity in one row, and how much is eaten away and how hot it glows in the next.
