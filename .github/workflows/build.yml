@@ -36,7 +36,9 @@ jobs:
               -c Dots/Render/Shaders.metal -o "$RUNNER_TEMP/$target.air"
           done
 
+      # "[ipa only]" in the commit message builds just the app: a few minutes instead of 15.
       - name: Test
+        if: "!contains(github.event.head_commit.message, '[ipa only]')"
         run: |
           set -o pipefail
           mkdir -p "$RUNNER_TEMP/shots"
@@ -77,19 +79,19 @@ jobs:
           cp -R build/Build/Products/Release-iphoneos/Dots.app dist/Payload/
           plutil -p dist/Payload/Dots.app/Info.plist | grep -E 'MinimumOSVersion|DTSDKName|ShortVersion'
           (cd dist && zip -qry Dots-unsigned.ipa Payload)
-          ditto -c -k --keepParent build/Build/Products/Debug-iphonesimulator/Dots.app dist/Dots-simulator.zip
+
+      # Only releases carry it. The tests have built the app.
+      - name: Pack the simulator app
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: ditto -c -k --keepParent build/Build/Products/Debug-iphonesimulator/Dots.app dist/Dots-simulator.zip
 
       # Storage for these is limited, so a full one shouldn't fail the build.
       - uses: actions/upload-artifact@v4
-        if: "!cancelled()"
         continue-on-error: true
         with:
           name: dots
-          retention-days: 7
-          path: |
-            ${{ runner.temp }}/shots/*.png
-            dist/*.ipa
-            dist/*.zip
+          retention-days: 2
+          path: dist/*.ipa
 
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')

@@ -116,7 +116,8 @@ xcodebuild -project Dots.xcodeproj -scheme Dots \
 
 GitHub Actions (`.github/workflows/build.yml`) builds and tests on Xcode 27 when
 app code changes on `main` or a `claude/` branch. Pushing a `v*` tag also
-publishes a GitHub release. macOS minutes are costly, so avoid needless pushes.
+publishes a GitHub release. macOS minutes are costly (about $0.80 a run, from $12 free a month), so
+avoid needless pushes: `[skip ci]` in the commit message runs nothing, and `[ipa only]` skips the tests.
 
 Claude Code cloud sessions can't push tags or create releases. Ask the user to
 publish the release on GitHub; the workflow then attaches the builds.
