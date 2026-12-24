@@ -197,8 +197,8 @@ struct ContentView: View {
         // A lord stays on stage while his match is announced.
         let trial = isPlaying
             ? match?.options.trial : path.last == .trials ? Trial.all.first { $0.id == chosenTrial } : nil
-        // Two people, or one against the computer, see both sides face each other first.
-        let isDuel = trial == nil && match?.board.dots.isEmpty == true
+        // Two people, one against the computer, or one who is learning see both sides face each other first.
+        let isDuel = trial == nil && (isLearning || match?.board.dots.isEmpty == true)
         return Scene(
             hero: MenuLayout(size: size).hero(
                 for: trial != nil || isDuel ? .trials : place(of: path.last),

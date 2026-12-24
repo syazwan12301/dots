@@ -192,14 +192,6 @@ struct FirstMatchTests {
         #expect(match.daylight == 1)
     }
 
-    @Test func neighboringSoldiersAreLinked() {
-        #expect(match(at: .join).links.isEmpty)
-        #expect(match(at: .around).links.count == 1)
-        #expect(match(at: .close).links.count == 2)
-        #expect(match(at: .captured).links.count == 4)
-        #expect(match(at: .striking).links.isEmpty)
-    }
-
     @Test func theSkillCanBePutBack() {
         var match = match(at: .skill)
         match.toggleSkill()

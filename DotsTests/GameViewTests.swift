@@ -99,6 +99,58 @@ struct GameViewTests {
             }, named: "6 pause")
     }
 
+    /// Plays First Light from the first word to the last, as a finger would.
+    @Test func firstLightCanBePlayed() async throws {
+        let defaults = UserDefaults.standard
+        let stored = defaults.object(forKey: StorageKey.seenRules)
+        defer { defaults.set(stored, forKey: StorageKey.seenRules) }
+        BoardView.showsStills = true
+        defer { BoardView.showsStills = false }
+        let stage = BoardStage()
+        stage.isHero = true
+        stage.cast = .duel
+        stage.hero = MenuLayout(size: UIScreen.main.bounds.size).hero(for: .trials, phase: 0)
+        let window = try window(showing: UIHostingController(rootView: ZStack {
+            BoardView(stage: stage).ignoresSafeArea()
+            InterfaceFrame { _ in FirstMatchView(stage: stage) { _ in } }
+        }))
+
+        func wait(for moment: Comment, until isReached: () -> Bool) async throws {
+            for _ in 0..<200 where !isReached() { try await Task.sleep(for: .milliseconds(100)) }
+            try #require(isReached(), moment)
+        }
+        /// Waits for words and light to settle, then takes a picture.
+        func keep(_ name: String, after seconds: Double) async throws {
+            try await Task.sleep(for: .seconds(seconds))
+            try save(picture(of: window), named: "3 first light \(name)")
+        }
+
+        try await wait(for: "the board") { !stage.isHero }
+        try await keep("1 first sentence", after: 3)
+        stage.onPlace?(Point(column: 0, row: 0))
+        try await wait(for: "a square on either side of the monster") { stage.targets.count == 2 }
+        try await keep("2 guided square", after: 1.5)
+        for soldiers in 1...3 {
+            try await wait(for: "the turn after \(soldiers) soldiers") { !stage.targets.isEmpty }
+            let square = try #require(stage.targets.min { ($0.row, $0.column) < ($1.row, $1.column) })
+            stage.onTarget?(square)
+            try await wait(for: "soldier \(soldiers + 1)") { stage.board.dot(at: square) == .black }
+        }
+        #expect(stage.board.score(for: .black) == 1)
+        try await keep("3 first ring", after: 1.2)
+        try await wait(for: "the ring of the Brood") { stage.board.score(for: .red) == 4 }
+        let monster = try #require(stage.board.targets(for: .devour).min { ($0.row, $0.column) < ($1.row, $1.column) })
+        // Does nothing before the player's turn.
+        try await wait(for: "the skill to work") {
+            stage.onSkill?(.devour, monster)
+            return stage.board.score(for: .black) == 1
+        }
+        try await wait(for: "the last soldier") { stage.acceptsMoves }
+        stage.onPlace?(Point(column: 3, row: 3))
+        try await wait(for: "the end") { !stage.acceptsMoves }
+        try await keep("4 end", after: 3)
+    }
+
     // MARK: Skills on the board
 
     /// Red has a ghost, and black has just used Clone.
@@ -419,11 +471,15 @@ struct GameViewTests {
         }
         try await Task.sleep(for: .seconds(wait))
 
+        try save(picture(of: window), named: name)
+    }
+
+    private func picture(of window: UIWindow) -> UIImage {
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
         #expect(image.size == window.bounds.size)
-        try save(image, named: name)
+        return image
     }
 
     private func save(_ image: UIImage, named name: String) throws {

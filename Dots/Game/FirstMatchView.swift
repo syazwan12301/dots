@@ -13,10 +13,16 @@ struct FirstMatchView: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.interfaceScale) private var scale
+    @Environment(\.isShortInterface) private var isShortInterface
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @AppStorage(StorageKey.seenRules) private var hasSeenRules = false
     @AppStorage(StorageKey.trials) private var progress = TrialProgress()
     @State private var match = FirstMatch()
-    @State private var newest: FirstMatchGuide.Landing?
+    /// Whether the soldier and the brute have faced each other, and the camera is on its way down.
+    @State private var hasBegun = false
+    /// This view outlives the match by a moment while it fades, and must leave the menus' stage alone.
+    @State private var hasLeft = false
     @State private var gain: Gain?
     /// When the ground gives way in the latest capture, in seconds after the move.
     @State private var hit = 0.0
@@ -26,12 +32,23 @@ struct FirstMatchView: View {
     /// One wait: for the next thing the Brood does, or for a player who may be stuck.
     private struct Beat: Equatable {
         let match: FirstMatch
+        let hasBegun: Bool
         let isPaused: Bool
     }
 
     var body: some View {
         ZStack {
-            FirstMatchGuide(stage: stage, match: match, newest: newest, isPaused: isPaused)
+            // The first touch only skips the scene. The next one is for the board.
+            Color.clear
+                .contentShape(.rect)
+                .onTapGesture(perform: open)
+                .ignoresSafeArea()
+                .allowsHitTesting(!hasBegun)
+                .accessibilityHidden(true)
+            FirstMatchGuide(stage: stage, match: match, isPaused: isPaused || !hasBegun)
+                .opacity(hasBegun ? 1 : 0)
+                // The two who faced each other stand there until halfway down.
+                .animation(.easeOut(duration: 0.5).delay(0.8), value: hasBegun)
             if let gain {
                 GainView(gain: gain, stage: stage) { self.gain = nil }
                     .id(gain.id)
@@ -49,25 +66,32 @@ struct FirstMatchView: View {
             .padding(.horizontal, 24)
             .padding(.top, 6)
             .padding(.bottom, 12)
-            .frame(maxWidth: 640)
+            .frame(maxWidth: 640 * max(1, scale))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .scrim(.top, height: isShort ? 150 : 230)
-        .scrim(.bottom, height: isShort ? 170 : 300)
+        // The field's own haze lies behind the scores, unless the player wants solid ground there.
+        .scrim(.top, height: reduceTransparency && showsScores ? (isShort ? 150 : 230 * max(1, scale)) : 0)
+        .scrim(.bottom, height: (isShort ? 210 : 300) * max(1, scale))
+        .animation(.easeOut(duration: 0.5), value: hasBegun)
         .animation(.easeOut(duration: 0.5), value: match.step)
         .animation(.easeOut(duration: 0.5), value: match.needsLight)
         .onAppear(perform: begin)
+        // Room for the scores above, and for the sentence and the seal below.
+        .onChange(of: isShort ? 140 : 190 * max(1, scale), initial: true) { _, height in
+            stage.controlsHeight = height
+        }
         .onChange(of: match, initial: true) { showBoard() }
+        .onChange(of: hasBegun) { showBoard() }
         .onChange(of: match.center) {
             // Everything happens within two squares of here. A tablet can go closer than a phone.
             if let center = match.center { stage.focus(on: center, zoom: isWide ? 1 : 0.96) }
         }
-        .task(id: match.step) { await speak() }
-        .task(id: Beat(match: match, isPaused: isPaused)) { await wait() }
+        .task(id: hasBegun ? match.step : nil) { await speak() }
+        .task(id: Beat(match: match, hasBegun: hasBegun, isPaused: isPaused)) { await wait() }
         .accessibilityAction(.escape) { leave(for: nil) }
     }
 
-    private var isShort: Bool { verticalSizeClass == .compact }
+    private var isShort: Bool { verticalSizeClass == .compact || isShortInterface }
 
     private var isWide: Bool { horizontalSizeClass == .regular && !isShort }
 
@@ -86,14 +110,14 @@ struct FirstMatchView: View {
 
     private var sentence: some View {
         ZStack {
-            if let sentence = match.step.sentence {
+            if hasBegun, let sentence = match.step.sentence {
                 Text(sentence)
                     .font(.display(26, relativeTo: .title2))
                     .foregroundStyle(Theme.bone)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                     .shade()
-                    .frame(maxWidth: 340)
+                    .frame(maxWidth: 340 * max(1, scale))
                     // A new sentence fades in over the old one instead of changing letter by letter.
                     .id(match.step)
                     .transition(.opacity)
@@ -109,7 +133,7 @@ struct FirstMatchView: View {
             board: match.board, player: .black,
             isEnabled: match.step == .skill || match.step == .target,
             selected: match.step == .target ? FirstMatch.skill : nil,
-            size: isShort ? 52 : 68, showsNames: !isShort,
+            size: (isShort ? 52 : 68) * scale, showsNames: !isShort,
             onTap: { _ in
                 Feedback.shared.play(.tap)
                 match.toggleSkill()
@@ -177,13 +201,11 @@ struct FirstMatchView: View {
 
     private func begin() {
         hasSeenRules = true
-        stage.isHero = false
-        stage.controlsHeight = 230
+        // A soldier and a brute are on stage until the camera comes down.
+        stage.isHero = true
         stage.names = BoardNames(black: "You", red: "Brood", viewer: .black)
         stage.onPlace = { point in
-            let event = match.place(at: point)
-            if event != nil { newest = FirstMatchGuide.Landing(point: point, date: .now) }
-            report(event)
+            report(match.place(at: point))
         }
         stage.onTarget = { point in
             // The same tap means a soldier or the skill, whichever the player is holding.
@@ -193,25 +215,44 @@ struct FirstMatchView: View {
                 stage.onPlace?(point)
             }
         }
+        // VoiceOver can pick the skill and the monster in one go.
+        stage.onSkill = { skill, point in
+            guard skill == FirstMatch.skill else { return }
+            if match.step == .skill { match.toggleSkill() }
+            report(match.useSkill(at: point))
+        }
         stage.onMiss = { match.askForLight() }
     }
 
+    private func open() {
+        guard !hasBegun, !hasLeft else { return }
+        hasBegun = true
+        stage.open()
+    }
+
     private func showBoard() {
+        guard !hasLeft else { return }
         stage.selectedSkill = match.step == .target ? FirstMatch.skill : nil
         // Until the skill is picked up, no soldier can be sent, so the board shouldn't promise one.
         stage.show(match.board, acceptsMoves: match.isPlayersMove && match.step != .skill)
         // Marks keep every other square closed, but the first soldier can go anywhere.
         // The guide points at a good place for it instead.
         stage.showTargets(match.step == .first ? [] : match.marks)
-        stage.mood = .dawn(match.daylight)
+        // Night falls as the camera comes down.
+        stage.mood = hasBegun ? .dawn(match.daylight) : .standard
     }
 
     private func wait() async {
-        guard !isPaused else { return }
-        if let pause = match.pause {
+        guard !isPaused, !hasLeft else { return }
+        if !hasBegun {
+            // There is nothing to hear yet.
+            if !isVoiceOverOn { try? await Task.sleep(for: .seconds(1.6)) }
+            guard !Task.isCancelled else { return }
+            open()
+        } else if let pause = match.pause {
             // Leaves time to hear what happened.
             try? await Task.sleep(for: isVoiceOverOn ? pause * 2 : pause)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, !hasLeft else { return }
             report(match.advance())
         } else if match.isPlayersMove, !match.needsLight {
             try? await Task.sleep(for: .seconds(7))
@@ -240,10 +281,10 @@ struct FirstMatchView: View {
 
     /// Says the sentence aloud, and where the marks are. The board says what happened by itself.
     private func speak() async {
-        guard isVoiceOverOn, let sentence = match.step.sentence else { return }
+        guard isVoiceOverOn, hasBegun, let sentence = match.step.sentence else { return }
         // The board speaks first.
         try? await Task.sleep(for: .milliseconds(400))
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, !hasLeft else { return }
         var words = String(localized: sentence)
         if let last = match.board.lastMove, (1...2).contains(match.marks.count) {
             let places = match.marks
@@ -260,11 +301,13 @@ struct FirstMatchView: View {
     /// Hands the stage back as it was found. This can't wait for the view to disappear,
     /// because by then the next match has already set up the stage.
     private func leave(for trial: Trial?) {
+        hasLeft = true
         stage.showTargets([])
         stage.selectedSkill = nil
         stage.names = BoardNames()
         stage.onPlace = nil
         stage.onTarget = nil
+        stage.onSkill = nil
         stage.onMiss = nil
         stage.mood = .standard
         onDone(trial)

@@ -101,24 +101,6 @@ struct FirstMatch: Equatable {
         }
     }
 
-    /// The pairs of the player's soldiers that are linked, until the board draws the closed
-    /// ring itself.
-    var links: [Link] {
-        switch step {
-        case .join, .reply, .around, .close, .captured: break
-        default: return []
-        }
-        let soldiers = circle.filter { board.dot(at: $0) == .black }
-        return soldiers.indices.flatMap { index in
-            soldiers[..<index].filter(soldiers[index].ring.contains).map { Link(from: $0, to: soldiers[index]) }
-        }
-    }
-
-    struct Link: Equatable {
-        let from: Point
-        let to: Point
-    }
-
     /// From 0, before dawn, to 1, once the first monsters are all in sight.
     var daylight: Float {
         step == .first ? 0 : min(1, Float(board.dots.count - 1) / Float(standing.count))

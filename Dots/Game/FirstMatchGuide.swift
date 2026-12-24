@@ -1,27 +1,18 @@
 import SwiftUI
 
-/// Light on the ground that shows the way: a slab that glows where a soldier should go,
-/// and a line between soldiers who have linked.
+/// Light on the ground that shows the way: a slab that glows where a soldier should go.
 struct FirstMatchGuide: View {
-    struct Landing: Equatable {
-        let point: Point
-        let date: Date
-    }
-
     let stage: BoardStage
     let match: FirstMatch
-    /// The player's newest soldier. Lines grow towards them once they have landed.
-    let newest: Landing?
     let isPaused: Bool
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         // The camera can move at any time, so the light follows the board every frame.
-        TimelineView(.animation(paused: isPaused || slabs.isEmpty && match.links.isEmpty)) { timeline in
+        TimelineView(.animation(paused: isPaused || slabs.isEmpty)) { timeline in
             Canvas { context, _ in
                 for slab in slabs { drawSlab(slab, at: timeline.date, in: context) }
-                for link in match.links { draw(link, at: timeline.date, in: context) }
             }
         }
         .ignoresSafeArea()
@@ -43,7 +34,8 @@ struct FirstMatchGuide: View {
         // Halfway through a breath, for good, when nothing should move.
         let breath = reduceMotion
             ? 0.5 : 0.5 - 0.5 * cos(date.timeIntervalSinceReferenceDate / period * 2 * .pi)
-        let strength = (isBright ? 0.34 : 0.18) + (isBright ? 0.3 : 0.2) * breath
+        // The board's own marks are bright already, and need no more than a breath.
+        let strength = isBright ? 0.3 + 0.3 * breath : (match.step == .first ? 0.18 : 0.04) + 0.2 * breath
         let reach = slab.boundingRect.width * 0.75
         // Brightest in the middle, like light falling from above.
         context.fill(slab, with: .radialGradient(
@@ -59,37 +51,6 @@ struct FirstMatchGuide: View {
         glow.addFilter(.shadow(color: Theme.corona.opacity(0.8), radius: isBright ? 10 : 6))
         glow.stroke(
             slab, with: .color(Theme.corona.opacity(0.55 + 0.35 * breath)), lineWidth: isBright ? 2 : 1.5)
-    }
-
-    private func draw(_ link: FirstMatch.Link, at date: Date, in context: GraphicsContext) {
-        guard var start = stage.screenPoint(of: link.from), var end = stage.screenPoint(of: link.to) else { return }
-        var growth = 1.0
-        var opacity = 0.85
-        if let newest {
-            let age = date.timeIntervalSince(newest.date) - BoardTiming.fall
-            if newest.point == link.from || newest.point == link.to {
-                growth = reduceMotion ? (age > 0 ? 1 : 0) : min(max(age / 0.45, 0), 1)
-                if newest.point == link.from { swap(&start, &end) }
-            }
-            // The captured ground gets a border of its own, so this one leaves as that arrives.
-            if match.step == .captured { opacity *= 1 - min(max((age - 0.45) / 0.5, 0), 1) }
-        }
-        guard growth > 0, opacity > 0 else { return }
-        // From the light round one soldier's feet to the light round the other's. The one lower
-        // on the screen stands in front of the line, so it stops a little earlier there.
-        let first = start.y > end.y ? 0.36 : 0.3
-        let last = 1 - (start.y > end.y ? 0.3 : 0.36)
-        let reach = first + (last - first) * (1 - pow(1 - growth, 3))
-        func spot(_ share: Double) -> CGPoint {
-            CGPoint(x: start.x + (end.x - start.x) * share, y: start.y + (end.y - start.y) * share)
-        }
-        var line = Path()
-        line.move(to: spot(first))
-        line.addLine(to: spot(reach))
-        var glow = context
-        glow.addFilter(.shadow(color: Theme.corona.opacity(0.9 * opacity), radius: 5))
-        glow.stroke(
-            line, with: .color(Theme.corona.opacity(opacity)), style: StrokeStyle(lineWidth: 2, lineCap: .round))
     }
 
     /// The four joints round a square, as they look from here.
