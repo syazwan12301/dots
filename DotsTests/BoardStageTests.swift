@@ -825,6 +825,148 @@ struct BoardStageTests {
         #expect(stage.camera.pose.focus == far.spot)
     }
 
+    /// Lets time pass in frames, as one long step is clamped.
+    private func run(_ stage: BoardStage, for seconds: Double) {
+        for _ in 0..<Int((seconds * 60).rounded(.up)) { stage.advance(by: 1 / 60.0) }
+    }
+
+    /// Where the fighters of a ring are on screen: feet, sides and heads.
+    private func places(of ring: [(Int, Int)], on stage: BoardStage) -> [SIMD2<Double>] {
+        let sight = stage.camera.sight
+        return ring.flatMap { column, row in
+            let spot = SIMD2(Double(column), Double(row))
+            return [
+                sight.screen(spot - SIMD2(0.4, 0)), sight.screen(spot + SIMD2(0.4, 0)), sight.screen(spot, height: 1.1),
+            ]
+        }
+    }
+
+    private func isClear(_ places: [SIMD2<Double>], on stage: BoardStage) -> Bool {
+        let (size, margin) = (stage.size, stage.controlsHeight)
+        return places.allSatisfy {
+            $0.x >= 8 && $0.x <= size.x - 8 && $0.y >= margin - 2 && $0.y <= size.y - margin + 2
+        }
+    }
+
+    private let ring = [(0, -1), (-1, 0), (1, 0), (0, 1)]
+
+    /// A stage one move before the ring closes, moved by a finger until the ring is partly out of view.
+    private func stageBeforeTheRing(
+        size: SIMD2<Double>, dragged: SIMD2<Double>, reducesMotion: Bool = false
+    ) -> (stage: BoardStage, board: Board) {
+        let stage = makeStage(width: size.x, height: size.y)
+        stage.reducesMotion = reducesMotion
+        var board = Board()
+        play(Array(capture.dropLast(2)), on: &board, stage: stage)
+        stage.finishMovements()
+        if dragged != .zero {
+            stage.drag(by: dragged, to: size / 2)
+            stage.release(at: size / 2, velocity: .zero)
+            stage.finishMovements()
+        }
+        return (stage, board)
+    }
+
+    @Test(
+        arguments: [SIMD2(375.0, 667.0), SIMD2(402, 874), SIMD2(626, 911), SIMD2(834, 1194), SIMD2(1194, 834)],
+        [SIMD2(0.42, 0.0), SIMD2(-0.42, 0), SIMD2(0, 0.3), SIMD2(0.4, -0.35)])
+    func aClosingRingIsInViewWhenItsLinesMeet(size: SIMD2<Double>, share: SIMD2<Double>) {
+        var (stage, board) = stageBeforeTheRing(size: size, dragged: size * share)
+        #expect(!isClear(places(of: ring, on: stage), on: stage))
+        board.place(at: Point(column: 0, row: 1))
+        stage.show(board, acceptsMoves: true)
+        run(stage, for: BoardTiming.capture(stones: 1).hit)
+        // From then on, and all through the lean towards it.
+        for _ in 0..<40 {
+            #expect(isClear(places(of: ring, on: stage), on: stage))
+            stage.advance(by: 0.05)
+        }
+    }
+
+    @Test func aRingInViewLeavesTheCameraWhereItIs() {
+        var (stage, board) = stageBeforeTheRing(size: SIMD2(402, 874), dragged: .zero)
+        let pose = stage.camera.pose
+        board.place(at: Point(column: 0, row: 1))
+        stage.show(board, acceptsMoves: true)
+        stage.finishMovements()
+        #expect(stage.camera.pose == pose)
+    }
+
+    @Test func theCameraBacksAwayFromALargeRing() {
+        let stage = makeStage(width: 402, height: 874)
+        // A diamond wider than the screen, around one enemy.
+        let reach = 4
+        var ring: [(Int, Int)] = []
+        for step in 0..<reach {
+            ring += [(step, step - reach), (reach - step, step), (-step, reach - step), (step - reach, -step)]
+        }
+        var board = Board()
+        for (index, spot) in ring.enumerated() {
+            if index == ring.count - 1 {
+                stage.show(board, acceptsMoves: true)
+                stage.finishMovements()
+            }
+            board.place(at: Point(column: spot.0, row: spot.1))
+            if index < ring.count - 1 {
+                board.place(at: index == 0 ? Point(column: 0, row: 0) : Point(column: 40 + 2 * index, row: 40))
+            }
+        }
+        #expect(board.captures.count == 1)
+        let zoom = stage.camera.pose.zoom
+        stage.show(board, acceptsMoves: true)
+        run(stage, for: BoardTiming.capture(stones: 1).hit)
+        #expect(stage.camera.pose.zoom > zoom)
+        #expect(isClear(places(of: ring, on: stage), on: stage))
+    }
+
+    @Test func aClosingRingNeverPullsAgainstAFinger() {
+        let size = SIMD2(402.0, 874.0)
+        var (stage, board) = stageBeforeTheRing(size: size, dragged: SIMD2(150, 0))
+        stage.drag(by: SIMD2(10, 0), to: size / 2)
+        let held = stage.camera.pose
+        board.place(at: Point(column: 0, row: 1))
+        stage.show(board, acceptsMoves: true)
+        run(stage, for: 0.8)
+        #expect(stage.camera.pose == held)
+
+        // One that comes down while the camera moves stops it.
+        (stage, board) = stageBeforeTheRing(size: size, dragged: SIMD2(150, 0))
+        board.place(at: Point(column: 0, row: 1))
+        stage.show(board, acceptsMoves: true)
+        run(stage, for: 0.2)
+        stage.drag(by: SIMD2(1, 0), to: size / 2)
+        let pose = stage.camera.pose
+        run(stage, for: 0.8)
+        #expect(stage.camera.pose == pose)
+    }
+
+    @Test func withReduceMotionTheRingTakesOneLeastMove() {
+        let size = SIMD2(402.0, 874.0)
+        var (stage, board) = stageBeforeTheRing(size: size, dragged: SIMD2(170, 0), reducesMotion: true)
+        let before = stage.camera.pose
+        board.place(at: Point(column: 0, row: 1))
+        stage.show(board, acceptsMoves: true)
+        let pose = stage.camera.pose
+        let sight = stage.camera.sight
+        #expect(isClear(places(of: ring, on: stage), on: stage))
+        // Sideways only, and just far enough: the ring ends up at the edge.
+        #expect(pose.zoom == before.zoom && abs(pose.focus.y - before.focus.y) < 0.01)
+        #expect((places(of: ring, on: stage).map(\.x).max() ?? 0) > size.x - 16)
+        run(stage, for: 0.8)
+        // No lean either.
+        #expect(stage.camera.sight == sight)
+    }
+
+    @Test func aSavedMatchOpensOnItsLastMove() {
+        let stage = makeStage()
+        var board = Board()
+        for (column, row) in capture { board.place(at: Point(column: column + 30, row: row)) }
+        #expect(!board.captures.isEmpty)
+        stage.show(board, acceptsMoves: true)
+        stage.finishMovements()
+        #expect(stage.screenPoint(of: Point(column: 30, row: 2)) != nil)
+    }
+
     @Test func targetsOutOfViewBringTheCamera() {
         let stage = makeStage()
         var board = Board()

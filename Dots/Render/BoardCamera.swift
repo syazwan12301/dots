@@ -308,23 +308,26 @@ nonisolated struct BoardCamera: Sendable {
     private func sight(sways: Bool) -> Sight {
         var pose = pose
         var closeness = 1.0
+        if let push, !reducesMotion {
+            closeness = Self.push(&pose, towards: push.spot, by: push.strength * Self.pushAmount(at: push.time))
+        }
         if !reducesMotion {
             if sways, !holdsStill {
                 pose.tilt += 0.0045 * sin(clock * 0.53)
                 pose.yaw += 0.0035 * sin(clock * 0.37 + 1)
                 closeness += 0.004 * sin(clock * 0.41 + 2)
             }
-            if let push {
-                let amount = Self.pushAmount(at: push.time)
-                closeness -= push.strength * amount
-                let away = push.spot - pose.focus
-                pose.focus += away * (min(0.14, 1.6 * push.strength) * amount)
-            }
             if sways, let jolt {
                 closeness += 0.012 * exp(-jolt * 9) * sin(jolt * 46)
             }
         }
         return sight(of: pose, closeness: closeness)
+    }
+
+    /// Leans a pose towards a spot, and returns the share of the distance that is left.
+    private static func push(_ pose: inout Pose, towards spot: SIMD2<Double>, by strength: Double) -> Double {
+        pose.focus += (spot - pose.focus) * min(0.14, 1.6 * strength)
+        return 1 - strength
     }
 
     /// What is on screen once the camera has arrived and holds still.
@@ -525,8 +528,60 @@ nonisolated struct BoardCamera: Sendable {
 
     /// A short lean towards a ring that closes, deeper for more prisoners.
     mutating func lean(towards spot: SIMD2<Double>, prisoners: Int, after delay: Double = 0) {
-        let strength = 0.085 + 0.015 * Double(prisoners.clamped(to: 1...4) - 1)
-        if !reducesMotion { push = (spot, strength, -delay) }
+        if !reducesMotion { push = (spot, Self.leanStrength(prisoners: prisoners), -delay) }
+    }
+
+    private static func leanStrength(prisoners: Int) -> Double {
+        0.085 + 0.015 * Double(prisoners.clamped(to: 1...4) - 1)
+    }
+
+    /// Makes sure that all of a ring shows, clear of the interface, when its lines meet, and
+    /// goes on showing while the camera leans towards it. Moves no more than that takes, and
+    /// backs away only from a ring too large for the screen.
+    mutating func bring(
+        _ ring: [SIMD2<Double>], around middle: SIMD2<Double>, prisoners: Int, margin: Double, over duration: Double
+    ) {
+        guard !ring.isEmpty else { return }
+        let low = SIMD2(10, margin)
+        let high = SIMD2(size.x - 10, max(margin + 120, size.y - margin))
+        let room = high - low
+
+        /// The box around the fighters, from their feet to their heads.
+        func box(_ sight: Sight) -> (low: SIMD2<Double>, high: SIMD2<Double>) {
+            let across = SIMD2(sight.right.x, sight.right.z) * 0.42
+            let places = ring.flatMap { spot in
+                [sight.screen(spot - across), sight.screen(spot + across), sight.screen(spot, height: 1.1)]
+            }
+            return (places.reduce(places[0], pointwiseMin), places.reduce(places[0], pointwiseMax))
+        }
+
+        var target = destination
+        // Perspective changes the box as the camera moves, so it takes a few rounds.
+        for _ in 0..<12 {
+            var seen = box(settledSight(at: target))
+            if !reducesMotion {
+                var leaning = target
+                let closeness = Self.push(&leaning, towards: middle, by: Self.leanStrength(prisoners: prisoners))
+                let closest = box(sight(of: leaning, closeness: closeness))
+                seen = (pointwiseMin(seen.low, closest.low), pointwiseMax(seen.high, closest.high))
+            }
+            let extent = seen.high - seen.low
+            let excess = max(extent.x / room.x, extent.y / room.y)
+            if excess > 1.001 {
+                target.zoom = min(target.zoom * excess, max(target.zoom, wideRange.upperBound))
+            }
+            // What sticks out on one side. In the middle if it is too large either way.
+            var shift = SIMD2<Double>.zero
+            for axis in 0..<2 {
+                let (over, under) = (seen.high[axis] - high[axis], low[axis] - seen.low[axis])
+                shift[axis] = extent[axis] > room[axis] ? (over - under) / 2 : max(0, over) - max(0, under)
+            }
+            guard excess > 1.001 || abs(shift.x) > 0.5 || abs(shift.y) > 0.5 else { break }
+            let sight = settledSight(at: target)
+            target.focus += sight.floor(at: size / 2 + shift) - sight.floor(at: size / 2)
+        }
+        guard target != destination else { return }
+        go(to: target, range: zoomRange.lowerBound...max(target.zoom, wideRange.upperBound), duration: max(0.3, duration))
     }
 
     /// A nod to a fighter that has just landed.

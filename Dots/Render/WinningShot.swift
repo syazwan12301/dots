@@ -57,8 +57,11 @@ nonisolated struct WinningShot: Equatable, Sendable {
             let captives = prisoners.reduce(0) { $0 + Self.visibility(of: $1, from: yaw, past: stars) }
             return faces / Double(ring.count) + captives / Double(max(1, prisoners.count)) - 0.2 * abs(yaw) / .pi
         }
+        // Sums over a set differ in their last digits from one time to the next, so that angles
+        // as good as each other need a fixed winner.
         yaw = (0..<Self.angles).map { (Double($0) * step).remainder(dividingBy: 2 * .pi) }
-            .max { score($0) < score($1) } ?? 0
+            .map { (yaw: $0, score: (score($0) * 1e6).rounded()) }
+            .max { ($0.score, $0.yaw) < ($1.score, $1.yaw) }?.yaw ?? 0
     }
 
     /// 1 with nothing in front, and 0 right behind someone else.

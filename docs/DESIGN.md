@@ -64,7 +64,8 @@ eight neighbours, and a ring links the middles of its squares.
   are pale ash, taken monsters mid grey. Soldiers in a closed ring have no foot circle. No sign may rely on color alone.
 - Air: ash, embers, ground mist, distant smoke.
 - Camera: perspective, about 38° from vertical in play, so fighters stand up and show their faces. Drag, pinch.
-  A ring closing: short push-in, held beat. Winning: a low camera, 62° from straight down,
+  A ring closing: all of it is in view when its lines meet, by the least move and never against a finger. Then a
+  short push-in, held beat. Winning: a low camera, 62° from straight down,
   fits the last ring into 80 % of the width above the words and swings slowly to and fro, 30° to either side. Large rings are cut off rather than small.
   A match opens on both sides face to face, low over the field, and the camera comes down to the board in 1.6 s without a cut. It starts
   the winning orbit where the prisoners and the winners' faces show best, while everyone else sinks into the dark, or
@@ -237,6 +238,6 @@ and 16, 32, 64, 128 for Ember. These come from `CaptureOutline`.
 - `BoardView(stage: BoardStage)`; `BoardStage`:
   `show(_ board: Board, acceptsMoves: Bool)`, `showTargets(_:small:)`, `showBox(around:turning:)`,
   `hero: HeroFrame` (centre of the soldier, half the soldier's height, both as shares of the view, and phase; glides when set), `showAllDots()`, `onPlace`, `onTarget`, `controlsHeight`, `mood: StageMood`, `isHero`,
-  `cast` (title, a lord, or a duel), `open()` (begins a match: the camera comes down), `isResting` (all still and dark behind Pause).
+  `cast` (title, a lord, or a duel), `open()` (begins a match: the camera comes down), `isResting` (all still behind Pause, at 45 % of the light).
 - `StageMood` (plain Swift, in `Dots/Rules/`): the numbers behind `mood`, `mood2` and `sun`, one for each Keeper.
 - `Theme` holds every colour, font and control style.

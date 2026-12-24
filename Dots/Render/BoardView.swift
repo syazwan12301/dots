@@ -247,6 +247,8 @@ final class BoardMetalView: MTKView, UIGestureRecognizerDelegate {
             let velocity = gesture.velocity(in: self)
             stage.release(at: spot(of: gesture), velocity: SIMD2(Double(velocity.x), Double(velocity.y)))
             access.cameraDidSettle()
+        case .cancelled, .failed:
+            stage.letGo()
         default:
             break
         }
@@ -258,7 +260,8 @@ final class BoardMetalView: MTKView, UIGestureRecognizerDelegate {
             if gesture.state == .began { cancelPress() }
             stage.pinch(by: Double(gesture.scale), about: spot(of: gesture))
             gesture.scale = 1
-        case .ended:
+        case .ended, .cancelled, .failed:
+            stage.letGo()
             access.cameraDidSettle()
         default:
             break

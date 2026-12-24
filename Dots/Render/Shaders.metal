@@ -329,6 +329,9 @@ fragment float4 finishFragment(
         scene.sample(linearSampler, in.uv).rgb, bloom.sample(linearSampler, in.uv).rgb,
         in.uv, finish.lens, finish.time, finish.access);
     float grey = dot(color, float3(0.30, 0.59, 0.11));
-    color = mix(color, float3(grey), 0.6 * finish.fade.y) * mix(1.0, 0.25, finish.fade.y);
+    // Behind Pause the board keeps 45 % of its light. Bright spots keep less, so that words in
+    // bone have a contrast of at least 4.5 even over white.
+    float3 rested = mix(color, float3(grey), 0.6);
+    color = mix(color, rested * 0.45 / (1.0 + 0.4 * rested), finish.fade.y);
     return float4(color * (1.0 - finish.fade.x), 1.0);
 }

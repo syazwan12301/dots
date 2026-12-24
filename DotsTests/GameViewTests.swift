@@ -176,6 +176,8 @@ struct GameViewTests {
             let stage = BoardStage()
             stage.size = SIMD2(200, 400)
             stage.reducesMotion = true
+            // Even light: otherwise it gathers round the fighter and changes the other squares too.
+            stage.increasesContrast = true
             stage.advance(by: 0.1)
             stage.show(board, acceptsMoves: true)
             // The camera goes to a new fighter near the edge by itself.

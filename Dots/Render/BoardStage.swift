@@ -149,6 +149,8 @@ final class BoardStage {
     @ObservationIgnored private var movingLinks: Set<Point> = []
     @ObservationIgnored private var hasSmallTargets = false
     @ObservationIgnored private var press: Press?
+    /// Whether fingers are moving the board.
+    @ObservationIgnored private var isHeld = false
     @ObservationIgnored private var pulse: Pulse?
     @ObservationIgnored private var newRing: NewRing?
     @ObservationIgnored private var turningBox: Point?
@@ -245,6 +247,8 @@ final class BoardStage {
             orbitStart = nil
             if let bounds = old.bounds { frame(bounds) }
         }
+        // The camera then goes to the ring, not to the last square.
+        let hasClosed = isAnimated && !gained.isEmpty
         if isAnimated, !isUndo {
             react(
                 to: gained, prisoners: prisoners.count, changed: changed, isMove: board.lastMove != old.lastMove, delay: hit)
@@ -258,10 +262,10 @@ final class BoardStage {
             // Hold on the last loop for a moment before circling it.
             orbitStart = clock + (isAnimated && !reducesMotion ? 1.3 : 0)
             if reducesMotion { startOrbit() }
-        } else if let lastMove = board.lastMove, lastMove != old.lastMove, board.dot(at: lastMove) != nil {
+        } else if !hasClosed, let lastMove = board.lastMove, lastMove != old.lastMove, board.dot(at: lastMove) != nil {
             reveal([lastMove])
         }
-        if !board.isFinished, board.lastMove == old.lastMove || board.dots.count <= old.dots.count {
+        if !board.isFinished, !hasClosed, board.lastMove == old.lastMove || board.dots.count <= old.dots.count {
             // A skill can change things that are out of view.
             let dots = Set(old.dots.keys).union(board.dots.keys).filter { old.dot(at: $0) != board.dot(at: $0) }
             reveal(dots
@@ -364,7 +368,13 @@ final class BoardStage {
             let origin = isMove ? board.lastMove?.spot : nil
             pulse = Pulse(
                 center: origin ?? middle, start: clock + delay, kind: capture.player == .black ? .onyx : .ember)
-            camera.lean(towards: middle, prisoners: prisoners, after: delay)
+            // Not against a finger that is moving the board.
+            if !isHeld {
+                camera.bring(
+                    gained.flatMap(Self.ring(of:)), around: middle, prisoners: prisoners, margin: controlsHeight,
+                    over: delay)
+                camera.lean(towards: middle, prisoners: prisoners, after: delay)
+            }
             if let first = BoardTiming.capture(stones: prisoners).dims.first, prisoners > 0 {
                 let reach = Self.ring(of: capture).map { (($0 - middle) * ($0 - middle)).sum().squareRoot() }.max() ?? 1
                 newRing = NewRing(center: middle, radius: reach, start: clock + first)
@@ -970,16 +980,24 @@ final class BoardStage {
     }
 
     func drag(by translation: SIMD2<Double>, to spot: SIMD2<Double>) {
-        if isTouchable { camera.drag(by: translation, to: spot) }
+        guard isTouchable else { return }
+        isHeld = true
+        camera.drag(by: translation, to: spot)
     }
 
     func release(at spot: SIMD2<Double>, velocity: SIMD2<Double>) {
+        letGo()
         if isTouchable { camera.release(at: spot, velocity: velocity) }
     }
 
     func pinch(by scale: Double, about spot: SIMD2<Double>) {
-        if isTouchable { camera.pinch(by: scale, about: spot) }
+        guard isTouchable else { return }
+        isHeld = true
+        camera.pinch(by: scale, about: spot)
     }
+
+    /// The fingers have left the board.
+    func letGo() { isHeld = false }
 
     // MARK: - Drawing
 
