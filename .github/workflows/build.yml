@@ -91,6 +91,7 @@ jobs:
         with:
           name: dots
           retention-days: 2
+          compression-level: 0  # An IPA is compressed already.
           path: dist/*.ipa
 
       - name: Publish release
