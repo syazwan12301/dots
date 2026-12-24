@@ -200,16 +200,18 @@ struct CutText: View {
 }
 
 /// Sets words on centred lines with a word space between them, as `Text` would.
-private struct CutLine: Layout {
+struct CutLine: Layout {
     /// In shares of a line's height.
     let spacing: CGFloat
 
-    private func lines(for width: CGFloat, of sizes: [CGSize]) -> [[Int]] {
+    /// Which words stand on each line. The space given back can be a hair narrower than what was
+    /// asked for, once rounded to pixels, and that must not push a word to the next line.
+    func lines(for width: CGFloat, of sizes: [CGSize]) -> [[Int]] {
         var lines: [[Int]] = []
         var x: CGFloat = 0
         for (index, size) in sizes.enumerated() {
             let gap = size.height * spacing
-            if let last = lines.indices.last, x + gap + size.width <= width {
+            if let last = lines.indices.last, x + gap + size.width <= width + 1 {
                 lines[last].append(index)
                 x += gap + size.width
             } else {

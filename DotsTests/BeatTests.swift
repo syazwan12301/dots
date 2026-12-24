@@ -54,4 +54,16 @@ struct BeatTests {
         #expect(run.score(at: 0.65) == 2)
         #expect(Beat.lossShown(0.205) < 0.05)
     }
+
+    @Test func wordsKeepTheLineTheyWereMeasuredOn() {
+        let line = CutLine(spacing: 0.27)
+        let sizes = [CGSize(width: 80.3, height: 61), CGSize(width: 96.7, height: 61), CGSize(width: 90.1, height: 61)]
+        // 80.3 + 96.7 + 90.1 and two spaces of 0.27 × 61.
+        let whole: CGFloat = 300.04
+        #expect(line.lines(for: .infinity, of: sizes) == [[0, 1, 2]])
+        // Rounded down to whole pixels.
+        #expect(line.lines(for: whole - 0.34, of: sizes) == [[0, 1, 2]])
+        #expect(line.lines(for: whole - 20, of: sizes) == [[0, 1], [2]])
+        #expect(line.lines(for: 60, of: sizes) == [[0], [1], [2]])
+    }
 }
