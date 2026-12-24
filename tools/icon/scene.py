@@ -1,8 +1,7 @@
-"""The app icon and the key art, rendered in Blender's Cycles from the game's own models.
+"""The app icon, rendered in Blender's Cycles from the game's own models.
 
-    python3 tools/icon/scene.py <icon|wide|tall> <monster.npz> <out.png> <width> <height> <samples> [name=value ...]
+    python3 tools/icon/scene.py icon <out.png> <width> <height> <samples> [name=value ...]
 
-The monster is the full sculpt, which is not kept: `python3 tools/forge/brood/brute.py monster.npz .005` makes it.
 Blender's space: z up, 1 unit is a fighter's height. The soldier stands at the origin with
 his back to us, facing +y, where the monster is."""
 import math
@@ -73,8 +72,9 @@ def principled(name):
     return material, material.node_tree, material.node_tree.nodes["Principled BSDF"]
 
 
-def textured(name, scale=None, bump=1.0):
-    """Colour, normal, and occlusion-roughness-metal maps, as the game uses them."""
+def textured(name, scale=None, bump=1.0, glow=0.0):
+    """Colour, normal, and occlusion-roughness-metal maps, as the game uses them. The colour's
+    alpha holds a monster's heat, which `glow` lights."""
     material, tree, surface = principled(name)
 
     def picture(kind, is_data):
@@ -101,61 +101,39 @@ def textured(name, scale=None, bump=1.0):
     tree.links.new(parts.outputs[2], surface.inputs["Metallic"])
     tree.links.new(normal.outputs[0], turn.inputs["Color"])
     tree.links.new(turn.outputs[0], surface.inputs["Normal"])
+    if glow:
+        cool, heat = tree.nodes.new("ShaderNodeMath"), tree.nodes.new("ShaderNodeValToRGB")
+        share = tree.nodes.new("ShaderNodeAttribute")
+        share.attribute_name = "heat"
+        cool.operation = "MULTIPLY"
+        tree.links.new(color.outputs["Alpha"], cool.inputs[0])
+        tree.links.new(share.outputs["Fac"], cool.inputs[1])
+        stops = heat.color_ramp.elements
+        stops[0].color, stops[1].color = (0, 0, 0, 1), (1, 0.22, 0.026, 1)
+        for at, shade in ((0.3, (0.10, 0.004, 0.0008, 1)), (0.65, (0.52, 0.045, 0.005, 1))):
+            stops.new(at).color = shade
+        tree.links.new(cool.outputs[0], heat.inputs[0])
+        tree.links.new(heat.outputs[0], surface.inputs["Emission Color"])
+        surface.inputs["Emission Strength"].default_value = glow
     return material
 
 
-def soldier(name="shieldbearer", clip="idle", seconds=0.0, place=(0, 0, 0), turn=0.0, size=1.0):
-    """One of the game's own fighters. A turn of 0 shows us his back."""
+def fighter(name, clip, seconds=0.0, place=(0, 0, 0), turn=0.0, size=1.0, lean=0.0, glow=0.0, calm=1.0):
+    """One of the game's own fighters, facing us. `calm` cools a monster's fire below
+    the face, so the eyes burn brightest."""
     unit = unitfile.Unit(str(ROOT / f"Dots/Models/{name}.unit"))
     used, faces = np.unique(unit.triangles(0), return_inverse=True)
     info = unit.info["clips"][clip]
     frame = info["first"] + min(round(seconds * info["fps"]), info["count"] - 1)
-    p = np.asarray(unit.posed(frame))[used]
-    points = np.stack([p[:, 0], -p[:, 2], p[:, 1]], 1)
+    x, y, z = np.asarray(unit.posed(frame))[used].T
     uv = np.asarray(unit.vertices["uv"], float)[used]
     uv[:, 1] = 1 - uv[:, 1]
     faces = faces.reshape(-1, 3)
-    ob = mesh(name, points, faces, uv[faces].reshape(-1, 2))
-    ob.data.materials.append(bpy.data.materials.get(name) or textured(name))
-    ob.location, ob.scale = place, (size,) * 3
-    ob.rotation_euler = (0, 0, math.pi + math.radians(turn))
-    return ob
-
-
-def monster(path, place, size, glow, lean=0.0, turn=0.0, calm=0.55):
-    """The sculpt, coloured by what the sculptor stored at every point. `calm` cools
-    everything but the face, so the eyes burn brightest."""
-    with np.load(path) as data:
-        ob = mesh("monster", data["v"], data["f"])
-        x, y, z = np.asarray(data["v"], "f4").T
-        face = np.clip((0.17 - np.abs(x)) / 0.03, 0, 1) * np.clip((-0.17 - y) / 0.03, 0, 1) * np.clip((z - 0.70) / 0.03, 0, 1)
-        for name in ("color", "orm", "heat"):
-            value = np.asarray(data[name], "f4")
-            if name == "heat":
-                value = value * (calm + (1 - calm) * face)
-            if value.ndim == 1:
-                value = np.repeat(value[:, None], 3, 1)
-            value = np.concatenate([value, np.ones((len(value), 1), "f4")], 1)
-            ob.data.attributes.new(name, "FLOAT_COLOR", "POINT").data.foreach_set("color", value.ravel())
-    material, tree, surface = principled("hide")
-
-    def stored(name):
-        node = tree.nodes.new("ShaderNodeAttribute")
-        node.attribute_name = name
-        return node
-
-    parts, ramp = tree.nodes.new("ShaderNodeSeparateColor"), tree.nodes.new("ShaderNodeValToRGB")
-    tree.links.new(stored("color").outputs["Color"], surface.inputs["Base Color"])
-    tree.links.new(stored("orm").outputs["Color"], parts.inputs[0])
-    tree.links.new(parts.outputs[1], surface.inputs["Roughness"])
-    heat = ramp.color_ramp.elements
-    heat[0].color, heat[1].color = (0, 0, 0, 1), (1, 0.22, 0.026, 1)
-    for at, color in ((0.3, (0.10, 0.004, 0.0008, 1)), (0.65, (0.52, 0.045, 0.005, 1))):
-        heat.new(at).color = color
-    tree.links.new(stored("heat").outputs["Fac"], ramp.inputs[0])
-    tree.links.new(ramp.outputs[0], surface.inputs["Emission Color"])
-    surface.inputs["Emission Strength"].default_value = glow
-    ob.data.materials.append(material)
+    ob = mesh(name, np.stack([x, -z, y], 1), faces, uv[faces].reshape(-1, 2))
+    if glow:
+        face = np.clip((0.17 - np.abs(x)) / 0.03, 0, 1) * np.clip((z - 0.24) / 0.03, 0, 1) * np.clip((y - 0.48) / 0.03, 0, 1)
+        ob.data.attributes.new("heat", "FLOAT", "POINT").data.foreach_set("value", (calm + (1 - calm) * face).astype("f4"))
+    ob.data.materials.append(textured(name, glow=glow))
     ob.location, ob.scale = place, (size,) * 3
     ob.rotation_euler = (math.radians(lean), 0, math.radians(turn))
     return ob
@@ -229,33 +207,33 @@ def take(width, height, scratch):
     bpy.ops.render.render(write_still=True)
 
 
-def icon(beast, o):
+def icon(o):
     ground()
-    monster(beast, (o.get("x", 0), o.get("y", 3.4), o.get("z", -3.85)), o.get("size", 6), o.get("glow", 26), calm=o.get("calm", 0.28),
-            lean=o.get("lean", -12), turn=o.get("turn", 0))
-    soldier(clip="brace" if o.get("brace", 1) else "idle", seconds=o.get("at", 0.4), turn=o.get("face", 0))
+    fighter("giant", "idle", place=(0, o.get("y", 4.1), o.get("z", -2.12)), size=o.get("size", 4.75),
+            turn=o.get("turn", 0), lean=o.get("lean", -18), glow=o.get("glow", 34), calm=o.get("calm", 0.35))
+    fighter("shieldbearer", "brace", seconds=0.4, turn=180 + o.get("face", 0))
     ring(0.44, o.get("ring", 16))
     sky((0.10, 0.13, 0.19), o.get("sky", 0.05))
     # Cold light along the left edges, fire from behind and from the throat.
-    lamp("AREA", (-4.5, 1.5, 5), o.get("cold", 260), (0.60, 0.74, 1.0), 2, (0, 1.5, 1.2))
-    lamp("AREA", (0, 9, 6), o.get("back", 500), (1.0, 0.36, 0.11), 5, (0, 3, 2))
+    lamp("AREA", (-4.5, 1.5, 5), o.get("cold", 120), (0.60, 0.74, 1.0), 2, (0, 1.5, 1.2))
+    lamp("AREA", (0, 9, 6), o.get("back", 1500), (1.0, 0.36, 0.11), 5, (0, 3, 2))
     lamp("POINT", (0, 1.5, 0.9), o.get("breath", 14), FIRE, 0.4)
     camera((0, -5.2, o.get("eye", 0.8)), (0, 0, o.get("look", 1.02)), o.get("view", 24.5))
     return dict(
-        mist=o.get("mist", 0.010), sun=(o.get("sunx", 0.5), o.get("suny", 0.25), o.get("sunr", 0.19)),
+        mist=o.get("mist", 0.010), sun=(o.get("sunx", 0.5), o.get("suny", 0.215), o.get("sunr", 0.185)),
         haze=tuple(c * o.get("haze", 0.75) for c in (0.26, 0.026, 0.005)), power=o.get("sun", 1.6),
         spread=o.get("spread", 1.7), exposure=o.get("exposure", 1.12),
-        breath=(0.5, o.get("breathy", 0.745), o.get("breathr", 0.16), o.get("fog", 0.95), 6.0))
+        breath=(0.5, o.get("breathy", 0.70), o.get("breathr", 0.16), o.get("fog", 0.78), 6.0))
 
 
 SCENES = {"icon": icon}
 
 if __name__ == "__main__":
-    name, beast, out = sys.argv[1:4]
-    width, height, samples = map(int, sys.argv[4:7])
-    options = {k: float(v) for k, v in (a.split("=") for a in sys.argv[7:])}
+    name, out = sys.argv[1:3]
+    width, height, samples = map(int, sys.argv[3:6])
+    options = {k: float(v) for k, v in (a.split("=") for a in sys.argv[6:])}
     fresh(samples)
-    look = SCENES[name](beast, options)
+    look = SCENES[name](options)
     if not options.pop("again", 0):  # again=1 only finishes the last render anew
         take(width, height, out + ".exr")
     save(finish(*read(out + ".exr"), **look), out)
