@@ -44,6 +44,26 @@ final class TouchTests: XCTestCase {
         save(app, named: "0 touch 3 first light")
     }
 
+    @MainActor func testTheComputerAnswersAndSkillsWork() throws {
+        continueAfterFailure = false
+        let app = launch()
+        press("Practice", in: app, until: app.buttons["Begin"])
+        app.buttons["Begin"].tap()
+        XCTAssert(side("You", in: app).waitForExistence(timeout: 20), "The match didn't begin")
+        XCTAssert(invitation(in: app).waitForExistence(timeout: 10), "The board didn't ask for a tap")
+
+        tapBoard(0.5, 0.5, in: app)
+        XCTAssert(invitation(in: app).waitForNonExistence(timeout: 10), "The first tap sent nobody")
+        XCTAssert(side("You", in: app).waitForExistence(timeout: 20), "The computer didn't answer")
+
+        let clone = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Clone'")).firstMatch
+        XCTAssert(clone.waitForExistence(timeout: 5), "There is no seal for Clone")
+        clone.tap()
+        let next = app.staticTexts["Now send your fighter"]
+        XCTAssert(next.waitForExistence(timeout: 10), "The seal didn't use Clone")
+        save(app, named: "0 touch 4 clone")
+    }
+
     // MARK: - Helpers
 
     @MainActor private func launch() -> XCUIApplication {
