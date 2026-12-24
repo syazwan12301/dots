@@ -13,7 +13,7 @@
   "rune": {"cell": 11},
   "wheel": {"cell": 12},
   "seal": {"cell": 13},
-  "claw": {"cell": 14},
+  "husk": {"cell": 14},
   "fang": {"cell": 15},
   "smoke": {"cell": 16, "frames": 16},
   "flame": {"cell": 32, "frames": 16},

@@ -277,19 +277,45 @@ struct GameViewTests {
     }
 
     /// The moments that pass too quickly for a picture of the live screen: a ring closing on
-    /// three prisoners, counted from when its last fighter lands, and the camera on its way
-    /// down to a new match.
+    /// three prisoners, as fire runs round it and just after its lines meet.
     @Test(arguments: [Player.black, .red])
     func aRingCloses(winner: Player) throws {
+        let stage = try stageClosingARing(for: winner, target: 50)
+        let hit = BoardTiming.capture(stones: 3).hit
+        var time = 0.02
+        for (part, moment) in [("closing", hit - 0.08), ("closed", hit + EffectName.ringBeat / 2)] {
+            run(stage, from: &time, to: moment)
+            let image = try picture(of: stage)
+            try save(UIImage(cgImage: image), named: "4 ring \(winner == .black ? "vigil" : "brood") \(part)")
+            #expect(try #require(brightness(of: image)).max() ?? 0 > 200)
+        }
+    }
+
+    /// The ring that ends the match, with the effect that only the winner gets.
+    @Test(arguments: [Player.black, .red])
+    func theLastRingCloses(winner: Player) throws {
+        let stage = try stageClosingARing(for: winner, target: 3)
+        let hit = BoardTiming.capture(stones: 3).hit
+        var time = 0.02
+        for (part, moment) in [("won", hit + 0.25), ("victory", hit + 0.9)] {
+            run(stage, from: &time, to: moment)
+            let image = try picture(of: stage)
+            try save(UIImage(cgImage: image), named: "4 win \(winner == .black ? "vigil" : "brood") \(part)")
+            #expect(try #require(brightness(of: image)).max() ?? 0 > 200)
+        }
+    }
+
+    /// 0.02 s after the move that closes a ring around three.
+    private func stageClosingARing(for winner: Player, target: Int) throws -> BoardStage {
         // Whoever goes second closes the ring on the last move.
         let moves = [
             (0, 0), (0, -1), (1, 0), (1, -1), (2, 0), (2, -1), (1, 3), (3, 0), (-2, 2), (2, 1), (4, 2), (1, 1), (-3, 0),
             (0, 1), (4, -1), (-1, 0),
         ]
         let stage = pictureStage()
-        // Loads the models, whose clips the stage goes by.
+        // Loads the models and effects, whose times the stage goes by.
         _ = try picture(of: stage)
-        var board = Board(target: 50, first: winner.opponent)
+        var board = Board(target: target, first: winner.opponent)
         for (index, move) in moves.enumerated() {
             if index == moves.count - 1 { stage.finishMovements() }
             board.place(at: Point(column: move.0, row: move.1))
@@ -297,17 +323,15 @@ struct GameViewTests {
             stage.advance(by: 0.02)
         }
         #expect(board.score(for: winner) == 3)
-        var time = 0.02 - BoardTiming.fall
-        for moment in [0.35, 0.60] {
-            while time < moment - 0.001 {
-                let step = min(1.0 / 60, moment - time)
-                stage.advance(by: step)
-                time += step
-            }
-            let image = try picture(of: stage)
-            let side = winner == .black ? "vigil" : "brood"
-            try save(UIImage(cgImage: image), named: "4 ring \(side) \(Int(moment * 100))")
-            #expect(try #require(brightness(of: image)).max() ?? 0 > 200)
+        return stage
+    }
+
+    /// Goes on in steps as short as those on a phone.
+    private func run(_ stage: BoardStage, from time: inout Double, to moment: Double) {
+        while time < moment - 0.001 {
+            let step = min(1.0 / 60, moment - time)
+            stage.advance(by: step)
+            time += step
         }
     }
 
@@ -330,12 +354,8 @@ struct GameViewTests {
         stage.use(skill, by: user, at: target)
         stage.show(board, acceptsMoves: true)
         var time = 0.0
-        for moment in [0.35, 0.47, 0.90] {
-            while time < moment - 0.001 {
-                let step = min(1.0 / 60, moment - time)
-                stage.advance(by: step)
-                time += step
-            }
+        for moment in [0.35, 0.55, 0.90] {
+            run(stage, from: &time, to: moment)
             let image = try picture(of: stage)
             try save(UIImage(cgImage: image), named: "7 \(skill.rawValue) \(Int(moment * 100))")
             #expect(try #require(brightness(of: image)).max() ?? 0 > 200)

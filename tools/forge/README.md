@@ -88,6 +88,6 @@ python3 tools/forge/check.py                                           # everyth
 `arch-*` share `arch_*`, and all `debris-*` share `debris_*`.
 
 **Debris.** `debris.py` makes the pieces that fly when something breaks: 1 long, middle at the origin, 60–200 triangles, one level of detail.
-The mask in the colour's alpha marks the fresh break, which glows and cools.
+They are cold: the mask in the colour's alpha is 0, and an effect's `glow` adds the heat, which cools.
 
 `unitfile.py` (Python) and `unit.js` (JavaScript) read `.unit` files. List every source in `docs/CREDITS.md`.

@@ -26,10 +26,9 @@ struct BeatTests {
         #expect(Beat.plateShown.end <= 1.1)
     }
 
-    @Test func aHeartBeatsTwiceInTheLastSecond() {
-        let values = (0...100).map { Beat.hurryBeat(Double($0) / 100) }
-        let peaks = (1..<100).filter { values[$0] > values[$0 - 1] && values[$0] >= values[$0 + 1] }
-        #expect(peaks.count == 2)
+    @Test func theLastSecondNeverPulsesRed() {
+        let values = (0...100).map { Beat.hurryHeat(Double($0) / 100) }
+        #expect(values.first == 0 && values.last == 1 && values == values.sorted())
     }
 
     @Test(arguments: [(0, 3, 3), (4, 7, 1), (2, 14, 12), (0, 1, 1), (5, 8, 8)])

@@ -72,12 +72,12 @@ Each page was checked for its licence when the recording was fetched. All are cu
 | [Man gasp of breath](https://freesound.org/people/ckvoiceover/sounds/401333/), Freesound 401333 | Soldiers breathing again | ckvoiceover | CC0 | On its page |
 | [enemy death.mp3](https://freesound.org/people/Loyalty_Freak_Music/sounds/407474/), Freesound 407474 | The Brood together | Loyalty_Freak_Music | CC0 | On its page |
 | [Bellowing deer - Animal - Nature - Hirsch - Röhren - Tiere - Wald](https://freesound.org/people/IchBinChrist/sounds/407631/), Freesound 407631 | Match ambience | IchBinChrist | CC0 | On its page |
-| [Beast deep groan](https://freesound.org/people/vykroft/sounds/435149/), Freesound 435149 | Brute roar, lords | vykroft | CC0 | On its page |
+| [Beast deep groan](https://freesound.org/people/vykroft/sounds/435149/), Freesound 435149 | Dying monsters, brute roar, lords | vykroft | CC0 | On its page |
 | [Leather bag handling](https://freesound.org/people/vintage2005/sounds/435533/), Freesound 435533 | Buttons | vintage2005 | CC0 | On its page |
 | [monster shriek.ogg](https://freesound.org/people/Darsycho/sounds/442564/), Freesound 442564 | The Brood together, lords | Darsycho | CC0 | On its page |
 | [Opening the sarcophagus](https://freesound.org/people/Breviceps/sounds/457529/), Freesound 457529 | Twist | Breviceps | CC0 | On its page |
 | [big stone door suddenly slamming shut](https://freesound.org/people/PaceHeart/sounds/465807/), Freesound 465807 | Bounty, Vigil ring, stone creeping, Devour, Twist | PaceHeart | CC0 | On its page |
-| [Dragon: Snarl, Roar + Attack](https://freesound.org/people/Breviceps/sounds/466830/), Freesound 466830 | Ravener roar, monsters breathing again | Breviceps | CC0 | On its page |
+| [Dragon: Snarl, Roar + Attack](https://freesound.org/people/Breviceps/sounds/466830/), Freesound 466830 | Dying monsters, ravener roar, monsters breathing again | Breviceps | CC0 | On its page |
 | [Armor.wav](https://freesound.org/people/CalGre/sounds/467120/), Freesound 467120 | Soldiers hitting the ground | CalGre | CC0 | On its page |
 | [Dragon Roar short](https://freesound.org/people/VladimirPetrakov/sounds/467228/), Freesound 467228 | Defeat | VladimirPetrakov | CC0 | On its page |
 | [Demon_Lion_Monster_Growl_Roar](https://freesound.org/people/Manim8/sounds/469123/), Freesound 469123 | Waiting monsters | Manim8 | CC0 | On its page |
@@ -122,6 +122,7 @@ Each page was checked for its licence when the recording was fetched. All are cu
 | [Various Man Dying Grunts.mp3](https://freesound.org/people/SnowFightStudios/sounds/643671/), Freesound 643671 | Fallen soldiers, struck soldiers | SnowFightStudios | CC0 | On its page |
 | [Far horn](https://freesound.org/people/avreference/sounds/647352/), Freesound 647352 | A lord of the Brood, match point, victory | avreference | CC0 | On its page |
 | [SFX_stone_scrap_massive_01.wav](https://freesound.org/people/EricsSoundschmiede/sounds/669449/), Freesound 669449 | Twist | EricsSoundschmiede | CC0 | On its page |
+| [Monster Death Noises](https://freesound.org/people/EwanPenman11/sounds/671190/), Freesound 671190 | Dying monsters | EwanPenman11 | CC0 | On its page |
 | [S10-20 Heavy stone falling onto stone.wav](https://freesound.org/people/craigsmith/sounds/675741/), Freesound 675741 | Vigil ring, turning to stone, pole on stone, Twist, Wall, victory | craigsmith | CC0 | On its page |
 | [S10-22 Cement slab falling onto ice; ice crash; interior.wav](https://freesound.org/people/craigsmith/sounds/675855/), Freesound 675855 | Brood ring, rock opening, growls round a ring, Suicide | craigsmith | CC0 | On its page |
 | [Beast Breath](https://freesound.org/people/NearTheAtmoshphere/sounds/676477/), Freesound 676477 | Dying monsters, Devour, Brood landing, brute roar, the giant, lords, ravener roar, monsters breathing again | NearTheAtmoshphere | CC0 | On its page |
@@ -129,10 +130,10 @@ Each page was checked for its licence when the recording was fetched. All are cu
 | [DeepGROWL.ogg](https://freesound.org/people/dragonboi50120/sounds/693760/), Freesound 693760 | Waiting monsters | dragonboi50120 | CC0 | On its page |
 | [Lions two.mp3](https://freesound.org/people/Bidone/sounds/69571/), Freesound 69571 | Brood ring, the Brood together, brute roar | Bidone | CC0 | On its page |
 | [Stone - Throwing pebbles](https://freesound.org/people/Vrymaa/sounds/734669/), Freesound 734669 | Monsters hitting the ground, rock opening | Vrymaa | CC0 | On its page |
-| [dyingBeast](https://freesound.org/people/QuantumFellow/sounds/734841/), Freesound 734841 | Dying monsters | QuantumFellow | CC0 | On its page |
 | [Monster Guttural Growl, Dry](https://freesound.org/people/DeqstersLab/sounds/734900/), Freesound 734900 | Devour, a lord of the Brood, Brood landing | DeqstersLab | CC0 | On its page |
 | [WindGust](https://freesound.org/people/phuonglamb/sounds/738085/), Freesound 738085 | Twist | phuonglamb | CC0 | On its page |
 | [chainmail on metal](https://freesound.org/people/itinerantmonk108/sounds/740037/), Freesound 740037 | Clone, soldiers hitting the ground, Vigil landing, undo | itinerantmonk108 | CC0 | On its page |
+| [Cyan Titan - Giant or Monster death sound 1A](https://freesound.org/people/CyanKingstonLBP/sounds/748550/), Freesound 748550 | Dying monsters | CyanKingstonLBP | CC0 | On its page |
 | [Footsteps Knight - Fight, courtyard](https://freesound.org/people/Vrymaa/sounds/770072/), Freesound 770072 | Clone, Vigil landing, undo | Vrymaa | CC0 | On its page |
 | [Footsteps Knight team - Walk & run, castle hall](https://freesound.org/people/Vrymaa/sounds/770083/), Freesound 770083 | Clone, out of a match | Vrymaa | CC0 | On its page |
 | [riot shields testudo](https://freesound.org/people/Diasyl/sounds/792354/), Freesound 792354 | Clone, Double, into a match, soldiers hitting the ground, struck soldiers, shields locking, Vigil landing, undo, victory | Diasyl | CC0 | On its page |
@@ -140,7 +141,6 @@ Each page was checked for its licence when the recording was fetched. All are cu
 | [Tapping Paper, light ambient reverb](https://freesound.org/people/DeqstersLab/sounds/819595/), Freesound 819595 | Buttons | DeqstersLab | CC0 | On its page |
 | [Dog Climbing Clawing Up a Tree](https://freesound.org/people/qubodup/sounds/827322/), Freesound 827322 | Monsters hitting the ground, Brood landing, Brood on the way in, monsters breathing again | qubodup | CC0 | On its page |
 | [Abomination Monster Vocalizations](https://freesound.org/people/marlonnnnnn/sounds/830859/), Freesound 830859 | The Brood together, lords, maw roar | marlonnnnnn | CC0 | On its page |
-| [Monster Death](https://freesound.org/people/ShadozerFoggy/sounds/836317/), Freesound 836317 | Dying monsters | ShadozerFoggy | CC0 | On its page |
 | [Man Roar in anger or pain](https://freesound.org/people/SPAudiobooks/sounds/843333/), Freesound 843333 | The Vigil together, war cries | SPAudiobooks | CC0 | On its page |
 | [Stone Slab Door Grinding - Heavy Rock Scrape (Mono)](https://freesound.org/people/NahuelMartinez/sounds/844329/), Freesound 844329 | Vigil ring, Wall | NahuelMartinez | CC0 | On its page |
 | [Battle cry scream 01 - male screaming - before the battle, warcry](https://freesound.org/people/Simonus18/sounds/866006/), Freesound 866006 | The Vigil together, war cries | Simonus18 | CC0 | On its page |

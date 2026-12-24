@@ -108,13 +108,12 @@ struct TurnHeat: View {
         TimelineView(.animation(paused: clock?.end == nil)) { _ in
             let secondsLeft = (clock?.timeLeft ?? .seconds(1)) / .seconds(1)
             let passed = max(0, min(1, 1 - secondsLeft))
-            // Two beats in the last second, like a heart.
-            let beat = passed == 0 || reduceMotion || dimsFlashes ? passed : Beat.hurryBeat(passed)
+            let heat = reduceMotion || dimsFlashes ? passed : Beat.hurryHeat(passed)
             ZStack {
                 edge(from: .leading, to: .trailing).frame(maxWidth: .infinity, alignment: .leading)
                 edge(from: .trailing, to: .leading).frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .opacity(beat)
+            .opacity(heat)
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)

@@ -21,7 +21,7 @@ SHAPES = ROOT / "assets/textures/fx_shapes.png"
 # Eight cells a row, from the top left.
 PLACES = dict(
     glow=0, spark=1, dust=2, ember=3, flare=4, streak=5, ring=6, ringThin=7,
-    crack=8, crackWide=9, scorch=10, rune=11, wheel=12, seal=13, claw=14, fang=15,
+    crack=8, crackWide=9, scorch=10, rune=11, wheel=12, seal=13, husk=14, fang=15,
     smoke=16, flame=32, burst=48,
     slash=56, slashThin=57, petal=58, shard=59, feather=60, veil=61, chain=62, wisp=63)
 TILES = ("veil", "chain")  # these fill their cell to its edges

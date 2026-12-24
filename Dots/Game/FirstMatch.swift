@@ -52,8 +52,8 @@ struct FirstMatch: Equatable {
     static let skill = Skill.devour
 
     private(set) var step = Step.first
-    // The Brood captures 4 at its best here, so nobody can win before the story ends.
-    private(set) var board = Board(target: 9, skills: [skill], redSkills: [.double])
+    // The Brood captures 4 at its best here: one short of winning, so the answer matters.
+    private(set) var board = Board(target: 5, skills: [skill], redSkills: [.double])
     /// Whether the player seems to be looking for the way on. The view answers with more
     /// light, not with words.
     private(set) var needsLight = false
@@ -76,9 +76,12 @@ struct FirstMatch: Equatable {
         case .standing: .milliseconds(board.dots.count == 1 ? 1_200 : 300)
         case .arrival: .milliseconds(1_000)
         case .reply: .milliseconds(900)
-        case .captured, .lost, .freed: .milliseconds(2_400)
+        // Until the last soul has struck the score. The first ring is held a little longer.
+        case .captured: .milliseconds(3_300)
+        case .lost, .freed: .milliseconds(3_000)
         case .yours, .theirs: .milliseconds(2_400)
-        case .striking: .milliseconds(board.dotsLeft > 1 ? 1_500 : 600)
+        // The skill's name comes first, and then the sentence.
+        case .striking: .milliseconds(board.dotsLeft > 1 ? 2_400 : 700)
         case .yoursAgain: .milliseconds(1_800)
         case .settled: .milliseconds(1_400)
         }

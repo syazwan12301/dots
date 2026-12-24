@@ -16,6 +16,7 @@ struct FirstMatchView: View {
     @Environment(\.interfaceScale) private var scale
     @Environment(\.isShortInterface) private var isShortInterface
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(StorageKey.seenRules) private var hasSeenRules = false
     @AppStorage(StorageKey.trials) private var progress = TrialProgress()
     @State private var match = FirstMatch()
@@ -24,13 +25,16 @@ struct FirstMatchView: View {
     /// This view outlives the match by a moment while it fades, and must leave the menus' stage alone.
     @State private var hasLeft = false
     @State private var gain: Gain?
+    /// The skill used last. Its name shows for as long as it performs.
+    @State private var casting: Casting?
+    @State private var souls = 1
     /// When the ground gives way in the latest capture, in seconds after the move.
     @State private var hit = 0.0
     /// The scores mean nothing before there is a point.
     @State private var showsScores = false
 
     /// One wait: for the next thing the Brood does, or for a player who may be stuck.
-    private struct Beat: Equatable {
+    private struct Pause: Equatable {
         let match: FirstMatch
         let hasBegun: Bool
         let isPaused: Bool
@@ -71,15 +75,14 @@ struct FirstMatchView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         // The field's own haze lies behind the scores, unless the player wants solid ground there.
         .scrim(.top, height: reduceTransparency && showsScores ? (isShort ? 150 : 230 * max(1, scale)) : 0)
+        .background { MatchPointEdge(players: pressed, delay: lastSoul) }
         .scrim(.bottom, height: (isShort ? 210 : 300) * max(1, scale))
         .animation(.easeOut(duration: 0.5), value: hasBegun)
         .animation(.easeOut(duration: 0.5), value: match.step)
         .animation(.easeOut(duration: 0.5), value: match.needsLight)
         .onAppear(perform: begin)
         // Room for the scores above, and for the sentence and the seal below.
-        .onChange(of: isShort ? 140 : 190 * max(1, scale), initial: true) { _, height in
-            stage.controlsHeight = height
-        }
+        .onChange(of: controlsHeight, initial: true) { _, height in stage.controlsHeight = height }
         .onChange(of: match, initial: true) { showBoard() }
         .onChange(of: hasBegun) { showBoard() }
         .onChange(of: match.center) {
@@ -87,11 +90,25 @@ struct FirstMatchView: View {
             if let center = match.center { stage.focus(on: center, zoom: isWide ? 1 : 0.96) }
         }
         .task(id: hasBegun ? match.step : nil) { await speak() }
-        .task(id: Beat(match: match, hasBegun: hasBegun, isPaused: isPaused)) { await wait() }
+        .task(id: Pause(match: match, hasBegun: hasBegun, isPaused: isPaused)) { await wait() }
         .accessibilityAction(.escape) { leave(for: nil) }
     }
 
     private var isShort: Bool { verticalSizeClass == .compact || isShortInterface }
+
+    /// The end has two buttons under its sentence.
+    private var controlsHeight: Double {
+        let isEnding = match.step == .settled || match.step == .finished
+        return (isShort ? 140 : 190 * max(1, scale)) + (isEnding ? 40 : 0)
+    }
+
+    /// Who needs one more point.
+    private var pressed: Set<Player> {
+        Set([Player.black, .red].filter { match.board.score(for: $0) == match.board.target - 1 })
+    }
+
+    /// When the last soul of the latest capture has reached the score.
+    private var lastSoul: Double { hit + (reduceMotion ? 0 : SoulFlight.hits(souls: souls).last ?? 0) }
 
     private var isWide: Bool { horizontalSizeClass == .regular && !isShort }
 
@@ -102,7 +119,7 @@ struct FirstMatchView: View {
             names: [.black: String(localized: "You"), .red: String(localized: "Brood")],
             // The story ends in the player's light.
             current: match.step == .finished ? .black : match.board.current,
-            delay: hit)
+            delay: hit, souls: souls)
             .opacity(showsScores ? 1 : 0)
             .animation(.easeOut(duration: 0.6), value: showsScores)
             .accessibilityHidden(!showsScores)
@@ -120,11 +137,23 @@ struct FirstMatchView: View {
                     .frame(maxWidth: 340 * max(1, scale))
                     // A new sentence fades in over the old one instead of changing letter by letter.
                     .id(match.step)
-                    .transition(.opacity)
+                    .transition(.asymmetric(
+                        insertion: .opacity.animation(.easeOut(duration: 0.5).delay(lag)),
+                        removal: .opacity.animation(.easeOut(duration: 0.25))))
             }
+            if let casting { SkillPlate(casting: casting).id(casting.start) }
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .allowsHitTesting(false)
+    }
+
+    /// The sentence waits until the monster before it has landed, or the skill's name has gone.
+    private var lag: Double {
+        switch match.step {
+        case .join, .around, .close: BoardTiming.fall + 0.2
+        case .striking: Beat.plateShown.end
+        default: 0
+        }
     }
 
     /// The seal keeps its place while it's away, so the sentence never moves.
@@ -235,11 +264,24 @@ struct FirstMatchView: View {
         stage.selectedSkill = match.step == .target ? FirstMatch.skill : nil
         // Until the skill is picked up, no soldier can be sent, so the board shouldn't promise one.
         stage.show(match.board, acceptsMoves: match.isPlayersMove && match.step != .skill)
+        if match.step == .settled { showEnd() }
         // Marks keep every other square closed, but the first soldier can go anywhere.
         // The guide points at a good place for it instead.
         stage.showTargets(match.step == .first ? [] : match.marks)
         // Night falls as the camera comes down.
         stage.mood = hasBegun ? .dawn(match.daylight) : .standard
+    }
+
+    /// Draws back until the ring and the last soldier are both in the picture. If that soldier
+    /// went too far away, the ring matters more.
+    private func showEnd() {
+        guard let center = match.center, let last = match.board.lastMove else { return }
+        stage.controlsHeight = controlsHeight
+        if max(abs(last.column - center.column), abs(last.row - center.row)) <= 8 {
+            stage.showAllDots()
+        } else {
+            stage.focus(on: center)
+        }
     }
 
     private func wait() async {
@@ -268,20 +310,26 @@ struct FirstMatchView: View {
         case .placed(let player):
             feedback.play(player == .black ? .placeBlack : .placeRed)
         case .used(let skill):
-            stage.use(skill, by: .black, at: target)
-            feedback.play(skill)
+            perform(skill, at: target)
         case .captured(let impact, let skill):
-            if let skill {
-                stage.use(skill, by: .black, at: target)
-                feedback.play(skill)
-            }
+            if let skill { perform(skill, at: target) }
             feedback.play(impact, isLoss: impact.player == .red, isPlaced: skill == nil)
             hit = BoardTiming.capture(stones: impact.stones, isPlaced: skill == nil).hit
+            souls = impact.stones
             gain = Gain(impact, delay: hit)
             showsScores = true
         case nil:
             break
         }
+    }
+
+    /// Only the player has Devour, and only the Brood has Double.
+    private func perform(_ skill: Skill, at target: Point?) {
+        let player: Player = skill == FirstMatch.skill ? .black : .red
+        stage.use(skill, by: player, at: target)
+        Feedback.shared.play(skill)
+        casting = Casting(
+            skill: skill, player: player, name: player == .red ? String(localized: "Brood") : nil, start: .now)
     }
 
     /// Says the sentence aloud, and where the marks are. The board says what happened by itself.

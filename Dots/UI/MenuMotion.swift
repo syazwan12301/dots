@@ -179,7 +179,13 @@ private struct Stamped: ViewModifier {
             content
                 .overlay {
                     if let time {
-                        Circle().fill(.white.opacity(0.8 * MenuBeat.stampFlash(time)))
+                        // Added to what is there, so the sign shows through.
+                        Circle()
+                            .fill(RadialGradient(
+                                colors: [Theme.corona.opacity(0.65), Theme.ember.opacity(0.35)],
+                                center: .center, startRadius: 0, endRadius: size / 2))
+                            .opacity(MenuBeat.stampFlash(time))
+                            .blendMode(.plusLighter)
                         Circle()
                             .stroke(Theme.corona, lineWidth: 1.5)
                             .scaleEffect(MenuBeat.stampShock(time))

@@ -155,7 +155,7 @@ nonisolated struct EffectFile: Decodable, Equatable, Sendable {
         private enum Field: String, CodingKey {
             case shape, texture, blend, count, start, spread, loop, life, size, aspect, grow, alpha, erode, heat, color
             case from, radius, height, speed, up, inward, gravity, drag, swirl, wobble, stretch, angle, spin, arc, sweep
-            case scroll, frames, tall, flare, lift, edge, `repeat`, toward, bounce, lean, open, tilt, snap, run, note
+            case scroll, frames, tall, flare, lift, edge, `repeat`, toward, bounce, lean, open, tilt, snap, fall, run, note
         }
 
         let shape: Shape
@@ -180,7 +180,7 @@ nonisolated struct EffectFile: Decodable, Equatable, Sendable {
         let arc, sweep: Double
         let scroll: Range
         let frames: Bool
-        let tall, flare, lift, edge, `repeat`, toward, bounce, lean, open, snap: Double
+        let tall, flare, lift, edge, `repeat`, toward, bounce, lean, open, snap, fall: Double
         let tilt: Range
 
         init(from decoder: any Decoder) throws {
@@ -228,6 +228,7 @@ nonisolated struct EffectFile: Decodable, Equatable, Sendable {
             lean = try fields.value(.lean, 0)
             open = try fields.value(.open, 0.5)
             snap = try fields.value(.snap, 0)
+            fall = try fields.value(.fall, 0.06)
             tilt = try fields.value(.tilt, Range(0, 0))
             guard (1...EffectFile.mostSprites).contains(count) else {
                 throw decoder.problem("count has to be from 1 to \(EffectFile.mostSprites)")

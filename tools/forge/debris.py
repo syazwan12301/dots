@@ -2,8 +2,8 @@
 
     nice python3 debris.py && python3 pack.py debris
 
-Each piece is 1 long, with its middle at the origin: an effect's `size` is its length in steps of the grid. What is freshly broken glows
-(the mask in the colour's alpha), and an effect's `glow` lets it cool. They are seen at 10 to 40 pixels, so the outline is everything."""
+Each piece is 1 long, with its middle at the origin: an effect's `size` is its length in steps of the grid. They are cold: heat is an
+effect's `glow`, never the mask in the colour's alpha. They are seen at 10 to 40 pixels, so the outline is everything."""
 import os
 import sys
 
@@ -37,15 +37,15 @@ def noise(p, scale, seed, layers=4):
 
 
 def mesh(name, p, faces, paint=None):
-    """`paint`: colour, glow, roughness, metal for each vertex."""
+    """`paint`: colour, roughness, metal for each vertex."""
     data = bpy.data.meshes.new(name)
     data.from_pydata(p.tolist(), [], [tuple(f) for f in np.asarray(faces).tolist()])
     ob = bpy.data.objects.new(name, data)
     bpy.context.scene.collection.objects.link(ob)
     data.shade_smooth()
     if paint is not None:
-        color, glow, rough, metal = paint
-        for what, value in (("tone", np.column_stack([color, glow])), ("stuff", np.column_stack([rough, metal, rough * 0, rough * 0 + 1]))):
+        color, rough, metal = paint
+        for what, value in (("tone", np.column_stack([color, rough * 0])), ("stuff", np.column_stack([rough, metal, rough * 0, rough * 0 + 1]))):
             data.attributes.new(what, "FLOAT_COLOR", "POINT").data.foreach_set("color", value.astype("f4").reshape(-1))
         data.materials.append(painted())
     return ob
@@ -80,7 +80,7 @@ def ball(detail):
 
 
 def rock(name, seed, shape, cuts, triangles, broken):
-    """A lump cut flat by chance, `shape` wide, deep and high, with one or more fresh faces that still glow."""
+    """A lump cut flat by chance, `shape` wide, deep and high, with one or more fresh faces."""
     rng = np.random.default_rng(seed)
     d, faces = ball(7)
     n = rng.normal(size=(cuts, 3))
@@ -110,10 +110,7 @@ def rock(name, seed, shape, cuts, triangles, broken):
     color = tone[:, None] * (1.05, 1.0, 0.93)
     inside = (0.075 + 0.05 * np.clip(step, 0, 1))[:, None] * (1.10, 0.98, 0.88)
     color = color * (1 - fresh[:, None]) + inside * fresh[:, None]
-    # Heat sits in the hollows of the break and runs out in veins.
-    vein = np.clip(1 - np.abs(noise(p, 7, seed + 5, 3)) * 7, 0, 1) ** 1.5
-    glow = np.clip(fresh * (0.30 + 0.85 * vein) * np.clip(edge * 2.5, 0.35, 1) + (1 - fresh) * vein * 0.25 * (noise(p, 2.2, seed + 6, 2) > 0.18), 0, 1)
-    high = mesh(name + "-high", p, faces, (np.clip(color, 0.02, 1), glow, np.clip(0.86 + 0.1 * grain, 0, 1), np.zeros(len(p))))
+    high = mesh(name + "-high", p, faces, (np.clip(color, 0.02, 1), np.clip(0.86 + 0.1 * grain, 0, 1), np.zeros(len(p))))
     return high, reduced(high, name, triangles)
 
 
@@ -163,35 +160,40 @@ def splinter(name, seed, wide=0.11):
     p = np.column_stack([(np.cos(a) * r + bend).ravel(), (np.sin(a) * r).ravel(), z.ravel()])
     faces = grid(around, along)
     end = (1 - np.clip(np.minimum(t * (high_end - low_end), (1 - t) * (high_end - low_end)) / 0.16, 0, 1)).ravel()
-    p -= (p.max(0) + p.min(0)) / 2
-    p /= np.ptp(p, axis=0).max()
+    # The game's own is made of some of the same points, and it is the one that has to be 1 long.
+    rows, columns = [5, 40, 120, 210, 300, 380, 414], np.arange(0, around, 20) + 6
+    few = np.arange(around * along).reshape(along, around)[np.ix_(rows, columns)]
+    kept = p[few.ravel()]
+    p = (p - (kept.max(0) + kept.min(0)) / 2) / np.ptp(kept, axis=0).max()
     tone = (0.085 + 0.03 * lines.ravel() - 0.05 * split.ravel())[:, None] * (1.30, 1.0, 0.70)
     torn = np.array((0.30, 0.205, 0.115)) * (0.85 + 0.35 * lines.ravel())[:, None]
     color = tone * (1 - end[:, None]) + torn * end[:, None]
-    glow = np.clip(end * 1.4 - 0.75, 0, 1) * 0.7      # the tips smoulder
-    high = mesh(name + "-high", p, faces, (np.clip(color, 0.015, 1), glow, np.clip(0.82 + 0.1 * lines.ravel(), 0, 1), np.zeros(len(p))))
-    # The game's own is made of some of the same points.
-    rows, columns = [5, 40, 120, 210, 300, 380, 414], np.arange(0, around, 20) + 6
-    few = np.arange(around * along).reshape(along, around)[np.ix_(rows, columns)]
+    high = mesh(name + "-high", p, faces, (np.clip(color, 0.015, 1), np.clip(0.82 + 0.1 * lines.ravel(), 0, 1), np.zeros(len(p))))
     ends = np.arange(few.size).reshape(few.shape)
     return high, mesh(name, p[few.ravel()], np.concatenate([grid(len(columns), len(rows)), fan(ends[0][::-1]), fan(ends[-1])]).tolist())
 
 
 def plate(name, seed):
     """A torn piece of armour: a bent sheet with one rolled edge left, rivets, and lips where it was ripped."""
-    rng = np.random.default_rng(seed)
     around, out = 540, 110
     a, s = np.meshgrid(np.arange(around) / around * 2 * np.pi, np.linspace(0, 1, out))
     c, q = np.cos(a[0]), np.sin(a[0])
-    rim = np.minimum(0.62 / np.maximum(np.abs(c), 1e-3), 0.50 / np.maximum(np.abs(q), 1e-3))
     whole = np.clip((q - 0.55) * 6, 0, 1)      # the edge that was the smith's
-    teeth = np.abs(((a[0] * 11 / (2 * np.pi) + 0.35 * np.sin(a[0] * 3 + seed)) % 1) * 2 - 1)
-    rim = np.minimum(rim, 0.66) * (1 - (1 - whole) * (0.30 * teeth + 0.10 * rng.uniform(size=around).cumsum() % 0.06))
+    # The outline, corner by corner: even teeth all round would make a star of it.
+    corners = np.array([(0.42, 0.08), (0.50, 0.30), (0.34, 0.40), (0.12, 0.45), (-0.12, 0.45), (-0.34, 0.40), (-0.50, 0.30), (-0.54, 0.10),
+                        (-0.45, -0.02), (-0.50, -0.20), (-0.34, -0.24), (-0.28, -0.42), (-0.13, -0.30), (0.02, -0.50), (0.12, -0.33),
+                        (0.22, -0.36), (0.30, -0.16), (0.46, -0.12)])
+    turn = np.unwrap(np.arctan2(corners[:, 1], corners[:, 0]))
+    after = np.append(np.arange(1, len(corners)), 0)
+    here = turn[0] + (a[0] - turn[0]) % (2 * np.pi)
+    side = np.searchsorted(turn, here, side="right") - 1
+    start, way = corners[side], corners[after][side] - corners[side]
+    rim = (start[:, 0] * way[:, 1] - start[:, 1] * way[:, 0]) / (c * way[:, 1] - q * way[:, 0])
     x, y = c * rim * s, q * rim * s
     lip = np.clip((s - 0.80) / 0.20, 0, 1) ** 2 * (1 - whole)
     flat = np.column_stack([x.ravel(), y.ravel(), 0 * x.ravel()])
     dent = noise(flat, 2.3, seed, 3).reshape(x.shape)
-    z = 0.26 - 0.60 * x**2 - 0.18 * y**2 + 0.05 * dent + lip * (0.10 * np.sin(a * 5 + seed) + 0.05)
+    z = 0.26 - 0.95 * x**2 - 0.18 * y**2 + 0.05 * dent + lip * (0.10 * np.sin(a * 5 + seed) + 0.05)
     roll = np.clip(1 - np.abs(s - 0.955) / 0.045, 0, 1) ** 0.5 * whole
     thick = 0.022 + 0.030 * roll
     for rx, ry in ((-0.30, 0.33), (0.02, 0.36), (0.32, 0.33)):
@@ -216,13 +218,12 @@ def plate(name, seed):
     soot = np.clip(0.55 + 0.9 * noise(flat, 3.1, seed + 3, 4), 0, 1)
     torn = np.clip((s.ravel() - 0.90) / 0.10, 0, 1) * (1 - np.tile(whole, out))
     steel = (0.34 + 0.08 * scratch)[:, None] * (1.0, 0.97, 0.92) * (1 - 0.72 * soot[:, None])
-    heat = np.clip(torn**1.5 * (0.75 + 0.6 * dent.ravel()), 0, 1)
+    steel = steel + (0.30 * torn * (0.8 + 0.5 * dent.ravel()))[:, None]      # bare metal where it was ripped
     rough = np.clip(0.42 + 0.35 * soot + 0.1 * scratch, 0, 1)
     both = lambda v, k=1.0: np.concatenate([v, v * k])
-    paint = both(np.clip(steel, 0.02, 1), 0.45), both(heat), np.clip(both(rough, 1.25), 0, 1), both(1 - 0.75 * soot, 0.8)
+    paint = both(np.clip(steel, 0.02, 1), 0.45), np.clip(both(rough, 1.25), 0, 1), both(1 - 0.75 * soot, 0.8)
     high = mesh(name + "-high", p, faces, paint)
-    # The tips and roots of the teeth, and as many along the smith's edge.
-    steps = np.nonzero(np.diff(np.sign(np.diff(teeth, append=teeth[:1])), prepend=0) != 0)[0]
+    steps = np.sort(np.round(turn / (2 * np.pi) * around).astype(int) % around)
     rows = [0, 62, out - 1]
     few = (np.arange(around * out).reshape(out, around)[np.ix_(rows, steps)]).ravel()
     return high, mesh(name, p[np.concatenate([few, few + around * out])], sheet(len(steps), len(rows)).tolist())

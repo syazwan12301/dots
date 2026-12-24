@@ -263,7 +263,7 @@ FN FxPoint placeFx(int vertexIndex, int particle, FxLayer layer, FX_ARGS) {
     if (shape == 0 && layer.more.z > 0.0) {
         // Stands with its foot where it was born, then tips over: a fang, a slab, a petal.
         float2 q = fxCorner(vertexIndex, 1, 1);
-        float fallen = clamp((age - layer.strip.y) / 0.06, 0.0, 1.0);
+        float fallen = clamp((age - layer.strip.y) / max(layer.strip.x, 0.01), 0.0, 1.0);
         float lean = mix(layer.more.z, layer.more.w, fallen * fallen) + (a.x - 0.5) * 0.16;
         float2 off = middle.xz - layer.place.xz;
         float2 inwards = length(off) > 0.001 ? -normalize(off) : float2(cos(a.x * 6.2831853), sin(a.x * 6.2831853));
@@ -512,8 +512,8 @@ FN float4 shadeFx(FxPoint point, FxLayer layer, float2 slopeX, float2 slopeY, FX
     }
 
     // Smoke, dust and dark. Light comes from the sun, the sky and the effects' lamps.
-    // Clouds, bursts and fangs know their own light from above.
-    bool isLit = isCloud || (cell > 14.5 && cell < 15.5) || (cell > 47.5 && cell < 55.5);
+    // Clouds, bursts, husks and fangs know their own light from above.
+    bool isLit = isCloud || (cell > 13.5 && cell < 15.5) || (cell > 47.5 && cell < 55.5);
     float above = isLit ? mask.w : 0.5;
     float day = isLit ? 0.06 + 2.60 * above * above + 0.45 * above : 1.0;
     // Billows: deep between the lobes, light on them.

@@ -688,7 +688,9 @@ final class BoardStage {
         guard let target = spell.target else { return }
         let caster = caster(of: spell, on: old)
         var cue = EffectPlayer.Cue(.skill(spell.skill), at: clock, on: target.spot, side: spell.player)
-        cue.aim = (caster ?? target).aim
+        // The stone of Suicide breaks into halves that fall to the left and right.
+        cue.aim = spell.skill == .suicide
+            ? Point(column: target.column + 1, row: target.row).aim : (caster ?? target).aim
         if spell.skill == .clone {
             cue.path = board.dots.keys.filter { old.dots[$0] == nil }.sorted().map(\.spot)
         }

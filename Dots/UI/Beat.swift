@@ -93,8 +93,9 @@ nonisolated enum Beat {
     static let edgeReach = Curve([0, 0, 0.12, 0.55, 0.45, 1])
     static let edgeLight = Curve([0, 0, 0.05, 1, 0.3, 0.6, 1.2, 0.4])
 
-    // The last second of a turn has two beats, by the share of it that has passed.
-    static let hurryBeat = Curve([0, 0, 0.08, 0.7, 0.42, 0.3, 0.56, 0.35, 0.68, 1, 1, 0.45])
+    // How the edges heat up in the last second of a turn, by the share of it that has passed. It only ever
+    // rises: red that pulses can set off a seizure. The heartbeat is for the ear and the hand.
+    static let hurryHeat = Curve([0, 0, 0.1, 0.35, 0.6, 0.6, 1, 1])
     // Time has run out: the ring breaks, and its pieces fall.
     static let breakFall = Curve([0, 0, 0.1, 2, 0.35, 12, 0.7, 40])
     static let breakSpread = Curve([0, 0, 0.08, 7, 0.3, 14, 0.7, 17])

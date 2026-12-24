@@ -1,0 +1,18 @@
+{
+  "note": "One more point wins. The field goes dark, a ring draws in round the last fighter, and dust hangs in the air: a breath held.",
+  "length": 2.6,
+  "reads": 1,
+  "layers": [
+    { "note": "the field falls silent", "shape": "decal", "blend": "over", "texture": "glow", "life": [2.4, 2.4], "size": [11, 11], "color": [[0, "void", 1]], "alpha": [[0, 0], [0.14, 0.95], [0.7, 0.9], [1, 0]] },
+    { "note": "a ring draws in like a held breath", "shape": "decal", "texture": "ringThin", "start": 0.1, "life": [2.1, 2.1], "size": [5.6, 5.6], "grow": [[0, 1], [0.25, 0.55], [0.6, 0.3], [1, 0.25]], "alpha": [[0, 0], [0.25, 1], [0.8, 1], [1, 0]], "color": [[0, "force", 0.6], [0.6, "force", 1.5], [1, "force", 1]] },
+    { "note": "and its marks light up under the fighter", "shape": "decal", "texture": "ring", "start": 0.5, "life": [1.7, 1.7], "size": [2.3, 2.3], "grow": [[0, 1.5], [0.4, 1], [1, 0.95]], "edge": 0.2, "alpha": [[0, 0], [0.35, 1], [0.75, 0.8], [1, 0]], "color": [[0, "force", 1.1]] },
+    { "note": "dust lifts off the stones and hangs still", "texture": "ember", "count": 70, "start": 0.15, "spread": 0.3, "life": [1.5, 1.9], "from": "disc", "radius": 2.4, "lift": 0.04, "speed": [1.2, 6], "up": 1.6, "drag": 4, "size": [0.06, 0.13], "alpha": [[0, 0], [0.15, 1], [0.8, 0.9], [1, 0]], "color": [[0, "force", 1.4], [0.3, "force", 5], [1, "force", 1]] },
+    { "note": "grit that hangs with it", "blend": "over", "texture": "shard", "count": 26, "start": 0.15, "spread": 0.25, "life": [1.6, 1.9], "from": "ring", "radius": 1.1, "lift": 0.04, "speed": [1.4, 3.2], "up": 1.6, "drag": 4, "angle": [0, 360], "spin": [-25, 25], "size": [0.09, 0.18], "alpha": [[0, 0], [0.1, 1], [0.85, 1], [1, 0]], "color": [[0, "ash", 1.6]] }
+  ],
+  "lights": [
+    { "start": 0.2, "life": 2.2, "height": 0.5, "radius": 1.8, "color": "force", "power": [[0, 0], [0.35, 2.4], [0.75, 2], [1, 0]] }
+  ],
+  "camera": [
+    { "kind": "dim", "start": 0, "life": 2.5, "amount": 0.9, "radius": 1.1 }
+  ]
+}

@@ -89,7 +89,7 @@ by the effect's force) or `"#RRGGBB"`; strength above 1 blooms. Unknown fields a
 | `toward` | 0.3 | how far towards the camera a sprite is sorted, in shares of its size, so that it lies over a figure instead of being cut by it |
 | `lean` | 0 | how far the flight leans towards `aim`, 0 to 1: sparks fly the way the blow goes. For `debris` too |
 | `open` | 0.5 | where a column's top begins to fade, in shares of its height; 1 for a hard top |
-| `tilt`, `snap` | none, 0 | a sprite that stands on its foot, like a fang or a slab: degrees `[from, to]` (90 upright, less leans to the middle, more leans outwards), and the seconds after birth when it tips, in 0.06 s. In radians, `snap` in the place of `sweep` |
+| `tilt`, `snap`, `fall` | none, 0, 0.06 | a sprite that stands on its foot, like a fang or a slab: degrees `[from, to]` (90 upright, less leans to the middle, more leans outwards), the seconds after birth when it tips, and how many seconds the fall takes. In radians, `snap` in the place of `sweep`, `fall` in the place of `arc` |
 | `run` | false | with `from` `path`: the pieces lie evenly along the closed line through the points. They are born over `spread` seconds from the far side of the ring towards the first point, so that two fires run round it and meet there. The first point is the fighter who closed the ring, the others follow in order. A sprite or decal with speed 0 lies along the line and points the way the fire runs |
 | `bounce` | 0 | how much speed is kept when it hits the ground; 0 stays where it lands |
 
@@ -104,7 +104,7 @@ stage's clock but never the match's), `dim` (the surroundings, 0 to 1, beyond `r
 last when it is eaten away, a light from above for smoke, dust and solid pieces (0.5 is neutral), or, for `crack crackWide rune wheel seal`, the distance to
 the mark's edge (0.5 on it), which keeps marks sharp at any size. And `fx_noise.ktx`, 512², tiling, 4 different noises. Cell names and frames are in
 `Dots/Effects/atlas.json`: `{"cells": {"glow": {"cell": 0}, "smoke": {"cell": 16, "frames": 16}, …}}`.
-Cells: `glow spark dust ember flare streak ring ringThin crack crackWide scorch rune wheel seal claw fang slash slashThin petal shard feather veil chain wisp` and flipbooks `smoke` (16) `flame` (16) `burst` (8).
+Cells: `glow spark dust ember flare streak ring ringThin crack crackWide scorch rune wheel seal husk fang slash slashThin petal shard feather veil chain wisp` and flipbooks `smoke` (16) `flame` (16) `burst` (8).
 
 - `veil`: a curtain of light for columns and domes. `chain`: links that run along a beam. Both fill their cell and repeat (`"tile": true`). `wisp`: a soul, a bright head with two
   veils behind it.
@@ -153,7 +153,7 @@ An event without a file has no effect, and nothing breaks. More files may be add
 | 6 `drift` | drag | swirl | wobble | stretch |
 | 7 `body` | size least | size most | aspect | tall |
 | 8 `turn` | angle least | angle most | spin least | spin most (radians) |
-| 9 `strip` | arc (radians) | sweep | flare | cell (first) |
+| 9 `strip` | arc (radians); sprites: `fall` | sweep; sprites: `snap` | flare | cell (first) |
 | 10 `sheet` | scroll x | scroll y | frames | strength 0…1 (Reduce Flashing, fading out early) |
 | 11 `grow` | the values of its four keys | | | |
 | 12 `times` | the times of those keys | | | |

@@ -60,18 +60,29 @@ def spark():
 
 
 def flare():
-    """The star of light where steel meets steel: one long uneven ray, a shorter one across, and splinters."""
-    rng = np.random.default_rng(5)
-    shape, heat = np.exp(-((R / 0.10) ** 1.4)), np.exp(-((R / 0.07) ** 2))
-    rays = [(0.05, 0.92, 0.030), (np.pi + 0.05, 0.84, 0.030), (np.pi / 2 + 0.05, 0.52, 0.022), (-np.pi / 2 + 0.05, 0.44, 0.022)]
-    rays += [(rng.uniform(0, 2 * np.pi), rng.uniform(0.18, 0.46), rng.uniform(0.006, 0.013)) for _ in range(13)]
-    for angle, length, width in rays:
-        x, y = turned(angle)
-        along = np.clip(1 - x / length, 0, 1) * (x > 0)
-        ray = np.exp(-np.abs(y) / (width * along + 1e-4)) * along**0.7
-        shape = np.maximum(shape, ray)
-        heat = np.maximum(heat, ray**1.6 * along * 0.9)
-    return np.clip(shape + 0.10 * np.exp(-((R / 0.34) ** 2)), 0, 1), heat, np.clip(shape, 0, 1) * step(0.95, 0, R)
+    """The flash of a hard blow: a torn white core, and splinters of light with no order to them. None has a partner
+    opposite and none lies level or upright, or it would be a star."""
+    c, q = np.cos(A), np.sin(A)
+    ragged = R * (1 + 1.1 * (ridge(c * 2.3 + 5, q * 2.3 + 5, 51, 3) - 0.45))
+    shape, heat = np.exp(-((ragged / 0.10) ** 1.4)), np.exp(-((ragged / 0.07) ** 2))
+    # Degrees, where it begins and ends, half its width, how far its line misses the middle, strength.
+    splinters = [(24, 0.02, 0.84, 0.046, 0.012, 1.0), (39, 0.07, 0.40, 0.066, -0.020, 0.95), (52, 0.03, 0.66, 0.022, 0.016, 0.85),
+                 (71, 0.16, 0.36, 0.024, -0.020, 0.75), (13, 0.10, 0.52, 0.018, -0.024, 0.75), (118, 0.03, 0.21, 0.040, 0.012, 0.85),
+                 (156, 0.05, 0.32, 0.028, -0.014, 0.80), (197, 0.03, 0.17, 0.030, 0.008, 0.75), (236, 0.03, 0.27, 0.044, -0.010, 0.85),
+                 (319, 0.03, 0.58, 0.036, 0.018, 0.95), (334, 0.05, 0.29, 0.054, -0.014, 0.90),
+                 # Broken off, and a little out of line with where they came from.
+                 (29, 0.60, 0.80, 0.022, -0.050, 0.80), (57, 0.70, 0.83, 0.017, 0.040, 0.65), (163, 0.42, 0.54, 0.015, 0.035, 0.60),
+                 (312, 0.62, 0.74, 0.018, -0.040, 0.65)]
+    for degrees, start, end, wide, miss, power in splinters:
+        x, y = turned(np.radians(degrees))
+        t = np.clip((x - start) / (end - start), 0, 1)
+        # Thickest a fifth of the way out, then a long point, with one side straighter than the other.
+        half = wide * np.minimum(t / 0.20, 1) ** 0.6 * (1 - t) ** 0.8 + 1e-4
+        off = (y - miss * np.clip(x / 0.3, 0, 1)) / np.where(y > miss, half, half * 0.6)
+        light = np.exp(-np.abs(off) ** 1.7) * (t > 0) * (t < 1) * power * (1 - 0.55 * t)
+        shape, heat = np.maximum(shape, light), np.maximum(heat, light**1.5 * (1 - 0.7 * t))
+    shape = np.clip(shape + 0.10 * np.exp(-((R / 0.34) ** 2)), 0, 1) * bounds()
+    return shape, heat, np.clip(shape, 0, 1) * step(0.95, 0, R)
 
 
 def streak():
@@ -230,50 +241,23 @@ def slashThin():
     return slash_body(0.40, 121, 40)
 
 
-def torn(u, rng, count, tall):
-    """Splinters along a lip: each rises along the cut and breaks off short."""
-    out = np.zeros_like(u)
-    for _ in range(count):
-        end, length = rng.uniform(0.34, 1.0), rng.uniform(0.12, 0.34)
-        t = (u - end + length) / length
-        out = np.maximum(out, np.where(t < 1, np.clip(t, 0, 1) ** 2.4 * tall * rng.uniform(0.25, 1.0), 0))
-    return out
-
-
-def gash(x0, y0, x1, y1, bend, width, seed):
-    """One claw's cut from top to bottom: it bites at once, tears both lips, and slips out in threads."""
+def facets(x, stretch, count, seed):
+    """Flat planes of random tilt, as stone breaks: the light each one gets."""
     rng = np.random.default_rng(seed)
-    dx, dy = x1 - x0, y1 - y0
-    length = np.hypot(dx, dy)
-    t = ((X - x0) * dx + (Y - y0) * dy) / length**2
-    side = ((X - x0) * dy - (Y - y0) * dx) / length - bend * np.sin(np.pi * np.clip(t, 0, 1))
-    u = np.clip(t, 0, 1)
-    half = width * np.minimum(u / 0.30, 1) ** 0.85 * (1 - u) ** 0.62 * 1.25
-    lips = [half * (0.70 + torn(u, rng, 9, 0.52) - 0.60 * torn(1 - u, rng, 5, 0.40)) + 1e-4 for _ in range(2)]
-    d = np.where(side > 0, side / lips[0], -side / lips[1])
-    hair = bristles(side / width * 0.5 + 0.5 + seed, u, seed, 11)
-    # The strands of the tear show where the claw had less weight.
-    dry = 1.25 * u**1.6 + 0.35 * np.clip(d, 0, 1) - 0.25
-    body = step(1.0, 0.93, d) * (t > 0) * (t < 1) * step(0.0, 0.14, hair + 0.12 - dry)
-    core = np.exp(-(((side + width * 0.18) / (half * 0.30 + 1e-4)) ** 2)) * step(1.0, 0.55, u)
-    lip_ = step(0.80, 0.96, d) * step(0.95, 0.4, u) * 0.6
-    shape = body * np.clip(0.34 + 0.50 * hair + core + lip_ * 0.6, 0, 1)
-    # Splinters torn loose beside it.
-    for _ in range(6):
-        at, off = rng.uniform(0.12, 0.92), rng.choice([-1, 1]) * width * rng.uniform(0.95, 1.35)
-        along = (u - at) / rng.uniform(0.04, 0.10)
-        thin = rng.uniform(0.004, 0.009) * (1 - at * 0.5)
-        chip = (np.abs(side - off - along * off * 0.05) < thin * np.clip(1 - np.abs(along - 0.3 * np.sign(along)), 0, 1))
-        shape = np.maximum(shape, chip * 0.75)
-    heat = body * np.clip(core + lip_, 0, 1)
-    return shape, heat, np.clip(shape * 2, 0, 1) * np.clip(1.05 - 0.75 * u - 0.30 * np.clip(d, 0, 1), 0.04, 1)
+    seeds = np.c_[rng.uniform(-0.7, 0.7, count), rng.uniform(-1, 1, count)]
+    away = np.stack([np.hypot((x - a) * stretch, Y - b) for a, b in seeds])
+    return rng.uniform(0.12, 0.88, count)[np.argmin(away, 0)]
 
 
-def claw():
-    """Three deep rakes and a shallow fourth, side by side but not alike."""
-    cuts = [gash(-0.34, 0.80, -0.78, -0.56, -0.12, 0.100, 131), gash(0.04, 0.91, -0.38, -0.88, -0.14, 0.135, 137),
-            gash(0.42, 0.85, 0.06, -0.80, -0.13, 0.115, 143), gash(0.76, 0.60, 0.50, -0.46, -0.08, 0.066, 149)]
-    return tuple(np.max([cut[i] for cut in cuts], axis=0) for i in range(3))
+def hot_crack(x, points, wide):
+    """A crack along the points that thins as it goes."""
+    near = np.full_like(X, 9.0)
+    length = len(points) - 1
+    for k, ((ax, ay), (bx, by)) in enumerate(zip(points[:-1], points[1:])):
+        dx, dy = bx - ax, by - ay
+        t = np.clip(((x - ax) * dx + (Y - ay) * dy) / (dx * dx + dy * dy), 0, 1)
+        near = np.minimum(near, np.hypot(x - ax - dx * t, Y - ay - dy * t) / (wide * (1.05 - 0.75 * (k + t) / length)))
+    return step(1.0, 0.55, near)
 
 
 def fang():
@@ -298,36 +282,55 @@ def fang():
     mask = (x > -left) & (x < right) & (Y > -0.90) & (Y < 0.90)
     deep = ndimage.distance_transform_edt(np.pad(mask, ((0, N // 4), (0, 0)), mode="edge"))[:N] / N * 2  # the base has no edge
 
-    # Facets: flat planes of random tilt, as slag breaks.
-    rng = np.random.default_rng(155)
-    seeds = np.c_[rng.uniform(-0.7, 0.7, 22), rng.uniform(-1, 1, 22)]
-    away = np.stack([np.hypot((x - a) * 1.5, Y - b) for a, b in seeds])
-    plane = rng.uniform(0.12, 0.88, 22)[np.argmin(away, 0)]
+    plane = facets(x, 1.5, 22, 155)
     light = np.clip(plane + 0.22 * (x < 0) - 0.10 + 0.5 * step(0.10, 0.0, deep) * (x < 0) - 0.25 * step(0.10, 0.0, deep) * (x > 0), 0.05, 0.98)
-
-    def run(points, wide):
-        near = np.full_like(X, 9.0)
-        length = len(points) - 1
-        for k, ((ax, ay), (bx, by)) in enumerate(zip(points[:-1], points[1:])):
-            dx, dy = bx - ax, by - ay
-            t = np.clip(((x - ax) * dx + (Y - ay) * dy) / (dx * dx + dy * dy), 0, 1)
-            near = np.minimum(near, np.hypot(x - ax - dx * t, Y - ay - dy * t) / (wide * (1.05 - 0.75 * (k + t) / length)))
-        return step(1.0, 0.55, near)
 
     # Each comes in from an edge, kinks and forks. None runs along the tooth.
     cracks = np.max([
-        run([(-0.62, -0.42), (-0.36, -0.30), (-0.20, -0.40), (0.06, -0.22), (0.20, -0.27)], 0.034),
-        run([(-0.20, -0.40), (-0.12, -0.60), (0.03, -0.66)], 0.022),
-        run([(0.52, -0.20), (0.33, -0.02), (0.14, 0.00), (-0.02, 0.14)], 0.030),
-        run([(0.14, 0.00), (0.08, -0.12)], 0.018),
-        run([(-0.38, 0.12), (-0.18, 0.24), (-0.08, 0.19), (0.08, 0.36)], 0.026),
-        run([(-0.08, 0.19), (0.01, 0.10)], 0.015),
-        run([(0.20, 0.48), (0.06, 0.54), (-0.02, 0.50)], 0.020)], axis=0)
+        hot_crack(x, [(-0.62, -0.42), (-0.36, -0.30), (-0.20, -0.40), (0.06, -0.22), (0.20, -0.27)], 0.034),
+        hot_crack(x, [(-0.20, -0.40), (-0.12, -0.60), (0.03, -0.66)], 0.022),
+        hot_crack(x, [(0.52, -0.20), (0.33, -0.02), (0.14, 0.00), (-0.02, 0.14)], 0.030),
+        hot_crack(x, [(0.14, 0.00), (0.08, -0.12)], 0.018),
+        hot_crack(x, [(-0.38, 0.12), (-0.18, 0.24), (-0.08, 0.19), (0.08, 0.36)], 0.026),
+        hot_crack(x, [(-0.08, 0.19), (0.01, 0.10)], 0.015),
+        hot_crack(x, [(0.20, 0.48), (0.06, 0.54), (-0.02, 0.50)], 0.020)], axis=0)
     rim = step(0.050, 0.016, deep) * step(0.03, 0.16, u) + step(0.86, 0.97, u)
     heat = np.clip(rim + cracks * step(0.05, 0.14, u), 0, 1) * mask
     side = np.where(x < 0, -x / (left + 1e-4), x / (right + 1e-4))
     edge = mask * np.clip(0.25 + 0.75 * (1 - side), 0, 1) * (1 - 0.65 * u)
     return mask * 0.86, heat, edge, light * mask + 0.5 * (1 - mask)
+
+
+def husk():
+    """Half the stone shell of a figure that is torn in two: half a head, a shoulder and the cloak on the left, and the
+    break on the right, a little hollow. Thick and blunt all over."""
+    from scipy.interpolate import PchipInterpolator
+
+    y = np.clip(Y, -0.90, 0.90)
+    skin = PchipInterpolator([-0.90, -0.84, -0.55, -0.15, 0.10, 0.20, 0.27, 0.33, 0.42, 0.58, 0.72, 0.83, 0.90],
+                             [-0.20, -0.26, -0.33, -0.44, -0.54, -0.51, -0.38, -0.14, -0.05, -0.13, -0.10, 0.02, 0.19])(y)
+    corner = np.array([(-0.90, 0.30), (-0.76, 0.37), (-0.70, 0.27), (-0.50, 0.31), (-0.44, 0.19), (-0.24, 0.23), (-0.12, 0.13), (0.02, 0.26),
+                       (0.08, 0.19), (0.26, 0.28), (0.33, 0.37), (0.44, 0.28), (0.58, 0.40), (0.66, 0.33), (0.80, 0.44), (0.90, 0.38)])
+    broken = np.interp(y, *corner.T)
+    mask = (X > skin) & (X < broken) & (np.abs(Y) < 0.90)
+    deep = ndimage.distance_transform_edt(np.pad(mask, ((0, N // 4), (0, 0)), mode="edge"))[:N] / N * 2
+    # The wall of the shell shows along the break, then its shadowed hollow.
+    wall = 0.075 + 0.030 * np.interp(y, corner[:, 0] + 0.05, np.arange(len(corner)) % 3 - 1.0)
+    into = broken - X
+    face = step(wall + 0.008, wall - 0.008, into)
+    round_ = np.clip((X - skin) / (broken - skin + 1e-3), 0, 1)
+    # It bends away from the light below the shoulder and below the chin.
+    slope = np.gradient(ndimage.gaussian_filter1d(skin[:, 0], 12)) * -1
+    top = np.clip(0.5 - slope[:, None] * 0.25, 0.1, 0.9) * (1 - round_) + 0.5 * round_
+    light = 0.50 * facets(X, 1.3, 26, 164) + 0.72 * top - 0.12 + 0.34 * step(0.10, 0.0, deep) * (into > 0.2) * step(-0.35, 0.05, Y)
+    light = light * (1 - 0.55 * step(0.30, 0.09, into)) * (1 - face) + face * (0.55 + 0.35 * facets(X, 0.5, 40, 167))
+    cracks = np.max([hot_crack(X, [(0.17, -0.10), (0.02, -0.02), (-0.08, -0.12), (-0.26, -0.04)], 0.028),
+                     hot_crack(X, [(-0.08, -0.12), (-0.12, -0.28)], 0.017),
+                     hot_crack(X, [(0.34, 0.50), (0.22, 0.55), (0.14, 0.48)], 0.022),
+                     hot_crack(X, [(0.28, -0.56), (0.12, -0.50), (0.04, -0.60)], 0.022)], axis=0)
+    heat = np.clip(step(0.052, 0.014, into) + cracks, 0, 1) * mask
+    edge = mask * np.clip(0.06 + 0.94 * into / 0.80, 0.03, 1) ** 0.9
+    return mask * 0.95, heat, edge, np.clip(light, 0.05, 0.98) * mask + 0.5 * (1 - mask)
 
 
 # MARK: Marks on the ground
@@ -569,5 +572,5 @@ def chain():
 
 STILL = dict(
     glow=glow, spark=spark, dust=dust, ember=ember, flare=flare, streak=streak, ring=ring, ringThin=ringThin,
-    crack=crack, crackWide=crackWide, scorch=scorch, rune=rune, wheel=wheel, seal=seal, claw=claw, fang=fang,
+    crack=crack, crackWide=crackWide, scorch=scorch, rune=rune, wheel=wheel, seal=seal, husk=husk, fang=fang,
     slash=slash, slashThin=slashThin, petal=petal, shard=shard, feather=feather, veil=veil, chain=chain, wisp=wisp)

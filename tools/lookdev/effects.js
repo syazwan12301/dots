@@ -7,7 +7,7 @@ const FROM = ['point', 'disc', 'ring', 'box', 'sphere', 'line', 'path'];
 const LAYER = [
   'note', 'shape', 'texture', 'blend', 'count', 'start', 'spread', 'loop', 'life', 'size', 'aspect', 'grow', 'alpha', 'erode', 'color', 'from',
   'radius', 'height', 'speed', 'up', 'inward', 'gravity', 'drag', 'swirl', 'wobble', 'stretch', 'angle', 'spin', 'arc', 'sweep', 'scroll', 'frames',
-  'tall', 'flare', 'lift', 'edge', 'heat', 'repeat', 'toward', 'bounce', 'lean', 'open', 'tilt', 'snap', 'run',
+  'tall', 'flare', 'lift', 'edge', 'heat', 'repeat', 'toward', 'bounce', 'lean', 'open', 'tilt', 'snap', 'fall', 'run',
 ];
 const LIGHT = ['note', 'start', 'life', 'loop', 'height', 'radius', 'color', 'power'];
 const CAMERA = ['note', 'kind', 'start', 'life', 'amount', 'radius'];
@@ -117,7 +117,7 @@ export function readEffect(name, file, atlas, palette) {
       angle: r.pair(at('angle'), l.angle, [0, 0]), spin: r.pair(at('spin'), l.spin, [0, 0]), scroll: r.pair(at('scroll'), l.scroll, [0, 0]), tilt: r.pair(at('tilt'), l.tilt, [0, 0]),
       ...Object.fromEntries(Object.entries({
         radius: 0, height: 0, up: 0, gravity: 0, drag: 0, swirl: 0, wobble: 0, stretch: 0, arc: 180, sweep: shape === 4 ? 0.15 : 0,
-        tall: 1, flare: 0, lift: 0, edge: 1, repeat: 1, toward: 0.3, bounce: 0, lean: 0, open: 0.5, snap: 0,
+        tall: 1, flare: 0, lift: 0, edge: 1, repeat: 1, toward: 0.3, bounce: 0, lean: 0, open: 0.5, snap: 0, fall: 0.06,
       }).map(([field, fallback]) => [field, r.number(at(field), l[field], fallback)])),
     };
   });
@@ -223,7 +223,7 @@ export async function playEffects(state) {
           place: [x, h, z, scale], aim: [ax, ah, az, force], clock: [since, l.spread, ...l.life],
           kind: [l.shape, chance(number * 31 + i, 1), l.count, (l.loop ? 1 : 0) + (l.over ? 2 : 0) + (l.frames ? 4 : 0) + (l.inward ? 8 : 0) + (l.run ? 16 : 0)],
           birth: [l.from, l.radius, l.height, l.lift], motion: [...l.speed, l.up, l.gravity], drift: [l.drag, l.swirl, l.wobble, l.stretch],
-          body: [...l.size, l.aspect, l.tall], turn: [...l.angle, ...l.spin].map((v) => v * RADIANS), strip: [l.arc * RADIANS, l.shape ? l.sweep : l.snap, l.flare, l.cell],
+          body: [...l.size, l.aspect, l.tall], turn: [...l.angle, ...l.spin].map((v) => v * RADIANS), strip: [l.shape ? l.arc * RADIANS : l.fall, l.shape ? l.sweep : l.snap, l.flare, l.cell],
           sheet: [...l.scroll, l.frames, 1], grow: four(l.grow, 1), times: four(l.grow, 0), fade: [l.edge, l.repeat, l.toward, l.bounce],
           more: [l.lean, l.open, l.tilt[0] * RADIANS, l.tilt[1] * RADIANS], path: [first, (e.path ?? []).length, row, 1],
         },

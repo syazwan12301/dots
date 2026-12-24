@@ -183,7 +183,8 @@ nonisolated struct EffectLibrary: Sendable {
         numbers.body = SIMD4(lowHalf: pair(layer.size), highHalf: SIMD2(Float(layer.aspect), Float(layer.tall)))
         numbers.turn = SIMD4(lowHalf: pair(layer.angle, radians), highHalf: pair(layer.spin, radians))
         numbers.strip = SIMD4(
-            Float(layer.arc * radians), Float(layer.shape == .sprite ? layer.snap : layer.sweep), Float(layer.flare), Float(cell.cell))
+            Float(layer.shape == .sprite ? layer.fall : layer.arc * radians),
+            Float(layer.shape == .sprite ? layer.snap : layer.sweep), Float(layer.flare), Float(cell.cell))
         numbers.sheet = SIMD4(lowHalf: pair(layer.scroll), highHalf: SIMD2(layer.frames ? Float(cell.frames) : 0, 1))
         for index in 0..<4 {
             numbers.grow[index] = Float(keys[index].value)

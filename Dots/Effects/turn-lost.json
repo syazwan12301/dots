@@ -1,0 +1,16 @@
+{
+  "note": "Too slow: a candle goes out over the last fighter, and the sand runs off. Small and grey.",
+  "length": 1,
+  "reads": 0.6,
+  "layers": [
+    { "note": "a candle", "texture": "flame", "life": [0.26, 0.26], "lift": 1.55, "toward": 1, "size": [0.62, 0.62], "aspect": 1.7, "grow": [[0, 0.5], [0.3, 1], [0.7, 0.9], [1, 0.1]], "color": [[0, "gold", 3.2], [1, "bronze", 2]] },
+    { "note": "the dark closes in", "shape": "decal", "blend": "over", "texture": "glow", "start": 0.1, "life": [0.85, 0.85], "size": [2.2, 2.2], "color": [[0, "void", 1]], "alpha": [[0, 0], [0.25, 0.9], [0.6, 0.7], [1, 0]] },
+    { "note": "a gust takes it", "shape": "slash", "blend": "over", "texture": "slash", "start": 0.12, "life": [0.42, 0.42], "size": [2.1, 2.1], "aspect": 0.9, "arc": 230, "sweep": 0.2, "lift": 0.95, "toward": 1.2, "angle": [14, 14], "erode": [[0, 0.05], [0.45, 0.2], [1, 1]], "color": [[0, "storm", 3.4]], "alpha": 1 },
+    { "note": "its smoke is torn away", "texture": "wisp", "blend": "over", "count": 4, "start": 0.17, "spread": 0.1, "life": [0.55, 0.72], "lift": 1.35, "toward": 1, "speed": [0.5, 1], "up": 0.8, "spin": [-50, 50], "size": [0.7, 1.0], "aspect": 1.6, "grow": [[0, 0.4], [1, 1.4]], "color": [[0, "storm", 3.4]], "alpha": [[0, 0], [0.2, 1], [0.5, 0.7], [1, 0]], "erode": [[0, 0.1], [1, 1]] },
+    { "note": "time runs out as sand", "texture": "spark", "blend": "over", "count": 60, "start": 0.12, "spread": 0.34, "life": [0.34, 0.5], "from": "ring", "radius": 0.36, "height": 1, "lift": 0.35, "toward": 4, "speed": [0.1, 0.3], "gravity": 5, "stretch": 0.05, "size": [0.045, 0.075], "color": [[0, "storm", 4.5]], "alpha": [[0, 0], [0.15, 1], [0.8, 0.9], [1, 0]] },
+    { "note": "and blows off along the ground", "texture": "dust", "blend": "over", "count": 24, "start": 0.34, "spread": 0.12, "life": [0.4, 0.52], "from": "ring", "radius": 0.36, "lift": 0.1, "speed": [1.6, 3], "up": 0.05, "drag": 3, "size": [0.28, 0.46], "grow": [[0, 0.5], [1, 1.6]], "color": [[0, "storm", 1.6]], "alpha": [[0, 0], [0.2, 0.85], [1, 0]] }
+  ],
+  "camera": [
+    { "kind": "dim", "start": 0, "life": 0.9, "amount": 0.35, "radius": 1 }
+  ]
+}
