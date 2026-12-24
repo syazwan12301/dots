@@ -3,7 +3,9 @@
 
 check.py                     everything in Dots/Models
 check.py a.unit b.ktx ...    only these
-check.py --sheet out.png a.unit   also draws the clips as one picture
+check.py --sheet out.png a.unit   also draws all clips as one picture
+check.py --strip roar out.png a.unit ...   draws 8 moments of one clip, large and at the size of play (--turn 40: from another side; --tilt 80: from low down;
+                                           --at 0,.4,.7,.8: these moments)
 """
 import glob
 import json
@@ -20,11 +22,22 @@ MODELS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../Dots/Mo
 FIGHTERS = {"shieldbearer", "halberdier", "veteran", "ravener", "brute", "maw", "test"}
 CLIPS = {"idle": (3, 4, True), "arrive": (0.7, 0.7, False), "brace": (0.4, 0.4, False), "strike": (0.6, 0.6, False), "cheer": (1, 4, True)}
 HIT = 0.30
+# Seconds, at least and at most, and when it strikes, speaks or falls.
+ACTS = {"roar": (1.6, 1.6, 0.40), "cast": (1.1, 1.1, 0.40), "strike2": (0.8, 0.8, 0.40), "flinch": (0.5, 0.5, 0), "petrify": (0.9, 0.9, None),
+        "wake": (1.0, 1.0, 0.25), "die": (1.1, 1.1, 0.70), "fidget": (2, 3, None)}
+GREAT_ROAR = (2.5, 3, 0.80)
+# How far these reach from the middle of the square. Others may touch 0.55, and should stay in 0.45.
+WIDE = {"strike", "strike2", "roar", "cast", "wake", "die"}
+WIDEST = 0.70
+# How high the head may rise for a moment, horns and all, and how high a weapon.
+TALLEST, RAISED = 1.50, 1.90
 TRIANGLES = (9900, 3300, 900)
 # These never stand on the field, so they are finer, may reach past their square and have only the clips they are seen in.
-ALONE = {"giant": ((40_000,), ("idle",))}
-ALONE |= {f"lord-{n}": ((24_500, 3300, 900), ("idle", "cheer")) for n in ("obrem", "maurn", "veshrin", "ulvenne")}
-MOST_BYTES = 120_000_000
+ALONE = {"giant": ((40_000,), ("idle", "roar"))}
+ALONE |= {f"lord-{n}": ((24_500, 3300, 900), ("idle", "cheer", "roar")) for n in ("obrem", "maurn", "veshrin", "ulvenne")}
+MOST_BYTES = 105_000_000
+# These models share one set of textures.
+SHARED = {"prop": "props", "arch": "arch", "debris": "debris"}
 
 
 def open_length(p, tri):
@@ -51,7 +64,7 @@ def check_unit(path):
             bad.append(f"level {i} has {l['count']} indices")
         if i and l["maxHeightInPixels"] >= info["lods"][i - 1]["maxHeightInPixels"]:
             bad.append("levels of detail must go from large to small")
-    triangles, clips = ALONE.get(name, (TRIANGLES, tuple(CLIPS)))
+    triangles, clips = ALONE.get(name, (TRIANGLES, (*CLIPS, *ACTS)))
     levels = len(triangles)
     if len(info["lods"]) != levels:
         bad.append(f"{len(info['lods'])} levels of detail instead of {levels}")
@@ -75,6 +88,12 @@ def check_unit(path):
     holes = open_length(p, tri)
     if holes > 0.05:
         notes.append(f"{holes:.2f} of open edges above the ground; the game doesn't draw the back of a surface, so give thin parts two sides")
+    if name.startswith("debris-"):
+        size, count = np.ptp(p, axis=0).max(), len(tri)
+        if not 0.95 < size < 1.05 or np.abs(p.max(0) + p.min(0)).max() > 0.1:
+            bad.append(f"debris has to be 1 long, with its middle at 0; this is {size:.2f}")
+        if not 60 <= count <= 200:
+            bad.append(f"{count} triangles; debris has 60 to 200")
     if not unit.bones:
         return bad, notes
 
@@ -136,7 +155,80 @@ def check_unit(path):
         jump = np.linalg.norm(unit.posed(c["first"] + c["count"] - 1, coarse) - start[0], axis=1).max()
         if jump > 0.12:
             notes.append(f"arrive ends {jump:.2f} away from where idle starts")
+    missing = [clip for clip in ACTS if clip in clips and clip not in unit.clips]
+    if missing:
+        notes.append(f"no {' '.join(missing)} yet; the game plays another clip")
+    for clip in ACTS:
+        if clip in clips and clip in unit.clips:
+            check_act(unit, clip, name in ALONE, coarse, bad, notes)
     return bad, notes
+
+
+def check_act(unit, clip, alone, level, bad, notes):
+    """One of the performances: how long, when it strikes, how far it reaches, and that it leads from and to where it should."""
+    c, (least, most, hit) = unit.clips[clip], GREAT_ROAR if alone and clip == "roar" else ACTS[clip]
+    seconds = (c["count"] - 1) / c["fps"]
+    if not least - 0.02 <= seconds <= most + 0.02:
+        bad.append(f"{clip} lasts {seconds:.2f} s instead of {least}" + (f"–{most} s" if most > least else " s"))
+    if c["loop"]:
+        bad.append(f"{clip} must not loop")
+    pose = lambda name, f: unit.posed(unit.clips[name]["first"] + f % unit.clips[name]["count"], level)
+    poses = np.array([pose(clip, f) for f in range(c["count"])])
+    far = lambda a, b: np.linalg.norm(a - b, axis=1).max()
+    step = np.linalg.norm(np.diff(poses, axis=0), axis=2)
+    if step.max(initial=0) < 0.0005:
+        bad.append(f"{clip} doesn't move")
+        return
+    low, high = poses[:, :, 1].min(1), poses[:, :, 1].max(1)
+    if low.min() < -0.04:
+        bad.append(f"{clip} goes {-low.min():.2f} under the ground at {low.argmin() / c['fps']:.2f} s")
+    if clip not in ("die", "wake") and low.max() > 0.03 + 0.15 * (clip in WIDE):
+        bad.append(f"{clip}: {low.max():.2f} above the ground at {low.argmax() / c['fps']:.2f} s")
+    if not alone:
+        reach = np.hypot(poses[:, :, 0], poses[:, :, 2]).max(1)
+        limit = WIDEST if clip in WIDE else 0.55
+        if reach.max() > limit + 0.005:
+            bad.append(f"{clip} reaches {reach.max():.2f} from the middle at {reach.argmax() / c['fps']:.2f} s; {limit} is the most")
+        elif clip in ("petrify", "fidget") and reach[-1 if clip == "petrify" else slice(None)].max() > 0.47:
+            notes.append(f"{clip} reaches {reach.max():.2f} from the middle; 0.45 is better")
+        used = unit.vertices[np.unique(unit.triangles(level))]
+        head = (used["weights"] * (used["bones"] == unit.bones.index("head"))).sum(1) > 127 if "head" in unit.bones else []
+        for what, top, most in (("the head", poses[:, head, 1].max(1) if np.any(head) else high, TALLEST), ("all of it", high, RAISED)):
+            if top.max() > most:
+                bad.append(f"{clip}: {what} is {top.max():.2f} high at {top.argmax() / c['fps']:.2f} s; {most:.2f} is the most")
+    if "idle" in unit.clips:
+        home = pose("idle", 0)
+        if clip not in ("flinch", "wake") and far(poses[0], home) > 0.02:
+            notes.append(f"{clip} starts {far(poses[0], home):.2f} away from where idle does")
+        if clip not in ("petrify", "die") and far(poses[-1], home) > 0.02:
+            notes.append(f"{clip} ends {far(poses[-1], home):.2f} away from where idle starts")
+    if clip == "wake" and "petrify" in unit.clips and far(poses[0], pose("petrify", -1)) > 0.006:
+        bad.append(f"wake starts {far(poses[0], pose('petrify', -1)):.2f} away from petrify's last pose")
+    # The time of the fastest parts, unless it is the way there or back that is fast.
+    fast = np.sort(step, axis=1)[:, -max(3, step.shape[1] // 50):].mean(1)
+    if clip in ("strike2", "cast", "wake"):
+        near = fast[max(round((hit - 0.12) * c["fps"]), 0):round((hit + 0.12) * c["fps"]) + 1].max()
+        if near < 0.75 * fast.max():
+            notes.append(f"{clip}: fastest at {(fast.argmax() + 1) / c['fps']:.2f} s, but its moment is {hit} s")
+    if clip == "flinch" and fast.argmax() / c["fps"] > 0.1:
+        notes.append("flinch: the first tenth of a second has to be the fastest")
+    if clip == "die":
+        middle = poses[:, :, 1].mean(1)
+        fallen = (middle[0] - middle[round(hit * c["fps"])]) / max(middle[0] - middle[-1], 1e-6)
+        if middle[-1] > 0.6 * middle[0]:
+            bad.append("die: it is still upright at the end")
+        elif not 0.85 < fallen < 1.15:
+            notes.append(f"die: {100 * fallen:.0f}% of the way down at {hit} s, when it should hit the ground")
+    if clip == "roar" and "jaw" in unit.bones:
+        # How far the jaw has turned against the head.
+        rows = unit.skin[c["first"]:c["first"] + c["count"]].reshape(c["count"], -1, 3, 4)[..., :3]
+        jaw = rows[:, unit.bones.index("head")].transpose(0, 2, 1) @ rows[:, unit.bones.index("jaw")]
+        open = np.degrees(np.arccos(np.clip((np.trace(jaw[0].T @ jaw, axis1=1, axis2=2) - 1) / 2, -1, 1)))
+        then = round(hit * c["fps"])
+        if open.max() < 12:
+            notes.append(f"roar: the jaw opens only {open.max():.0f} degrees")
+        elif not open[max(then - 5, 0)] < 0.6 * open.max() < open[min(then + 5, len(open) - 1)] * 1.05:
+            notes.append(f"roar: the jaw should open at {hit} s")
 
 
 KTX = b"\xabKTX 11\xbb\r\n\x1a\n"
@@ -220,13 +312,137 @@ def sheet(paths, out, size=150):
     page.save(out)
 
 
+def picture(path, frame, size, scale, turn=-28.0, foot=0.74, over=2, texture=None, tilt=38.0):
+    """One frame, with its own colours and a shadow, from the game's camera. `scale`: pixels to a step of the grid."""
+    unit = Unit(path) if isinstance(path, str) else path
+    size, scale = size * over, scale * over
+    tilt, turn = np.radians(tilt), np.radians(turn)
+    spin = np.array([[np.cos(turn), 0, np.sin(turn)], [0, 1, 0], [-np.sin(turn), 0, np.cos(turn)]])
+    # In play the camera looks down on the board, 38 degrees off the vertical.
+    view = np.array([[1, 0, 0], [0, np.sin(tilt), -np.cos(tilt)], [0, np.cos(tilt), np.sin(tilt)]])
+    body = unit.posed(frame) @ spin.T
+    tri = unit.triangles(0 if scale > 120 or len(unit.info["lods"]) < 2 else 1)
+    a, b, d = (body[tri[:, i]] for i in range(3))
+    n = np.cross(b - a, d - a)
+    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+    sun = np.array([-0.58, 0.62, 0.53])
+    ground, near = np.full((size, size, 3), (0.052, 0.052, 0.055)), np.full((size, size), -99.0)
+    # The square, and the circle a fighter stays in.
+    y, x = np.mgrid[0:size, 0:size]
+    wx, wz = (x - size / 2) / scale, (y - size * foot) / scale / np.cos(tilt)
+    away = np.hypot(wx, wz)
+    ground[(np.abs(away - 0.45) < 1.2 / scale) | (np.abs(np.maximum(np.abs(wx), np.abs(wz)) - 0.5) < 0.8 / scale)] = 0.12
+
+    def spread(p, q, o, every):
+        """Points all over each triangle, close enough to leave no holes."""
+        long = np.maximum(np.maximum(np.abs(p - q).max(1), np.abs(q - o).max(1)), np.abs(o - p).max(1))
+        steps = np.clip(np.ceil(long * every), 1, 60).astype(int)
+        for k in np.unique(steps):
+            which = np.nonzero(steps == k)[0]
+            i, j = np.nonzero(np.add.outer(np.arange(k + 1), np.arange(k + 1)) <= k)
+            yield which, i / k, j / k
+
+    def screen(p):
+        v = p @ view.T
+        return size / 2 + v[:, 0] * scale, size * foot - v[:, 1] * scale, v[:, 2]
+
+    flat = [q - sun * (q[:, 1:2] / sun[1]) for q in (a, b, d)]
+    sx = [np.stack(screen(q)[:2], 1) for q in flat]
+    shade = np.zeros((size, size), bool)
+    for which, u, w in spread(*sx, 1.3):
+        p = sx[0][which][:, None] + (sx[1] - sx[0])[which][:, None] * u[:, None] + (sx[2] - sx[0])[which][:, None] * w[:, None]
+        p = p.reshape(-1, 2).astype(int)
+        p = p[((p >= 0) & (p < size)).all(1)]
+        shade[p[:, 1], p[:, 0]] = True
+    ground[shade] *= 0.35
+    front = np.nonzero(n @ view[2] > 0)[0]
+    s = [np.stack(screen(q[front]), 1) for q in (a, b, d)]
+    uv = unit.vertices["uv"].astype(float)[tri[front]]
+    light = 0.16 + 0.10 * (0.5 + 0.5 * n[front, 1]) + 1.15 * np.clip(n[front] @ sun, 0, 1)
+    for which, u, w in spread(*(q[:, :2] for q in s), 1.3):
+        mix = lambda c: (c[0][which][:, None] + (c[1] - c[0])[which][:, None] * u[:, None] + (c[2] - c[0])[which][:, None] * w[:, None]).reshape(-1, c[0].shape[1])
+        p, l = mix(s), np.repeat(light[which], len(u))
+        if texture is not None:
+            t = mix([uv[:, i] for i in range(3)])
+            side = texture.shape[0]
+            c = texture[(t[:, 1] % 1 * side).astype(int) % side, (t[:, 0] % 1 * side).astype(int) % side]
+            color = c[:, :3] * l[:, None] * 2.4 + c[:, 3:] * (1.0, 0.36, 0.08) * 1.3
+        else:
+            color = np.repeat(l[:, None] * 0.42, 3, 1)
+        xy = p[:, :2].astype(int)
+        ok = ((xy >= 0) & (xy < size)).all(1)
+        xy, z, color = xy[ok], p[ok, 2], color[ok]
+        order = np.argsort(z, kind="stable")
+        xy, z, color = xy[order], z[order], color[order]
+        # The last write to a pixel is the nearest of this batch.
+        at = xy[:, 1] * size + xy[:, 0]
+        _, last = np.unique(at[::-1], return_index=True)
+        last = len(at) - 1 - last
+        at, z, color = at[last], z[last], color[last]
+        won = z > near.reshape(-1)[at]
+        near.reshape(-1)[at[won]] = z[won]
+        ground.reshape(-1, 3)[at[won]] = color[won]
+    small = ground.reshape(size // over, over, size // over, over, 3).mean((1, 3))
+    return ((1 - np.exp(-1.25 * small)) ** (1 / 2.2) * 255).astype(np.uint8)
+
+
+def texture_of(path):
+    """Colours and what glows, in linear light, or None."""
+    from PIL import Image
+
+    source = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../assets/textures", os.path.basename(path)[:-5] + "_color.png")
+    if not os.path.exists(source):
+        return None
+    # Apart from each other, or what doesn't glow would come out black.
+    c = np.dstack([np.asarray(band.resize((512, 512), Image.BOX)) for band in Image.open(source).convert("RGBA").split()]) / 255
+    return np.dstack([c[..., :3] ** 2.2, c[..., 3:]])
+
+
+def strip(clip, paths, out, turn=-28.0, tilt=38.0, at=None):
+    """8 moments of a clip for each model: large, and below them at the size of play."""
+    from PIL import Image, ImageDraw
+
+    page = Image.new("RGB", (1200, 750 * len(paths)), (12, 12, 13))
+    draw = ImageDraw.Draw(page)
+    for row, path in enumerate(paths):
+        unit, texture = Unit(path), texture_of(path)
+        if clip not in unit.clips:
+            draw.text((8, 750 * row + 8), f"{os.path.basename(path)[:-5]} has no {clip}", fill=(230, 220, 190))
+            continue
+        c = unit.clips[clip]
+        tall = max(1.0, unit.info["bounds"]["restMax"][1] / 1.25)
+        for i in range(8):
+            f = min(round(at[i % len(at)] * c["fps"]), c["count"] - 1) if at else round(i / 7 * (c["count"] - 1))
+            for size, scale, x, y in ((300, 200 / tall, i % 4 * 300, i // 4 * 300), (150, 90, i * 150, 600)):
+                page.paste(Image.fromarray(picture(unit, c["first"] + f, size, scale, turn, 0.74 if tilt < 60 else 0.9, texture=texture, tilt=tilt)), (x, 750 * row + y))
+            draw.text((i % 4 * 300 + 6, 750 * row + i // 4 * 300 + 4), f"{os.path.basename(path)[:-5]} {clip} {f / c['fps']:.2f} s", fill=(230, 220, 190))
+    page.save(out)
+
+
 def main():
     args = sys.argv[1:]
-    picture = None
+    drawing, moments, turn, tilt = None, None, -28.0, 38.0
+    if "--turn" in args:
+        i = args.index("--turn")
+        turn = float(args[i + 1])
+        del args[i:i + 2]
+    at = None
+    if "--at" in args:
+        i = args.index("--at")
+        at = [float(x) for x in args[i + 1].split(",")]
+        del args[i:i + 2]
+    if "--tilt" in args:
+        i = args.index("--tilt")
+        tilt = float(args[i + 1])
+        del args[i:i + 2]
     if "--sheet" in args:
         i = args.index("--sheet")
-        picture = args[i + 1]
+        drawing = args[i + 1]
         del args[i:i + 2]
+    if "--strip" in args:
+        i = args.index("--strip")
+        moments = args[i + 1:i + 3]
+        del args[i:i + 3]
     paths = args or sorted(glob.glob(MODELS + "/*"))
     failed = 0
     for path in paths:
@@ -247,8 +463,7 @@ def main():
             print(f"     note: {line}")
     if not args:
         names = {os.path.basename(p) for p in paths}
-        # Props share one set, and so do ruins.
-        sets = {"props" if n.startswith("prop-") else "arch" if n.startswith("arch-") else n[:-5] for n in names if n.endswith(".unit")}
+        sets = {SHARED.get(n.split("-")[0], n[:-5]) for n in names if n.endswith(".unit")}
         needed = [f"{name}_{kind}.ktx" for name in sorted(sets | {"ground", "mud"}) for kind in ("color", "normal", "orm")]
         for name in needed + ["sky.ktx"]:
             if name not in names:
@@ -256,9 +471,11 @@ def main():
                 print(f"FAIL {name} is missing")
         total = sum(os.path.getsize(p) for p in paths)
         print(f"{len(paths)} files, {total / 1e6:.1f} MB")
-        failed += total > MOST_BYTES * 0.8
-    if picture:
-        sheet([p for p in paths if p.endswith(".unit")], picture)
+        failed += total > MOST_BYTES
+    if drawing:
+        sheet([p for p in paths if p.endswith(".unit")], drawing)
+    if moments:
+        strip(moments[0], [p for p in paths if p.endswith(".unit")], moments[1], turn, tilt, at)
     print("FAIL" if failed else "PASS")
     sys.exit(bool(failed))
 

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Packs assets/textures/<name>_{color,normal,orm}.png into ASTC textures in KTX files, with mipmaps.
-Also noise.png, detail.png and sky.png, which hold plain numbers and not a material.
+Also noise.png, detail.png, sky.png, fx_shapes.png and fx_noise.png, which hold plain numbers and not a material.
 
 pack.py            all that changed
 pack.py brute maw  only these
+pack.py fx         the textures of the effects
 Needs: pip install astc-encoder-py==0.1.12 texture2ddecoder==1.0.6 (and archspec, which the first one uses)
 """
 import glob
@@ -17,10 +18,10 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 SOURCES = os.path.join(HERE, "../../assets/textures")
 MODELS = os.path.join(HERE, "../../Dots/Models")
-BLOCK = {"color": 5, "normal": 4, "orm": 6, "noise": 0, "detail": 4, "sky": 4}
+BLOCK = {"color": 5, "normal": 4, "orm": 6, "noise": 0, "detail": 4, "sky": 4, "shapes": 4}
 # Not sets of three, and named without an ending. Noise has four channels that have nothing in common, which ASTC
 # can't do well, so it isn't compressed.
-SINGLE = ("noise", "detail", "sky")
+SINGLE = ("noise", "detail", "sky", "fx_shapes", "fx_noise")
 FORMATS = {0: 0x8058, 4: 0x93B0, 5: 0x93B2, 6: 0x93B4}
 KTX = b"\xabKTX 11\xbb\r\n\x1a\n"
 RGB, RGBA = 0x1907, 0x1908
@@ -139,7 +140,7 @@ def main():
         stem = os.path.basename(source)[:-4]
         name, _, kind = stem.rpartition("_")
         if stem in SINGLE:
-            name = stem
+            name = name or stem
         elif not name or kind not in BLOCK or kind in SINGLE:
             continue
         out = os.path.join(MODELS, stem + ".ktx")

@@ -196,6 +196,12 @@ def hand_frame():
     return np.stack([n, g, d], 1) * HAND, WRIST
 GRIP = V(-.032, 0, .080)  # where a handle passes through the closed fist, in the hand's frame
 def grip_point(): M, o = hand_frame(); return o + M @ GRIP
+def _on_fist(t, R=.0365): M, o = hand_frame(); return o + M @ (GRIP + V(np.cos(np.radians(t)) * R, 0, np.sin(np.radians(t)) * R))
+KNUCKLE, FINGER = _on_fist(12), _on_fist(92)  # where the fingers bend
+def finger_skin(P):
+    """The row a point is on, from how far round the fist it is."""
+    M, o = hand_frame(); q = (P - o) @ np.linalg.inv(M).T - GRIP; t = (np.degrees(np.arctan2(q[:, 2], q[:, 0])) + 60) % 360 - 60; a = smooth(8, 30, t); b = smooth(78, 108, t)
+    return {'hand.L': 1 - a, 'fingers.L': a * (1 - b), 'tips.L': a * b}
 
 def gauntlet():
     M, o = hand_frame(); put = lambda f: place(f, M, o)
@@ -220,7 +226,7 @@ def gauntlet():
         def fd(p, u, v, P, e, m):
             top = smooth(-.35, .15, -np.sin(u * 2 * np.pi)); m['hide'] = 1 - top
             return top * lames(v, 6, .0026) - .0015 * (1 - top)
-        yield Part(f'finger{i}', put(f), 6, 5, 'steel', 'hand.L', rim=(0, 0, 0, 0), detail=fd, mirror=True, density=.95)
+        yield Part(f'finger{i}', put(f), 6, 5, 'steel', finger_skin, rim=(0, 0, 0, 0), detail=fd, mirror=True, density=.95)
     f = tube([V(.004, .040, .012), V(-.012, .056, .040), V(-.038, .056, .066), V(-.060, .040, .086), V(-.066, .022, .098)], [.0175, .0180, .0165, .0150, .0100], up=(0, 0, 1))
     yield Part('thumb', put(f), 6, 4, 'steel', 'hand.L', rim=(0,) * 4, detail=lambda p, u, v, P, e, m: lames(v, 5, .0026), mirror=True)
 

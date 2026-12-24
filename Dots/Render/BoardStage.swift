@@ -75,6 +75,8 @@ final class BoardStage {
     }
     /// Called when VoiceOver uses a skill on a square.
     @ObservationIgnored var onSkill: ((Skill, Point) -> Void)?
+    /// Called in the frame in which a clip with a voice begins.
+    @ObservationIgnored var onVoice: ((Utterance) -> Void)?
 
     private(set) var board = Board()
     private(set) var targets: Set<Point> = []
@@ -122,7 +124,11 @@ final class BoardStage {
         set { camera.size = newValue }
     }
     @ObservationIgnored var reducesMotion = false {
-        didSet { if reducesMotion != oldValue { camera.reducesMotion = reducesMotion } }
+        didSet {
+            guard reducesMotion != oldValue else { return }
+            camera.reducesMotion = reducesMotion
+            player.isCalm = reducesMotion
+        }
     }
     /// Keeps the camera from breathing, so that squares stay under a VoiceOver finger.
     @ObservationIgnored var holdsStill: Bool {
@@ -132,10 +138,17 @@ final class BoardStage {
     /// What the player asked for in the Accessibility settings.
     @ObservationIgnored var increasesContrast = false
     @ObservationIgnored var differentiatesWithoutColor = false
-    @ObservationIgnored var dimsFlashes = false
+    @ObservationIgnored var dimsFlashes = false {
+        didSet { player.dimsFlashes = dimsFlashes }
+    }
 
     /// The models there are, and their clips.
     @ObservationIgnored var catalog = UnitCatalog()
+    /// The effects there are.
+    var effects: EffectLibrary {
+        get { player.library }
+        set { player.library = newValue }
+    }
 
     // MARK: - Inside
 
@@ -153,8 +166,22 @@ final class BoardStage {
     @ObservationIgnored private var isHeld = false
     @ObservationIgnored private var pulse: Pulse?
     @ObservationIgnored private var newRing: NewRing?
-    @ObservationIgnored private var turningBox: Point?
-    @ObservationIgnored private var bombedBox: Point?
+    @ObservationIgnored private var player = EffectPlayer()
+    @ObservationIgnored private var frame = EffectPlayer.Frame()
+    /// A skill whose change to the board comes with the next `show`.
+    @ObservationIgnored private var announced: Spell?
+    /// A skill on its way to its blow, and the board as it still shows.
+    @ObservationIgnored private var blow: (spell: Spell, old: Board, time: Double)?
+    /// The last fighter each side has sent.
+    @ObservationIgnored private var lastSent: [Player: Point] = [:]
+    /// How long the clock still holds.
+    @ObservationIgnored private var hold = 0.0
+    /// When someone gets bored next, and how often that has happened.
+    @ObservationIgnored private var nextFidget = 4.0
+    @ObservationIgnored private var fidgets = 0
+    /// Lords and the giant roar once in a while.
+    @ObservationIgnored private var sceneRoar: Double?
+    @ObservationIgnored private var hasRoared = false
     @ObservationIgnored private var twist: Twist?
     @ObservationIgnored private var orbitStart: Double?
     /// The last ring of a finished match, and the light that closes in on it.
@@ -187,12 +214,15 @@ final class BoardStage {
 
     init() {}
 
+    /// The effects that run or are about to.
+    var playing: [EffectName] { player.names }
+
     /// Whether something is happening that deserves the full frame rate.
     var isBusy: Bool {
         if standsStill { return rest < 1 }
         if rest > 0 || darkness > 0 || showsHero != isHero || heroMove != nil || lightMove != nil { return true }
-        if showsHero { return castNow != cast || castPresence.isMoving(at: clock) || lightingMove != nil }
-        return !movingPieces.isEmpty || !movingGround.isEmpty || !movingLinks.isEmpty || camera.isMoving
+        if showsHero { return player.isBusy || castNow != cast || castPresence.isMoving(at: clock) || lightingMove != nil }
+        return blow != nil || player.isBusy || movingPieces.contains { pieces[$0]?.isBusy(at: clock) ?? true } || !movingGround.isEmpty || !movingLinks.isEmpty || camera.isMoving
             || twist != nil || press != nil || pulse != nil || newRing != nil || orbitStart != nil || poolMove != nil || opening != nil || arrival != nil
             || endLight.isMoving(at: clock)
     }
@@ -200,11 +230,9 @@ final class BoardStage {
     // MARK: - Showing the board
 
     func show(_ board: Board, acceptsMoves: Bool) {
+        // Whatever still waits for its blow shows at once when the next thing happens.
+        if board != self.board { strike() }
         let old = self.board
-        defer {
-            turningBox = nil
-            bombedBox = nil
-        }
         guard board != old || acceptsMoves != self.acceptsMoves else { return }
         self.acceptsMoves = acceptsMoves
         self.board = board
@@ -212,14 +240,42 @@ final class BoardStage {
         guard board != old else { return }
         press = nil
 
+        var spell = announced
+        announced = nil
+        if let used = spell, used.target == nil {
+            let first = source(of: used, on: old)
+            spell?.target = first
+        }
+        guard let spell, !old.dots.isEmpty, !reducesMotion else { return change(from: old, by: spell) }
+        prepare(spell, on: old)
+        blow = (spell, old, clock + BoardTiming.cast)
+    }
+
+    /// Call before `show(_:acceptsMoves:)` with the board that a skill has changed. The rules go on
+    /// at once, but what it does shows only with its blow, `BoardTiming.cast` later.
+    func use(_ skill: Skill, by player: Player, at target: Point? = nil) {
+        announced = Spell(skill: skill, player: player, target: target)
+    }
+
+    /// The blow of the skill that is under way.
+    private func strike() {
+        guard let blow else { return }
+        self.blow = nil
+        change(from: blow.old, by: blow.spell)
+    }
+
+    /// Turns the difference between two boards into movement.
+    private func change(from old: Board, by spell: Spell?) {
         let isNewMatch = board.lastMove == nil && old.lastMove != nil
         // A position that was already there when the stage first sees it just appears.
         let isAnimated = !old.dots.isEmpty || board.dots.count <= 1
 
         // Taking a move back returns to a last move that was already on the board.
-        let isUndo = turningBox == nil && board.lastMove != old.lastMove
+        let isUndo = spell == nil && board.lastMove != old.lastMove
             && (board.lastMove.map { old.dot(at: $0) != nil } ?? true)
-        if let turningBox { turn(around: turningBox) }
+        if spell?.skill == .twist, let center = spell?.target { turn(around: center) }
+        let isMove = !isUndo && board.lastMove != old.lastMove && spell == nil
+        if isMove { player.cut(at: clock) }
 
         let prisoners = board.dots.keys.filter { board.isCaptured($0) && !old.isCaptured($0) }
         let gained = isUndo ? [] : board.captures.filter { !old.captures.contains($0) }
@@ -229,16 +285,17 @@ final class BoardStage {
         endLight.go(to: ending == nil ? 0 : 1, at: clock + (ending == nil ? 0 : hit + 0.2), over: 0.8)
         if !isAnimated { endLight.settle() }
         movePool()
-        let changed = updatePieces(isAnimated: isAnimated, prisoners: prisoners)
+        let changed = updatePieces(isAnimated: isAnimated, prisoners: prisoners, spell: spell)
         updateGround(isAnimated: isAnimated, delay: hit, outlines: outlines)
         updateLinks(isAnimated: isAnimated, changed: changed, delay: hit, outlines: outlines)
-        updatePoses(isAnimated: isAnimated, prisoners: prisoners, delay: hit, outlines: outlines)
+        updatePoses(isAnimated: isAnimated, prisoners: prisoners, delay: hit, outlines: outlines, spell: spell)
         updateEnding(isAnimated: isAnimated, delay: hit)
 
         if isNewMatch {
             pulse = nil
             newRing = nil
             orbitStart = nil
+            player.clear()
             camera.look(at: .zero, zoom: 1)
             return
         }
@@ -250,17 +307,18 @@ final class BoardStage {
         // The camera then goes to the ring, not to the last square.
         let hasClosed = isAnimated && !gained.isEmpty
         if isAnimated, !isUndo {
-            react(
-                to: gained, prisoners: prisoners.count, changed: changed, isMove: board.lastMove != old.lastMove, delay: hit)
+            react(to: gained, prisoners: prisoners.count, changed: changed, isMove: isMove, spell: spell, delay: hit)
+            perform(from: old, gained: gained, prisoners: prisoners, spell: spell, isMove: isMove, delay: hit)
             if let first = board.lastMove, let player = board.dot(at: first), old.dots.count < 2,
                 !old.dots.values.contains(player) {
                 greet(first)
             }
         }
 
+        updateLoops(from: spell == nil ? clock : clock + 0.3)
         if board.isFinished {
             // Hold on the last loop for a moment before circling it.
-            orbitStart = clock + (isAnimated && !reducesMotion ? 1.3 : 0)
+            orbitStart = clock + (isAnimated && !reducesMotion ? max(1.3, hit + 0.55) : 0)
             if reducesMotion { startOrbit() }
         } else if !hasClosed, let lastMove = board.lastMove, lastMove != old.lastMove, board.dot(at: lastMove) != nil {
             reveal([lastMove])
@@ -273,12 +331,6 @@ final class BoardStage {
                 .union(board.bounties.subtracting(old.bounties))
                 .union(board.walls.subtracting(old.walls)))
         }
-    }
-
-    /// Call before `show(_:acceptsMoves:)` when a skill changes a 3×3 box, so that its
-    /// fighters turn or burst instead of just changing.
-    func showBox(around center: Point, turning: Bool) {
-        if turning { turningBox = center } else { bombedBox = center }
     }
 
     /// Marks the points a skill can act on. Tapping one calls `onTarget`.
@@ -362,7 +414,9 @@ final class BoardStage {
     }
 
     /// Light and camera work for what just happened.
-    private func react(to gained: [Capture], prisoners: Int, changed: Set<Point>, isMove: Bool, delay: Double) {
+    private func react(
+        to gained: [Capture], prisoners: Int, changed: Set<Point>, isMove: Bool, spell: Spell?, delay: Double
+    ) {
         if let capture = gained.last {
             let middle = Self.middle(of: capture.region)
             let origin = isMove ? board.lastMove?.spot : nil
@@ -379,12 +433,11 @@ final class BoardStage {
                 let reach = Self.ring(of: capture).map { (($0 - middle) * ($0 - middle)).sum().squareRoot() }.max() ?? 1
                 newRing = NewRing(center: middle, radius: reach, start: clock + first)
             }
-        } else if let bombedBox {
-            pulse = Pulse(center: bombedBox.spot, start: clock, kind: .bomb)
-        } else if turningBox == nil, !isMove, !changed.isEmpty {
+        } else if spell?.skill == .bomb, let center = spell?.target {
+            pulse = Pulse(center: center.spot, start: clock, kind: .bomb)
+        } else if spell?.skill != .twist, !isMove, !changed.isEmpty {
             pulse = Pulse(center: Self.middle(of: changed), start: clock, kind: .skill)
         }
-        if bombedBox != nil { camera.shake() }
     }
 
     /// The first fighter of a side gets an entrance.
@@ -402,11 +455,11 @@ final class BoardStage {
     // MARK: - Fighters and walls
 
     /// Brings every fighter and wall in line with the board. Returns the points that changed.
-    private func updatePieces(isAnimated: Bool, prisoners: [Point]) -> Set<Point> {
+    private func updatePieces(isAnimated: Bool, prisoners: [Point], spell: Spell?) -> Set<Point> {
         var changed: Set<Point> = []
         for (point, piece) in pieces where !piece.isLeaving && board.dots[point] == nil && !board.walls.contains(point) {
             var piece = piece
-            piece.leave(at: clock, quickly: bombedBox?.box.contains(point) == true)
+            piece.leave(at: clock + blast(at: point, of: spell), by: exit(of: piece, by: spell), clips: clips(of: piece.model))
             if !isAnimated { piece.settle() }
             set(piece, at: point)
             changed.insert(point)
@@ -427,7 +480,13 @@ final class BoardStage {
                 piece = Piece(
                     kind: kind, model: point.look(for: player), seed: point.chance(2), turn: facing(of: point, player: player))
                 let delay = Double(arrivals.firstIndex(of: point) ?? 0) * BoardTiming.summonGap
-                if reducesMotion { piece.appear(at: clock) } else { piece.arrive(at: clock + delay) }
+                if reducesMotion {
+                    piece.appear(at: clock)
+                } else if spell?.skill == .clone, let first = spell?.target {
+                    piece.leap(from: first.spot, at: clock + delay)
+                } else {
+                    piece.arrive(at: clock + delay)
+                }
                 changed.insert(point)
             }
             let isGhost = board.ghosts.contains(point)
@@ -464,7 +523,9 @@ final class BoardStage {
 
     /// Turns fighters towards their enemies. A ring that closes strikes, then braces, and
     /// the winners cheer.
-    private func updatePoses(isAnimated: Bool, prisoners: [Point], delay: Double, outlines: [CaptureOutline]) {
+    private func updatePoses(
+        isAnimated: Bool, prisoners: [Point], delay: Double, outlines: [CaptureOutline], spell: Spell?
+    ) {
         // The middle of the captured squares next to each member of a ring.
         var insides: [Point: SIMD2<Double>] = [:]
         for (capture, outline) in zip(board.captures, outlines) {
@@ -491,9 +552,12 @@ final class BoardStage {
 
             piece.setLinked(inside != nil, at: clock + (isNewRing ? delay : 0))
             // Whoever closed the ring is still arriving.
-            if isAnimated, isFree, point != board.lastMove || turningBox != nil,
+            if isAnimated, isFree, point != board.lastMove || spell != nil,
                 let first = point.ring.compactMap({ dims[$0] }).min(), inside != nil {
-                piece.play(.strike, at: clock + max(0, first - BoardTiming.blow))
+                let strikesTwice = point.chance(7) < 0.5
+                piece.play(
+                    strikesTwice ? .strike2 : .strike,
+                    at: clock + max(0, first - (strikesTwice ? BoardTiming.secondBlow : BoardTiming.blow)))
             }
             if board.isFinished, player == board.winner, !isCaptured, piece.motion.clip != .cheer {
                 if isAnimated {
@@ -596,6 +660,278 @@ final class BoardStage {
         guard let lastMove = board.lastMove else { return 0 }
         let offset = point.spot - lastMove.spot
         return (offset * offset).sum().squareRoot()
+    }
+
+    // MARK: - Performances
+
+    /// How a fighter or a wall that is no longer on the board goes.
+    private func exit(of piece: Piece, by spell: Spell?) -> Piece.Exit {
+        guard !reducesMotion, spell?.skill == .bomb || spell?.skill == .suicide else { return .dissolve }
+        return piece.isCaptured || piece.kind == .wall ? .shatter : .fall
+    }
+
+    /// How much later than the blow a square feels it.
+    private func blast(at point: Point, of spell: Spell?) -> Double {
+        guard spell?.skill == .bomb, !reducesMotion, let center = spell?.target?.spot else { return 0 }
+        let way = point.spot - center
+        return (way * way).sum().squareRoot() * 0.045
+    }
+
+    /// The caster winds up, and the skill's own effect gathers.
+    private func prepare(_ spell: Spell, on old: Board) {
+        guard let target = spell.target else { return }
+        let caster = caster(of: spell, on: old)
+        var cue = EffectPlayer.Cue(.skill(spell.skill), at: clock, on: target.spot, side: spell.player)
+        cue.aim = (caster ?? target).aim
+        if spell.skill == .clone {
+            cue.path = board.dots.keys.filter { old.dots[$0] == nil }.sorted().map(\.spot)
+        }
+        player.start(cue)
+        guard let caster, var piece = pieces[caster] else { return }
+        var glow = EffectPlayer.Cue(.cast(spell.player), at: clock, on: caster.spot, side: spell.player)
+        glow.aim = target.aim
+        player.start(glow)
+        if let way = Self.way(from: caster, to: target.spot) {
+            piece.glance(at: way, from: clock, until: clock + 1.1, then: piece.turn.target)
+        }
+        piece.play(.cast, at: clock)
+        set(piece, at: caster)
+    }
+
+    /// The fighter that Clone or Double starts from.
+    private func source(of spell: Spell, on old: Board) -> Point? {
+        let own = old.dots.filter { $0.value == spell.player && !old.isCaptured($0.key) }.keys
+        let added = Set(board.dots.keys.filter { old.dots[$0] == nil })
+        if let first = own.filter({ added.isSubset(of: $0.diagonalNeighbors) }).min(), !added.isEmpty { return first }
+        if let last = lastSent[spell.player], own.contains(last) { return last }
+        let middle = Point(nearest: Self.middle(of: Set(old.lastMove.map { [$0] } ?? [])))
+        return own.min { ($0.distance(to: middle), $0) < ($1.distance(to: middle), $1) }
+    }
+
+    /// The free fighter nearest to the target. Clone and Double come from the last one sent.
+    private func caster(of spell: Spell, on old: Board) -> Point? {
+        guard let target = spell.target else { return nil }
+        return old.dots.keys.filter { point in
+            old.dots[point] == spell.player && !old.isCaptured(point) && pieces[point]?.isLeaving == false
+        }.min { a, b in
+            let (near, far) = (a.distance(to: target), b.distance(to: target))
+            return near == far ? a < b : near < far
+        }
+    }
+
+    /// Starts the effects and gestures that go with a change of the board.
+    private func perform(
+        from old: Board, gained: [Capture], prisoners: [Point], spell: Spell?, isMove: Bool, delay: Double
+    ) {
+        if isMove, let move = board.lastMove, let side = board.dot(at: move) {
+            lastSent[side] = move
+            player.start(EffectPlayer.Cue(.land(side), at: clock, on: move.spot, side: side))
+        }
+        if spell == nil, !isMove, board.current != old.current, board.dots == old.dots, let last = board.lastMove {
+            player.start(EffectPlayer.Cue(.turnLost, at: clock, on: last.spot, side: old.current))
+        }
+
+        // Whoever turns to stone, and whoever comes back.
+        let dims = dimTimes(of: prisoners)
+        for (point, time) in dims.sorted(by: { ($0.value, $0.key) < ($1.value, $1.key) }).prefix(10) {
+            guard let side = board.dots[point] else { continue }
+            player.start(EffectPlayer.Cue(.stone(side), at: clock + time, on: point.spot, side: side))
+        }
+        let freed = old.dots.keys.filter { old.isCaptured($0) && board.dots[$0] == old.dots[$0] && !board.isCaptured($0) }
+        for point in freed.sorted().prefix(10) {
+            guard let side = board.dots[point] else { continue }
+            player.start(EffectPlayer.Cue(.freed(side), at: clock, on: point.spot, side: side))
+        }
+
+        if spell?.skill == .bomb || spell?.skill == .suicide {
+            let walls = old.walls.subtracting(board.walls)
+            for point in Set(old.dots.keys).filter({ board.dots[$0] == nil }).union(walls).sorted() {
+                let time = clock + blast(at: point, of: spell)
+                let side = old.dots[point] ?? spell?.player ?? .black
+                if old.dots[point] != nil { player.start(EffectPlayer.Cue(.death(side), at: time, on: point.spot, side: side)) }
+                if walls.contains(point) || old.isCaptured(point) {
+                    player.start(EffectPlayer.Cue(.shatter, at: time, on: point.spot, side: side))
+                }
+            }
+            if spell?.skill == .bomb, let center = spell?.target { flinch(around: center) }
+        }
+
+        for capture in gained.prefix(3) { celebrate(capture, prisoners: prisoners.count, delay: delay) }
+        if !gained.isEmpty { release(prisoners.sorted { (dims[$0] ?? 0, $0) < (dims[$1] ?? 0, $1) }, after: delay) }
+        if gained.isEmpty, isMove, let move = board.lastMove, let side = board.dot(at: move), move.chance(20) < 0.3,
+            move.ring.contains(where: { board.dots[$0] == side.opponent && !board.isCaptured($0) }) {
+            // Now and then someone roars at the enemy in front of him.
+            roar(move, at: clock + BoardTiming.fall + 0.45)
+        }
+        for side in [Player.black, .red] where !board.isFinished {
+            let goal = board.target - 1
+            if board.score(for: side) == goal, old.score(for: side) < goal {
+                let spot = gained.last.map { Self.middle(of: $0.region) } ?? board.lastMove?.spot ?? .zero
+                player.start(EffectPlayer.Cue(.matchPoint, at: clock + delay + 0.5, on: spot, side: side))
+            }
+        }
+    }
+
+    /// Those next to a blast stagger.
+    private func flinch(around center: Point) {
+        guard !reducesMotion else { return }
+        for row in -2...2 {
+            for column in -2...2 where max(abs(row), abs(column)) == 2 {
+                let point = Point(column: center.column + column, row: center.row + row)
+                guard var piece = pieces[point], piece.kind != .wall, !piece.isLeaving, !piece.isCaptured else { continue }
+                piece.play(.flinch, at: clock + 0.06 + 0.03 * point.chance(21))
+                set(piece, at: point)
+            }
+        }
+    }
+
+    /// The effect of a ring, and two or three of its fighters who roar.
+    private func celebrate(_ capture: Capture, prisoners: Int, delay: Double) {
+        let middle = Self.middle(of: capture.region)
+        let ring = CaptureOutline(capture).circle
+        let isWinning = board.winner == capture.player
+        var cue = EffectPlayer.Cue(
+            .ring(capture.player), at: clock + delay - EffectName.ringBeat, on: middle, side: capture.player)
+        cue.path = ring.map(\.spot)
+        cue.scale = ring.map { (($0.spot - middle) * ($0.spot - middle)).sum().squareRoot() }.max() ?? 1
+        cue.isHeavy = prisoners >= 5 || isWinning
+        player.start(cue)
+        guard !isWinning else {
+            var win = EffectPlayer.Cue(.win(capture.player), at: clock + delay + 0.25, on: middle, side: capture.player)
+            win.path = cue.path
+            win.scale = cue.scale
+            player.start(win)
+            return
+        }
+        var chosen: [Point] = []
+        for point in ring.sorted(by: { ($0.chance(22), $0) < ($1.chance(22), $1) })
+        where chosen.count < (ring.count >= 8 ? 3 : 2) && !chosen.contains(where: { $0.isNext(to: point) }) {
+            roar(point, at: clock + delay + 0.3 + 0.22 * Double(chosen.count))
+            chosen.append(point)
+        }
+    }
+
+    /// Souls of prisoners fly up to the score.
+    private func release(_ prisoners: [Point], after delay: Double) {
+        for (index, point) in prisoners.prefix(8).enumerated() {
+            guard let side = board.dots[point] else { continue }
+            var cue = EffectPlayer.Cue(
+                .soul(side), at: clock + delay + 0.15 + 0.06 * Double(index), on: point.spot, side: side)
+            cue.aim = .score(side.opponent)
+            player.start(cue)
+        }
+    }
+
+    /// Never next to someone who is in the middle of something himself.
+    private func roar(_ point: Point, at time: Double) {
+        guard !reducesMotion, var piece = pieces[point], piece.kind != .wall, !piece.isLeaving, !piece.isCaptured,
+              clips(of: piece.model).has(.roar), let side = board.dots[point] else { return }
+        piece.play(.roar, at: time)
+        let way = piece.turn.target
+        var cue = EffectPlayer.Cue(.roar(side), at: time, on: point.spot, side: side)
+        cue.aim = .spot(SIMD3(point.spot.x + 2 * sin(way), 0.9, point.spot.y + 2 * cos(way)))
+        player.start(cue)
+        set(piece, at: point)
+    }
+
+    /// Now and then someone who waits gets bored, never two next to each other.
+    private func fidget() {
+        guard clock >= nextFidget else { return }
+        fidgets += 1
+        let dice = Point(column: fidgets, row: 7)
+        nextFidget = clock + 2.5 + 4 * dice.chance(23)
+        guard !reducesMotion, !showsHero, darkness == 0, opening == nil, !board.isFinished else { return }
+        let waiting = pieces.keys.filter { point in
+            guard let piece = pieces[point], piece.kind != .wall, !piece.isLeaving, piece.motion.isAtRest,
+                  !piece.motion.isLinked, clips(of: piece.model).has(.fidget), isVisible(point) else { return false }
+            return !point.ring.contains { pieces[$0]?.motion.clip.isAction == true }
+        }.sorted()
+        guard !waiting.isEmpty else { return }
+        let point = waiting[Int(dice.chance(24) * Double(waiting.count))]
+        guard var piece = pieces[point] else { return }
+        piece.play(.fidget, at: clock, blend: 0.3)
+        set(piece, at: point)
+    }
+
+    /// Effects that last as long as a state of the board.
+    private func updateLoops(from time: Double) {
+        player.stopLoops(at: clock) { loop in
+            switch loop {
+            case .bounty(let point): board.bounties.contains(point) && !board.isCaptured(point)
+            case .ghost(let point): board.ghosts.contains(point)
+            case .scene: false
+            }
+        }
+        for (points, name) in [(board.bounties, EffectName.bounty), (board.ghosts, .ghost)] {
+            for point in points.sorted() where name == .ghost || !board.isCaptured(point) {
+                guard let side = board.dots[point] else { continue }
+                var cue = EffectPlayer.Cue(name, at: time, on: point.spot, side: side)
+                cue.loop = name == .bounty ? .bounty(point) : .ghost(point)
+                player.start(cue)
+            }
+        }
+    }
+
+    /// The air around whoever is on stage in the menus.
+    private func updateScene() {
+        guard showsHero, castNow != .duel, castNow == cast, castPresence.value(at: clock) > 0.5 else {
+            player.stopLoops(at: clock) { $0 != .scene }
+            sceneRoar = nil
+            hasRoared = false
+            return
+        }
+        var cue = EffectPlayer.Cue(castNow == .title ? .title : .lord, at: clock, on: .zero, side: .red)
+        cue.loop = .scene
+        player.start(cue)
+
+        // Both roar soon after they appear, and then once in a while.
+        let (model, spot, scale): (UnitModel, SIMD2<Double>, Double) = if case .lord(let lord) = castNow {
+            (.lord(lord.id), .zero, 1.3)
+        } else {
+            (.giant, giantSpot, 8)
+        }
+        guard !reducesMotion, clips(of: model).has(.roar) else { return }
+        let start = sceneRoar ?? clock + (model == .giant ? 5 : 0.8)
+        sceneRoar = start
+        if clock >= start, !hasRoared {
+            hasRoared = true
+            var roar = EffectPlayer.Cue(.roar(.red), at: start, on: spot, side: .red)
+            roar.scale = scale
+            roar.aim = .spot(SIMD3(0, 0.9, 1))
+            player.start(roar)
+            onVoice?(Utterance(clip: .roar, model: model, pan: 0, distance: model == .giant ? 0.5 : 0))
+        } else if clock > start + 14 {
+            (sceneRoar, hasRoared) = (clock, false)
+        }
+    }
+
+    /// How far into his roar whoever is on stage is.
+    private var roarAge: Double? {
+        guard hasRoared, let sceneRoar, showsHero else { return nil }
+        return clock - sceneRoar
+    }
+
+    /// Someone on the field makes a sound.
+    private func speak(_ clip: UnitClip.Name, model: UnitModel, at spot: SIMD2<Double>) {
+        guard let onVoice, model.isFighter, size.x > 0, size.y > 0 else { return }
+        let place = steadySight.screen(spot)
+        let pan = (place.x / size.x * 2 - 1).clamped(to: -1...1)
+        let isShown = place.x >= 0 && place.x <= size.x && place.y >= 0 && place.y <= size.y
+        let range = camera.zoomRange
+        let far = (camera.pose.zoom - range.lowerBound) / (range.upperBound - range.lowerBound)
+        onVoice(Utterance(clip: clip, model: model, pan: Float(pan), distance: isShown ? Float(far.clamped(to: 0...1)) : 1))
+    }
+
+    /// Fills in the effects of this moment.
+    func effects(quality: Int) -> EffectPlayer.Frame {
+        let sight = sight
+        player.fill(&frame, at: clock, quality: quality, sight: sight) { side in
+            // In the air, halfway to the camera, where the score is.
+            let reach = min(size.x, 640) / 2 - 90
+            let ray = sight.ray(through: SIMD2(size.x / 2 + (side == .black ? -reach : reach), controlsHeight * 0.55))
+            return sight.position + ray * (sight.distance * 0.55)
+        }
+        return frame
     }
 
     // MARK: - Captured ground
@@ -712,8 +1048,17 @@ final class BoardStage {
         let step = min(max(seconds, 0), 0.1)
         rest = (rest + (standsStill ? 1 : -1) * (reducesMotion ? 1 : step / 0.25)).clamped(to: 0...1)
         guard !standsStill else { return }
-        clock += step
+        // A held beat slows the field, but neither the camera nor the match.
+        let before = clock
+        clock += hold > 0 ? step * 0.08 : step
+        hold = max(0, hold - step)
         camera.advance(by: step)
+        if let blow, clock >= blow.time - 1e-6 { strike() }
+        if let time = player.hold(from: before, to: clock) { hold = time }
+        player.update(at: clock)
+        camera.jolt = showsHero ? EffectPlayer.Jolt() : player.jolt(at: clock)
+        updateScene()
+        fidget()
         if let orbitStart, clock >= orbitStart { startOrbit() }
 
         fade(by: step)
@@ -743,6 +1088,7 @@ final class BoardStage {
         for point in movingPieces {
             if var piece = pieces[point] {
                 piece.update(at: clock, isStill: reducesMotion, clips: clips)
+                if let clip = piece.takeBegun() { speak(clip, model: piece.model, at: point.spot) }
                 let isGone = piece.isLeaving && !piece.presence.isMoving(at: clock)
                 pieces[point] = isGone ? nil : piece
                 if isGone || !piece.isMoving(at: clock) { movingPieces.remove(point) }
@@ -811,12 +1157,15 @@ final class BoardStage {
             let scene = Opening(shot: shot, cast: castNow, lighting: lighting, phase: heroNow.phase, start: clock)
             showHero(false)
             opening = scene
+            player.start(EffectPlayer.Cue(.openMatch, at: clock, on: .zero, side: board.current))
         }
         isHero = false
         return canGlide ? Opening.duration : reducesMotion ? 0.4 : 0.5
     }
 
     private func showHero(_ isShown: Bool) {
+        strike()
+        player.clear()
         showsHero = isShown
         opening = nil
         // The last match would show on the ground.
@@ -1065,7 +1414,7 @@ final class BoardStage {
             units += figures(of: opening.cast, presence: opening.presence(at: clock))
         }
 
-        let left = twist.map { 1 - Easing.smooth((clock - $0.start) / BoardTiming.twist) } ?? 0
+        let left = twist.map { 1 - Easing.out((clock - $0.start) / BoardTiming.twist) } ?? 0
         for (point, piece) in pieces {
             var unit = piece.unit(at: point.spot, time: clock, isStill: reducesMotion, clips: clips(of: piece.model))
             if let twist, left > 0, abs(point.spot.x - twist.center.x) <= 1, abs(point.spot.y - twist.center.y) <= 1 {
@@ -1082,6 +1431,7 @@ final class BoardStage {
             unit.instance.state.w = Float(0.5 * press.strength.value(at: clock))
             units.append(unit)
         }
+        player.addDebris(to: &units, at: clock)
         return units
     }
 
@@ -1093,7 +1443,8 @@ final class BoardStage {
         switch cast {
         case .title: titleScene(presence: presence)
         case .lord(let lord):
-            LordBody.units(of: lord, at: clock, presence: presence, isStill: reducesMotion, catalog: catalog)
+            LordBody.units(
+                of: lord, at: clock, presence: presence, isStill: reducesMotion, catalog: catalog, roarAge: roarAge)
         case .duel: duelScene(presence: presence)
         }
     }
@@ -1116,18 +1467,24 @@ final class BoardStage {
         ]
     }
 
+    /// Where the giant stands. The top edge cuts his horns off.
+    private var giantSpot: SIMD2<Double> {
+        let head = SIMD3(0.0, 10, -27)
+        let sight = steadySight
+        let across = (Double(shot.giant) * 2 - 1) * sight.lens * sight.size.x / sight.size.y * sight.depth(of: head)
+        return SIMD2(sight.position.x + across, head.z)
+    }
+
     /// One soldier, seen from behind, before something enormous.
     private func titleScene(presence: Double) -> [PlacedUnit] {
         var soldier = Piece(kind: .fighter(.black), model: .veteran, seed: 0.5, turn: .pi)
             .unit(at: .zero, time: clock, isStill: reducesMotion, clips: clips(of: .veteran))
         soldier.instance.pose.w = 1
-        // The top edge cuts his horns off, and he stands so low that the mist hides his legs.
-        let head = SIMD3(0.0, 10, -27)
-        let sight = steadySight
-        let across = (Double(shot.giant) * 2 - 1) * sight.lens * sight.size.x / sight.size.y * sight.depth(of: head)
         var monster = Piece(kind: .fighter(.red), model: .giant, seed: 0.2, turn: -6 * .pi / 180)
             // Something this big moves slowly.
-            .unit(at: SIMD2(sight.position.x + across, head.z), time: clock * 0.4, isStill: reducesMotion, clips: clips(of: .giant))
+            .unit(at: giantSpot, time: clock * 0.4, isStill: reducesMotion, clips: clips(of: .giant))
+        if let roarAge { monster.instance.pose.roar(at: roarAge, clips: clips(of: .giant)) }
+        // He stands so low that the mist hides his legs.
         monster.instance.place.y = -5.7
         monster.instance.pose.w = 17
         soldier.instance.state.w = Float(presence)
@@ -1175,7 +1532,7 @@ final class BoardStage {
                 Float(pulse.center.x), Float(pulse.center.y), Float(clock - pulse.start), pulse.kind.rawValue)
         }
         if let twist {
-            let left = 1 - Easing.smooth((clock - twist.start) / BoardTiming.twist)
+            let left = 1 - Easing.out((clock - twist.start) / BoardTiming.twist)
             uniforms.twist = SIMD4(
                 Float(twist.center.x), Float(twist.center.y), Float(left * .pi / 2), left > 0 ? 1 : 0)
         }
@@ -1215,6 +1572,8 @@ final class BoardStage {
             uniforms.hero.w *= share
             uniforms.sun.w *= opening.lighting.sun + (1 - opening.lighting.sun) * share
         }
+        uniforms.dim = player.dim(at: clock)
+        uniforms.lamps = Lamps(player.lamps(at: clock, quality: quality))
         uniforms.access = SIMD4(
             increasesContrast ? 1 : 0, differentiatesWithoutColor ? 1 : 0, dimsFlashes ? 1 : 0, showsHero ? 0 : endLight)
         return uniforms
@@ -1242,6 +1601,23 @@ nonisolated struct BoardUniforms: Equatable, Sendable {
     var access = SIMD4<Float>.zero
     var capture = SIMD4<Float>.zero
     var pool = SIMD4<Float>.zero
+    /// Darkness around an effect.
+    var dim = SIMD4<Float>.zero
+    var lamps = Lamps()
+}
+
+/// The lights of effects, as the shader reads them: all places first, then all colors.
+nonisolated struct Lamps: Equatable, Sendable {
+    private(set) var places = (SIMD4<Float>.zero, SIMD4<Float>.zero, SIMD4<Float>.zero, SIMD4<Float>.zero, SIMD4<Float>.zero, SIMD4<Float>.zero)
+    private(set) var colors = (SIMD4<Float>.zero, SIMD4<Float>.zero, SIMD4<Float>.zero, SIMD4<Float>.zero, SIMD4<Float>.zero, SIMD4<Float>.zero)
+
+    init(_ lamps: [EffectPlayer.Lamp] = []) {
+        func lamp(_ index: Int) -> EffectPlayer.Lamp { index < lamps.count ? lamps[index] : EffectPlayer.Lamp() }
+        places = (lamp(0).place, lamp(1).place, lamp(2).place, lamp(3).place, lamp(4).place, lamp(5).place)
+        colors = (lamp(0).color, lamp(1).color, lamp(2).color, lamp(3).color, lamp(4).color, lamp(5).color)
+    }
+
+    static func == (a: Lamps, b: Lamps) -> Bool { a.places == b.places && a.colors == b.colors }
 }
 
 // MARK: - Parts
@@ -1250,6 +1626,16 @@ private nonisolated struct DressingKey: Equatable {
     let center: Point
     let kinds: Int
     let isHero: Bool
+}
+
+nonisolated extension SIMD4<Float> {
+    /// Passes from a pose at rest into a roar and back. The scale stays.
+    mutating func roar(at age: Double, clips: UnitClips) {
+        let clip = clips[.roar]
+        guard clips.has(.roar), age >= 0, age < clip.length else { return }
+        let weight = Swift.min(Easing.smooth(age / 0.2), Easing.smooth((clip.length - age) / 0.25))
+        self = SIMD4(Float(clip.row(at: age, loops: false)), x, Float(weight), w)
+    }
 }
 
 private nonisolated extension UnitInstance {
@@ -1494,6 +1880,14 @@ private nonisolated struct NewRing: Sendable {
     let start: Double
 }
 
+/// A skill in use.
+private nonisolated struct Spell: Sendable {
+    let skill: Skill
+    let player: Player
+    /// The square it is used on, or the fighter that Clone or Double starts from.
+    var target: Point?
+}
+
 /// A 3×3 box on its way through a quarter turn.
 private nonisolated struct Twist: Sendable {
     let center: SIMD2<Double>
@@ -1617,6 +2011,50 @@ private nonisolated struct Crossfade<Value: Blendable>: Sendable {
         guard time < end else { return to }
         return from.blended(with: to, by: Float(Easing.smooth((time - start) / duration)))
     }
+}
+
+/// The sound someone makes along with a clip.
+nonisolated struct Utterance: Equatable, Sendable {
+    let clip: UnitClip.Name
+    let model: UnitModel
+    /// From -1 at the left edge of the view to 1 at the right.
+    let pan: Float
+    /// From 0, close, to 1, far away or out of view.
+    let distance: Float
+}
+
+private nonisolated extension CaptureOutline {
+    /// The fighters of the ring, one after another all the way round.
+    var circle: [Point] {
+        var neighbors: [Point: [Point]] = [:]
+        for line in lines {
+            neighbors[line.start, default: []].append(line.end)
+            neighbors[line.end, default: []].append(line.start)
+        }
+        guard var here = neighbors.keys.min() else { return [] }
+        var circle = [here]
+        var left = Set(neighbors.keys).subtracting([here])
+        while !left.isEmpty {
+            // A ring that touches itself goes on where it hasn't been.
+            guard let next = neighbors[here]?.filter(left.contains).min() ?? left.min() else { break }
+            circle.append(next)
+            left.remove(next)
+            here = next
+        }
+        return circle
+    }
+}
+
+private nonisolated extension Point {
+    /// At the height of a fighter's chest.
+    var aim: EffectPlayer.Aim { .spot(SIMD3(spot.x, 0.7, spot.y)) }
+
+    func distance(to other: Point) -> Double {
+        let way = spot - other.spot
+        return (way * way).sum().squareRoot()
+    }
+
+    func isNext(to other: Point) -> Bool { max(abs(column - other.column), abs(row - other.row)) <= 1 }
 }
 
 nonisolated extension Point {

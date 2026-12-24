@@ -79,9 +79,13 @@ nonisolated struct LordBody: Equatable, Sendable {
     ]
 
     /// Him and what stands near him. `presence` runs from 0, nothing but embers, to 1.
-    static func units(of lord: Lord, at time: Double, presence: Double, isStill: Bool, catalog: UnitCatalog) -> [PlacedUnit] {
+    static func units(
+        of lord: Lord, at time: Double, presence: Double, isStill: Bool, catalog: UnitCatalog, roarAge: Double? = nil
+    ) -> [PlacedUnit] {
         guard let body = all[lord.id] else { return [] }
-        let units = [body.figure(of: lord, at: time, isStill: isStill, catalog: catalog)] + body.companions.map { other in
+        var himself = body.figure(of: lord, at: time, isStill: isStill, catalog: catalog)
+        if let roarAge, let clips = catalog.clips[.lord(lord.id)] { himself.instance.pose.roar(at: roarAge, clips: clips) }
+        let units = [himself] + body.companions.map { other in
             switch other.kind {
             case .double:
                 var unit = body.figure(of: lord, at: time + other.turn, isStill: isStill, catalog: catalog)

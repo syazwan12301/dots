@@ -1,0 +1,10 @@
+{
+  "length": 2.0,
+  "layers": [
+    { "shape": "sprite", "texture": "spark", "count": 40, "start": 0.4, "life": [0.3, 0.9], "speed": [1, 4], "up": 0.6, "gravity": 6, "drag": 2, "stretch": 0.5, "size": [0.05, 0.12], "color": [[0, "white", 8], [0.4, "ember", 5], [1, "deepEmber", 0]] },
+    { "shape": "decal", "texture": "crack", "start": 0.4, "life": [1.6, 1.6], "size": [2.4, 2.4], "erode": [[0, 1], [0.1, 0], [0.5, 0], [1, 1]], "color": [[0, "white", 6], [0.2, "corona", 3], [1, "corona", 0]] },
+    { "blend": "over", "texture": "smoke", "frames": true, "count": 7, "start": 0.42, "life": [1, 1.5], "from": "disc", "radius": 0.4, "speed": [0.3, 1], "up": 0.6, "drag": 2, "size": [0.8, 1.4], "color": [[0, "ash", 1]], "alpha": [[0, 0], [0.1, 0.8], [1, 0]], "heat": [[0, 1], [0.3, 0]] }
+  ],
+  "lights": [{ "start": 0.4, "life": 0.6, "height": 0.4, "radius": 4, "color": "corona", "power": [[0, 0], [0.05, 10], [1, 0]] }],
+  "debris": [{ "count": 8, "start": 0.4, "speed": [2, 4], "up": 0.6, "size": [0.08, 0.16], "glow": 1 }]
+}

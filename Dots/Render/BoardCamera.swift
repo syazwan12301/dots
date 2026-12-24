@@ -272,10 +272,11 @@ nonisolated struct BoardCamera: Sendable {
     private var orbit: Orbit?
     private var clock = 0.0
     private var push: (spot: SIMD2<Double>, strength: Double, time: Double)?
-    private var jolt: Double?
+    /// What effects do to it right now.
+    var jolt = EffectPlayer.Jolt()
 
     /// Whether anything but breathing or orbiting is going on.
-    var isMoving: Bool { move != nil || glide != .zero || push != nil || jolt != nil }
+    var isMoving: Bool { move != nil || glide != .zero || push != nil }
 
     /// Where the camera is heading, or where it is if it stands still.
     var destination: Pose { move?.to ?? pose }
@@ -310,6 +311,8 @@ nonisolated struct BoardCamera: Sendable {
         var closeness = 1.0
         if let push, !reducesMotion {
             closeness = Self.push(&pose, towards: push.spot, by: push.strength * Self.pushAmount(at: push.time))
+        } else if jolt.push > 0, !reducesMotion {
+            closeness = Self.push(&pose, towards: jolt.spot, by: jolt.push)
         }
         if !reducesMotion {
             if sways, !holdsStill {
@@ -317,8 +320,10 @@ nonisolated struct BoardCamera: Sendable {
                 pose.yaw += 0.0035 * sin(clock * 0.37 + 1)
                 closeness += 0.004 * sin(clock * 0.41 + 2)
             }
-            if sways, let jolt {
-                closeness += 0.012 * exp(-jolt * 9) * sin(jolt * 46)
+            if sways, jolt.shake > 0 {
+                // Smooth, and never the same way twice in a row.
+                pose.focus += jolt.shake * SIMD2(
+                    0.6 * sin(clock * 31.5) + 0.4 * sin(clock * 55.5), 0.6 * sin(clock * 31.5 + 5) + 0.4 * sin(clock * 55.5 + 11))
             }
         }
         return sight(of: pose, closeness: closeness)
@@ -366,7 +371,7 @@ nonisolated struct BoardCamera: Sendable {
             : 1 - Easing.smooth((time - pushIn - pushHold) / pushOut)
     }
 
-    private static let (pushIn, pushHold, pushOut) = (0.32, 0.4, 1.2)
+    private static let (pushIn, pushHold, pushOut) = (0.18, 0.5, 1.2)
 
     // MARK: - Time
 
@@ -403,7 +408,6 @@ nonisolated struct BoardCamera: Sendable {
             let time = push.time + seconds
             self.push = time < Self.pushIn + Self.pushHold + Self.pushOut ? (push.spot, push.strength, time) : nil
         }
-        if let jolt { self.jolt = jolt + seconds < 0.6 ? jolt + seconds : nil }
     }
 
     /// Jumps to the end of every movement.
@@ -412,7 +416,7 @@ nonisolated struct BoardCamera: Sendable {
         move = nil
         glide = .zero
         push = nil
-        jolt = nil
+        jolt = EffectPlayer.Jolt()
     }
 
     // MARK: - Fingers
@@ -532,7 +536,7 @@ nonisolated struct BoardCamera: Sendable {
     }
 
     private static func leanStrength(prisoners: Int) -> Double {
-        0.085 + 0.015 * Double(prisoners.clamped(to: 1...4) - 1)
+        0.1 + 0.015 * Double(prisoners.clamped(to: 1...4) - 1)
     }
 
     /// Makes sure that all of a ring shows, clear of the interface, when its lines meet, and
@@ -587,11 +591,6 @@ nonisolated struct BoardCamera: Sendable {
     /// A nod to a fighter that has just landed.
     mutating func nod(towards spot: SIMD2<Double>, after delay: Double) {
         if !reducesMotion { push = (spot, 0.03, -delay) }
-    }
-
-    /// A shudder, for something heavy.
-    mutating func shake() {
-        if !reducesMotion { jolt = 0 }
     }
 
     private mutating func go(to target: Pose, range: ClosedRange<Double>? = nil, duration: Double = moveDuration) {

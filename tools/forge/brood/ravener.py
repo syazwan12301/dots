@@ -198,47 +198,127 @@ def skeleton(rig):
                 'thigh': (H, N), 'shin': (N, K), 'foot': (K, T), 'toes': (T, T + (0, -.055, -.01))}
     t = [at(*x) for x in TAIL]
     mid = {'hips': (q['hips'], q['loin']), 'spine': (q['loin'], q['chest']), 'chest': (q['chest'], q['neck']), 'neck': (q['neck'], q['nape']), 'head': (q['nape'], at(0, -.44, .50)),
-           'jaw': (at(0, -.200, .592), at(0, -.330, .430)), 'tail.1': (t[0], t[2]), 'tail.2': (t[2], t[3])}
+           'jaw': (at(0, -.200, .592), at(0, -.330, .430)), 'tail.1': (t[0], t[1]), 'tail.2': (t[1], t[2])}
     tup = lambda m, e='': {k + e: (tuple(map(float, a)), tuple(map(float, b))) for k, (a, b) in m.items()}
-    arm = rig.skeleton(rig.QUADRUPED, move={**tup(mid), **tup(side('.L'), '.L')}, extra={'tail.3': ('tail.2', tuple(map(float, t[3])), tuple(map(float, t[5])))})
+    arm = rig.skeleton(rig.QUADRUPED, move={**tup(mid), **tup(side('.L'), '.L')}, extra={**{f'tail.{i + 1}': (f'tail.{i}', tuple(map(float, t[i])), tuple(map(float, t[i + 1]))) for i in (2, 3, 4)}, 'mane': ('chest', tuple(map(float, at(0, -.080, .640))), tuple(map(float, at(0, .030, .740))))})
     return arm, tup(side('.R'), '.R'), {HEAD: 'head', JAW: 'jaw'}
 
 
 def clips(rig, arm):
-    q = JOINTS; T = np.pi * 2
+    import act
+    q = JOINTS; T = np.pi * 2; sin = np.sin; TAILS = [f'tail.{i}' for i in range(1, 6)]
     # The skull is held up a little, jaws apart, so teeth and fire show from the hill the game is seen from.
     lift = {'move:hips': (0, .015, 0), 'neck': (-6, 0, 0), 'head': (-9, 0, 0), 'jaw': (5, 0, 0)}
-    def with_lift(f): return lambda t: {**f(t), **{n: np.add(f(t).get(n, (0, 0, 0)), v) for n, v in lift.items()}}
-    c = lambda a, name, sec, keys, loop=False, layer=lambda t: {}: rig.clip(a, name, sec, keys, loop=loop, layer=with_lift(layer))
-    where = {'hand.L': 'wrist.L', 'hand.R': 'wrist.R', 'foot.L': 'hock.L', 'foot.R': 'hock.R'}
-    paws = lambda **o: {'at:' + k: tuple(float(x) for x in q[j] + np.array(o.get(k.replace('.', ''), o.get('all', (0, 0, 0))))) for k, j in where.items()}
-    zero = {k: (0, 0, 0) for k in ('move:hips', 'hips', 'spine', 'chest', 'neck', 'head', 'jaw', 'tail.1', 'tail.2', 'tail.3', 'hand.L', 'hand.R', 'foot.L', 'foot.R', 'fingers.L', 'fingers.R')}
-    P = lambda feet=None, **a: {**zero, **(feet or paws()), **{(k.replace('__', '.') if k != 'move' else 'move:hips'): v for k, v in a.items()}}
-    # a nose that never rests: low sweep, freeze, snap to the other side, a twitch upward
-    idle = [(0, P()), (.7, P(neck=(5, 0, 12), head=(5, 6, 16), jaw=(-9, 0, 0), chest=(1, 0, 3), move=(.012, -.006, -.010), tail__1=(0, 0, 8), tail__2=(0, 0, 10))),
-            (1.35, P(neck=(6, 0, 14), head=(3, 4, 20), jaw=(-13, 0, 0), chest=(1, 0, 4), move=(.014, -.008, -.012), tail__1=(0, 0, -4), tail__2=(0, 0, -8))),
-            (1.62, P(neck=(-5, 0, -9), head=(-6, -8, -16), jaw=(3, 0, 0), chest=(-1, 0, -3), move=(-.004, 0, 0), tail__1=(0, 0, -9), tail__2=(0, 0, -12))),
-            (2.4, P(neck=(-7, 0, -11), head=(-9, -4, -13), jaw=(6, 0, 0), chest=(-1, 0, -4), move=(-.008, .004, .004), tail__1=(0, 0, 3), tail__2=(0, 0, 8))),
-            (2.7, P(neck=(-1, 0, -3), head=(2, 5, -2), jaw=(-6, 0, 0), chest=(0, 0, -1), move=(-.003, 0, 0), tail__1=(0, 0, 8), tail__2=(0, 0, 11)))]
     def breathe(t):     # quick and shallow, like a dog that has run
-        b = np.sin(T * t / .8); s = np.sin(T * t / 3.2)
-        return {'chest': (-.9 * b, 0, 0), 'neck': (.7 * b, 0, 0), 'jaw': (1.6 * b, 0, 0), 'move:hips': (0, 0, .0022 * b), 'clavicle.L': (1.6 * b, 1.4 * s, 0), 'clavicle.R': (1.6 * b, 1.4 * s, 0), 'tail.3': (6 * np.sin(T * t / 1.6), 0, 14 * np.sin(T * t / 1.6 + 1))}
-    tuck = lambda dz, dy: {**paws(), **{'at:hand.L': tuple(q['wrist.L'] + (0, -.02 + dy, dz + .06)), 'at:hand.R': tuple(q['wrist.R'] + (0, -.06 + dy, dz + .08)), 'at:foot.L': tuple(q['hock.L'] + (-.02, .07 + dy, dz - .02)), 'at:foot.R': tuple(q['hock.R'] + (.02, .05 + dy, dz + .01))}}
-    air = P(tuck(.52, .22), move=(0, .22, .52), hips=(-16, 0, 0), spine=(-6, 0, 0), chest=(-4, 0, 0), neck=(-8, 0, 0), head=(-12, 0, 0), jaw=(10, 0, 0), tail__1=(22, 0, 0), tail__2=(18, 0, 0))
-    hit = P(move=(0, .015, -.040), hips=(5, 0, 0), chest=(9, 0, 0), neck=(6, 0, 0), head=(-10, 0, 0), jaw=(8, 0, 0), tail__1=(-20, 0, 0), tail__2=(-14, 0, 0))
-    sink = P(move=(0, .010, -.085), hips=(2, 0, 0), spine=(5, 0, 0), chest=(8, 0, 0), neck=(-8, 0, 0), head=(-14, 0, 0), jaw=(-8, 0, 0), tail__1=(-28, 0, 0), tail__2=(-22, 0, 0))
-    brace = P(move=(0, .004, -.070), hips=(-4, 0, 0), spine=(3, 0, 0), chest=(7, 0, 0), neck=(-14, 0, 0), head=(-8, 0, 0), jaw=(7, 0, 0), tail__1=(10, 0, 12), tail__2=(16, 0, 14))
-    coil = P(move=(0, .040, -.070), hips=(-6, 0, 0), spine=(4, 0, 4), chest=(4, 0, 6), neck=(-20, 0, 10), head=(6, 0, 8), jaw=(-6, 0, 0), tail__1=(-12, 0, 0), tail__2=(-12, 0, 0))
-    snap = P(paws(handR=(.03, -.13, .05)), move=(0, -.095, -.030), hips=(4, 0, 0), spine=(-3, 0, 0), chest=(4, 0, -6), neck=(16, 0, -8), head=(-22, 0, -8), jaw=(16, 0, 0), tail__1=(18, 0, 0), tail__2=(16, 0, 0))
-    bite = P(paws(handR=(.03, -.13, .0)), move=(0, -.090, -.045), hips=(5, 0, 0), chest=(6, 0, -8), neck=(18, 0, -14), head=(-14, 6, -16), jaw=(-19, 0, 0), tail__1=(10, 0, 0), tail__2=(12, 0, 0))
-    howl = P(move=(0, .020, -.020), hips=(-11, 0, 0), spine=(-5, 0, 0), chest=(-6, 0, 0), neck=(-22, 0, 0), head=(-30, 0, 0), jaw=(9, 0, 0), tail__1=(14, 0, 0), tail__2=(12, 0, 0))
-    left = {**howl, 'neck': (-20, 0, 14), 'head': (-24, 0, 14), 'jaw': (14, 0, 0)}; right = {**howl, 'neck': (-24, 0, -12), 'head': (-32, 0, -10), 'jaw': (12, 0, 0)}
-    shake = lambda t: {'jaw': (1.8 * np.sin(T * t * 9), 0, 0), 'head': (0, 1.2 * np.sin(T * t * 8), 0), 'chest': (.5 * np.sin(T * t * 9), 0, 0), 'tail.3': (0, 0, 16 * np.sin(T * t * 2))}
-    return {'idle': c(arm, 'idle', 3.2, idle, loop=True, layer=breathe),
-            'arrive': c(arm, 'arrive', .7, [(0, air), (.30, hit, 'in'), (.40, sink, 'out'), (.70, P())]),
-            'brace': c(arm, 'brace', .4, [(0, P()), (.4, brace, 'out')]),
-            'strike': c(arm, 'strike', .6, [(0, P()), (.17, coil, 'out'), (.27, snap, 'in'), (.31, bite, 'linear'), (.40, bite), (.60, P())]),
-            'cheer': c(arm, 'cheer', 2.6, [(0, howl), (.9, left), (1.8, right)], loop=True, layer=shake)}
+        b = sin(T * t / .8); s = sin(T * t / 3.2)
+        return {'chest': (-.9 * b, 0, 0), 'neck': (.7 * b, 0, 0), 'jaw': (1.6 * b, 0, 0), 'move:hips': (0, 0, .0022 * b), 'clavicle.L': (1.6 * b, 1.4 * s, 0), 'clavicle.R': (1.6 * b, 1.4 * s, 0),
+                'tail.4': (4 * sin(T * t / 1.6), 0, 8 * sin(T * t / 1.6)), 'tail.5': (4 * sin(T * t / 1.6), 0, 9 * sin(T * t / 1.6))}
+    spine = ('hips', 'spine', 'chest'); loose = {n: (4.6 - .55 * i, .34, .018 + .010 * i, ('hips',)) for i, n in enumerate(TAILS)}
+    st = act.Stage(rig, arm, lift, {**loose, 'mane': (5.5, .30, .045, spine), 'fingers.L': (7, .4, 0, ('hips',)), 'fingers.R': (7, .4, 0, ('hips',))}); st.mesh = next((o for o in rig.bpy.data.objects if o.type == 'MESH'), None)
+    where = {'hand.L': 'wrist.L', 'hand.R': 'wrist.R', 'foot.L': 'hock.L', 'foot.R': 'hock.R'}
+    zero = {k: (0, 0, 0) for k in ('move:hips', *spine, 'neck', 'head', 'jaw', 'mane', *TAILS, 'clavicle.L', 'clavicle.R', 'upper_arm.L', 'thigh.L', 'hand.L', 'hand.R', 'foot.L', 'foot.R', 'fingers.L', 'fingers.R', 'toes.L', 'toes.R')}
+    def P(move=(0, 0, 0), tail=(), L=(0, 0, 0), R=(0, 0, 0), l=(0, 0, 0), r=(0, 0, 0), **a):
+        """`L`, `R`: how far the front paws are from where they stand; `l`, `r`: the hind ones. `tail`: from the root to the tip."""
+        o = {**zero, 'move:hips': move, **{n: v for n, v in zip(TAILS, tail)}, **{k.replace('__', '.'): v for k, v in a.items()}}
+        for k, d in (('hand.L', L), ('hand.R', R), ('foot.L', l), ('foot.R', r)): o['at:' + k] = tuple(float(x) for x in q[where[k]] + d)
+        return o
+    up = lambda *a, z=0: [(x, 0, z) for x in a]     # a tail that only rises and falls
+    claws = lambda a: {'fingers__L': (a, 0, 0), 'fingers__R': (a, 0, 0)}
+
+    # a nose that never rests: low sweep, freeze, snap to the other side, a twitch upward
+    idle = [(0, P()), (.7, P((.012, -.006, -.010), up(0, 0, 0, 0, 0, z=6), neck=(5, 0, 12), head=(5, 6, 16), jaw=(-9, 0, 0), chest=(1, 0, 3))), (1.35, P((.014, -.008, -.012), up(0, 0, 0, 0, 0, z=-4), neck=(6, 0, 14), head=(3, 4, 20), jaw=(-13, 0, 0), chest=(1, 0, 4))),
+            (1.62, P((-.004, 0, 0), up(0, 0, 0, 0, 0, z=-7), neck=(-5, 0, -9), head=(-6, -8, -16), jaw=(3, 0, 0), chest=(-1, 0, -3), mane=(-8, 0, 0))), (2.4, P((-.008, .004, .004), up(0, 0, 0, 0, 0, z=4), neck=(-7, 0, -11), head=(-9, -4, -13), jaw=(6, 0, 0), chest=(-1, 0, -4))),
+            (2.7, P((-.003, 0, 0), up(0, 0, 0, 0, 0, z=6), neck=(-1, 0, -3), head=(2, 5, -2), jaw=(-6, 0, 0), chest=(0, 0, -1)))]
+
+    # it falls out of a leap: claws first, chest nearly on the ground, the head comes down last and shakes the blow off
+    leap = P((0, .22, .52), up(20, 14, 6, 4, 4), L=(.03, .10, .66), R=(-.03, .02, .72), l=(-.02, .32, .44), r=(.02, .28, .50), hips=(-16, 0, 0), spine=(-8, 0, 0), chest=(-6, 0, 0), neck=(-10, 0, 0), head=(-12, 0, 0), jaw=(24, 0, 0), mane=(14, 0, 0), **claws(-30))
+    hit = P((0, .015, -.050), up(-14, -8, -6, -4, 0), L=(.02, -.02, 0), R=(-.02, -.02, 0), hips=(5, 0, 0), chest=(9, 0, 0), neck=(-4, 0, 0), head=(-16, 0, 0), jaw=(16, 0, 0), **claws(8))
+    sink = P((0, .010, -.150), up(-22, -14, -8, -4, 0), L=(.02, -.02, 0), R=(-.02, -.02, 0), hips=(3, 0, 0), spine=(7, 0, 0), chest=(9, 0, 0), neck=(12, 0, 0), head=(2, 0, 0), jaw=(-18, 0, 0))
+    rise = P((0, 0, .020), up(12, 8, 6, 4, 4), hips=(-5, 0, 0), spine=(-3, 0, 0), neck=(-16, 0, 6), head=(-12, 8, 8), jaw=(12, 0, 0), mane=(-22, 0, 0))
+    brace = P((0, .004, -.070), up(8, 8, 6, 4, 4, z=6), hips=(-4, 0, 0), spine=(3, 0, 0), chest=(7, 0, 0), neck=(-14, 0, 0), head=(-8, 0, 0), jaw=(7, 0, 0), mane=(-20, 0, 0))
+
+    # the bite: coils to one side like a snake, a long lunge, then it worries what it holds
+    coil = P((-.012, .075, -.095), up(-16, -10, -6, 0, 0, z=-6), R=(0, .05, .03), hips=(-5, 0, 0), spine=(3, 0, 8), chest=(4, 0, 12), neck=(-28, 0, 20), head=(14, 0, 14), jaw=(-14, 0, 0), mane=(-24, 0, 0))
+    lunge = P((0, -.085, -.030), up(16, 10, 6, 4, 2), R=(.03, -.13, .06), hips=(3, 0, 0), spine=(-4, 0, 0), chest=(3, 0, -6), neck=(14, 0, -6), head=(-24, 0, -6), jaw=(30, 0, 0), mane=(6, 0, 0), **claws(-14))
+    bite = P((0, -.095, -.050), up(12, 8, 6, 4, 0), R=(.03, -.13, 0), hips=(5, 0, 0), chest=(6, 0, -8), neck=(20, 0, -10), head=(-14, 6, -12), jaw=(-19, 0, 0))
+    worry = lambda z, y: {**bite, 'neck': (20, 0, z * .6), 'head': (-12, y, z), 'chest': (7, 0, z * .5), 'move:hips': (0, -.080, -.062)}
+
+    # the voice: it sinks and shuts its jaws, rears, and comes down wide on both paws as the throat opens
+    gather = P((0, .060, -.175), up(-18, -10, -8, -4, 0), L=(0, .03, 0), R=(0, .02, 0), hips=(4, 0, 0), spine=(8, 0, 0), chest=(8, 0, 0), neck=(16, 0, 0), head=(14, 0, 0), jaw=(-20, 0, 0), mane=(12, 0, 0))
+    deep = {**gather, 'move:hips': (0, .095, -.225), 'neck': (14, 0, 0), 'head': (18, 0, 0)}
+    rear = P((0, .050, -.040), up(6, 8, 6, 4, 0), L=(.02, .02, .17), R=(-.02, -.01, .20), hips=(-24, 0, 0), spine=(-9, 0, 0), chest=(-6, 0, 0), neck=(-24, 0, 0), head=(26, 0, 0), jaw=(-14, 0, 0), mane=(-10, 0, 0), **claws(-34))
+    voice = P((0, .010, -.060), up(26, 14, 4, -10, -14), L=(.050, -.050, 0), R=(-.050, -.060, 0), hips=(-17, 0, 0), spine=(-7, 0, 0), chest=(-6, 0, 0), neck=(-34, 0, 0), head=(-14, 0, 0), jaw=(35, 0, 0), mane=(-46, 0, 0), **claws(6))
+    def loud(z, m, j): return {**voice, 'move:hips': (z * .0006, m + .010, -.056 + m * .3), 'chest': (-6, 0, z * .5), 'neck': (-33, 0, z * .7), 'head': (-13, z * .5, z), 'jaw': (j, 0, 0)}
+    snap = P((0, .010, -.050), up(4, 4, 2, 0, 0), L=(.050, -.050, 0), R=(-.050, -.060, 0), hips=(2, 0, 0), chest=(5, 0, 0), neck=(4, 0, -4), head=(12, 0, -6), jaw=(-20, 0, 0), mane=(-26, 0, 0))
+    toss = P((0, .004, -.012), up(6, 4, 2, 0, 0), L=(.020, -.020, .030), neck=(-10, 0, 6), head=(-8, 12, 8), jaw=(10, 0, 0), mane=(-12, 0, 0))
+    ring = act.swell(.38, .42, 1.0, 1.16); roaring = lambda t: {'jaw': (2.6 * ring(t) * sin(T * 9.5 * t), 0, 0), 'head': (1.4 * ring(t) * sin(T * 8 * t), 2.2 * ring(t) * sin(T * 9 * t + 1), 0), 'chest': (.8 * ring(t) * sin(T * 9.5 * t + 2), 0, 0),
+                    'move:hips': (0, 0, .0028 * ring(t) * sin(T * 9.5 * t)), 'mane': (5 * ring(t) * sin(T * 11 * t), 0, 0), 'tail.4': (0, 0, 8 * ring(t) * sin(T * 10 * t)), 'tail.5': (0, 0, 12 * ring(t) * sin(T * 10 * t - .8))}
+
+    # the spell: the tail winds up like a scorpion's and stabs over its head
+    wind = P((.014, .050, -.090), up(-20, -12, -4, 6, 10, z=20), R=(0, .03, 0), hips=(-4, 0, -8), spine=(6, 0, -8), chest=(8, 0, -8), neck=(4, 0, -12), head=(16, 0, -14), jaw=(-18, 0, 0), mane=(-14, 0, 0))
+    sting = P((0, -.030, -.120), up(60, 40, 16, 8, 24), L=(.040, -.040, 0), R=(-.040, -.040, 0), hips=(8, 0, 0), spine=(4, 0, 0), chest=(4, 0, 0), neck=(-12, 0, 0), head=(-22, 0, 0), jaw=(30, 0, 0), mane=(-34, 0, 0), **claws(8))
+    whip = P((0, .040, -.105), up(20, 26, 24, 16, 8, z=6), L=(.020, 0, .02), R=(-.020, 0, 0), hips=(3, 0, 0), spine=(5, 0, 0), chest=(6, 0, 0), neck=(-4, 0, -4), head=(4, 0, -4), jaw=(-6, 0, 0), mane=(-30, 0, 0))
+    after = {**sting, 'move:hips': (0, -.022, -.135), 'jaw': (33, 0, 0), **dict(zip(TAILS, up(52, 38, 17, 8, 20)))}
+
+    # both claws from above
+    tower = P((0, .085, -.035), up(-22, -8, 8, 12, 10), L=(.050, .050, .40), R=(-.050, .030, .45), hips=(-44, 0, 0), spine=(-8, 0, 0), chest=(-4, 0, 0), neck=(6, 0, 0), head=(20, 0, 0), jaw=(20, 0, 0), mane=(-20, 0, 0), **claws(-40))
+    slam = P((0, -.060, -.100), up(24, 12, 6, 0, 0), L=(-.030, -.125, 0), R=(.030, -.125, 0), hips=(7, 0, 0), spine=(4, 0, 0), chest=(6, 0, 0), neck=(-6, 0, 0), head=(-14, 0, 0), jaw=(28, 0, 0), mane=(14, 0, 0), **claws(12))
+    crush = {**slam, 'move:hips': (0, -.055, -.140), 'neck': (8, 0, 0), 'head': (-4, 0, 0), 'jaw': (-12, 0, 0)}
+
+    # struck: the head is thrown round, the rest is dragged after it
+    struck = P((.022, .070, -.035), up(10, 6, 14, 14, 8, z=-10), L=(.0, .03, .06), hips=(-3, -6, -8), spine=(-5, -4, 10), chest=(-8, -4, 14), neck=(-14, 0, 26), head=(-18, 22, 26), jaw=(30, 0, 0), mane=(-26, 0, 0), **claws(-20))
+    reel = P((.010, .040, -.085), up(8, 10, 14, 14, 8, z=8), hips=(2, 4, 0), spine=(4, 0, -2), chest=(6, 0, -4), neck=(10, 0, -8), head=(10, -10, -10), jaw=(-14, 0, 0), mane=(-14, 0, 0))
+
+    # stone: it finds its feet held, wrenches both ways, and the last of it that still moves is a scream
+    statue = P((.004, .075, -.050), [(36, 0, 4), (22, 0, 8), (10, 0, 12), (0, 0, 12), (-10, 0, 8)], L=(.050, -.085, .510), hips=(-36, 5, 6), spine=(-9, 3, 7), chest=(-7, 3, 9), neck=(-18, 0, 14), head=(-16, -12, 22), jaw=(33, 0, 0), mane=(-42, 0, 0), hand__L=(-58, 0, 10), fingers__L=(44, 0, 0), fingers__R=(8, 0, 0))
+    look = P((0, .010, .022), up(-8, -6, 0, 0, 0), L=(0, 0, .02), hips=(-3, 0, 0), spine=(4, 0, 0), chest=(6, 0, 0), neck=(24, 0, 10), head=(24, 0, 12), jaw=(-6, 0, 0), mane=(-16, 0, 0))
+    wrench = P((-.030, .025, -.020), up(24, 14, 6, 4, 0, z=-10), L=(.01, -.02, .12), hips=(-8, -5, -8), spine=(-4, 0, -12), chest=(-4, 0, -14), neck=(-14, 0, -20), head=(-14, 10, -22), jaw=(26, 0, 0), mane=(-34, 0, 0), fingers__L=(-24, 0, 0))
+    other = P((.026, .050, -.050), up(28, 18, 12, 6, 0, z=10), L=(.04, -.08, .34), hips=(-20, 5, 8), spine=(-2, 0, 10), chest=(2, 0, 14), neck=(4, 0, 18), head=(8, -10, 22), jaw=(-12, 0, 0), mane=(-26, 0, 0), fingers__L=(-30, 0, 0))
+    stone = {'foot.L': 0, 'foot.R': 0, 'hand.R': 0, 'toes.L': 0, 'toes.R': 0, 'fingers.R': .3, 'hips': .52, 'spine': .60, 'clavicle.R': .5, 'chest': .66, 'clavicle.L': .66, 'hand.L': .72, 'fingers.L': .76, 'mane': .74, 'neck': .76, 'jaw': .84, 'head': .84, **{n: .62 + .055 * i for i, n in enumerate(TAILS)}}
+    strain = lambda t: {n: v for n, v in {'head': (1.6 * sin(T * 9 * t), 2.4 * sin(T * 8 * t + 1), 0), 'jaw': (2.4 * sin(T * 9.5 * t), 0, 0), 'chest': (.9 * sin(T * 9 * t + 2), 0, 0), 'hand.L': (5 * sin(T * 9 * t), 0, 0)}.items()}
+    # and out of it again
+    burst = P((0, .040, .030), up(30, 10, -4, -12, -16), L=(.080, .020, .34), R=(-.080, .000, .30), hips=(-30, 0, 0), spine=(-10, 0, 0), chest=(-10, 0, 0), neck=(-22, 0, 0), head=(-26, 0, 0), jaw=(36, 0, 0), mane=(-50, 0, 0), **claws(-40))
+    crack = {**statue, 'move:hips': (.004, .060, -.075), 'neck': (-10, 0, 8), 'head': (-2, -8, 12), 'jaw': (22, 0, 0)}
+    land = P((0, .0, -.120), up(-8, -6, -4, 0, 0), L=(.040, -.030, 0), R=(-.040, -.030, 0), hips=(4, 0, 0), spine=(6, 0, 0), chest=(7, 0, 0), neck=(12, 0, 0), head=(4, 0, 0), jaw=(-16, 0, 0), mane=(8, 0, 0))
+    stand = P((0, 0, -.030), L=(.030, -.020, 0), R=(-.030, -.020, 0), neck=(6, 0, 0), head=(2, 0, 0), jaw=(-6, 0, 0), mane=(-14, 0, 0)); wet = act.swell(.52, .62, .78, .94)
+    def dry(t):         # shakes the dust off like a dog, from the nose to the tail
+        w = lambda late: wet(t - late) * sin(T * 6.4 * (t - late)) * (1 - act.smooth(.84, .98, t))
+        shiver = act.swell(0, .2, .22, .25)(t); return {'head': (1.5 * shiver * sin(T * 10 * t), 30 * w(0) + 2.5 * shiver * sin(T * 9 * t), 6 * w(0)), 'neck': (0, 12 * w(.02), 0), 'chest': (.8 * shiver * sin(T * 10 * t), -10 * w(.05), 0), 'spine': (0, 9 * w(.08), 0), 'mane': (6 * abs(w(.04)), 26 * w(.05), 0),
+                'tail.2': (0, 0, 12 * w(.10)), 'tail.4': (0, 0, 20 * w(.13)), 'tail.5': (0, 0, 24 * w(.16))}
+
+    # the end: thrown up, the front gives way and skids, the hind legs fold, it rolls onto its side; the tail is the last to fall
+    thrown = P((0, .055, .000), up(-10, -6, 0, 0, 0), L=(.02, .02, .14), R=(-.02, .0, .10), hips=(-20, 4, 0), spine=(-8, 0, 0), chest=(-8, 0, 6), neck=(-20, 0, 10), head=(-26, 10, 14), jaw=(34, 0, 0), mane=(-40, 0, 0), **claws(-30))
+    skid = P((.010, -.030, -.130), up(24, 12, 6, 4, 0), L=(.060, -.110, .000), R=(-.040, .110, .020), hips=(20, 10, 0), spine=(4, 4, 0), chest=(-4, 4, 0), neck=(-8, 0, 8), head=(-24, 6, 10), jaw=(16, 0, 0), mane=(6, 0, 0), hand__L=(-14, 0, 0), hand__R=(40, 0, 0))
+    fold = P((.060, -.010, -.260), up(26, 16, 8, 6, 4), L=(.000, -.110, -.040), R=(.020, .020, .000), l=(-.060, .020, -.040), r=(.060, -.060, .000), hips=(8, 36, 6), spine=(0, 10, 4), chest=(-4, 10, 4), neck=(-10, 6, 0), head=(-8, 10, -6), jaw=(6, 0, 0), hand__L=(-30, 40, 0), hand__R=(50, 40, 0), foot__L=(-10, 40, 0), foot__R=(20, 40, 0))
+    side = dict(upper_arm__L=(0, 46, 0), thigh__L=(0, 46, 0), L=(-.260, .000, -.095), R=(.050, -.070, -.070), l=(-.330, -.090, -.120), r=(.020, .010, -.090), hand__L=(-40, 84, 0), hand__R=(52, 86, 0), foot__L=(34, 84, 0), foot__R=(-8, 86, 0))
+    fall = P((.130, .010, -.385), up(16, 10, 6, 4, 4), hips=(0, 80, 10), spine=(-5, 4, 4), chest=(-7, 0, 6), neck=(-14, -20, 10), head=(-14, -18, 4), jaw=(-6, 0, 0), mane=(16, 0, 0), **side)
+    bounce = P((.132, .010, -.385), up(6, 6, 6, 6, 6), hips=(3, 82, 10), spine=(6, 3, 2), chest=(0, 2, 0), neck=(-14, -16, -10), head=(-16, -30, -6), jaw=(6, 0, 0), mane=(-10, 0, 0), **side)
+    dead = P((.134, .010, -.385), [(0, -6, 0), (6, -4, 0), (14, 0, 0), (16, 0, 0), (12, 0, 0)], hips=(4, 84, 10), spine=(10, 2, 2), chest=(4, 0, -2), neck=(-26, -14, -6), head=(-20, -28, -8), jaw=(16, 0, 0), **side, **claws(18))
+
+    # bored: nose on the ground, three short breaths, something far off, then a flea
+    sniff = lambda z, s: P((z * .0010, -.030, -.080), up(6, 4, 2, 0, 0, z=-z * .3), R=(0, -.03, 0), hips=(6, 0, 0), spine=(5, 0, z * .15), chest=(7, 0, z * .25), neck=(26, 0, z * .5), head=(6 + s, 0, z * .7), jaw=(-19, 0, 0), mane=(8, 0, 0))
+    alert = P((0, .020, .020), up(14, 8, 4, 0, 0), hips=(-5, 0, 0), spine=(-3, 0, -4), chest=(-4, 0, -6), neck=(-22, 0, -14), head=(2, 0, -18), jaw=(-18, 0, 0), mane=(-34, 0, 0))
+    def flank(j, d): return P((-.030, .010, -.045), up(16, 14, 14, 10, 6, z=14), L=(.0, .0, .0), R=(-.02, -.02, 0), hips=(0, 4, 12), spine=(2, 4, 26), chest=(2, 4, 28), neck=(4 + d, 6, 42), head=(8 + d, 10, 40), jaw=(j, 0, 0), mane=(-10, 0, 0))
+    shrug = act.swell(2.05, 2.14, 2.24, 2.42); sniffing = act.swell(.25, .35, .85, .95)
+    bored = lambda t: {'head': (4.0 * sniffing(t) * max(0, sin(T * 5 * t)), 18 * shrug(t) * sin(T * 6 * t), 0), 'mane': (0, 16 * shrug(t) * sin(T * 6 * t - .6), 0), 'chest': (0, -6 * shrug(t) * sin(T * 6 * t - .8), 0), 'tail.5': (0, 0, 14 * shrug(t) * sin(T * 6 * t - 1.5))}
+
+    howl = lambda z, y: P((0, .010, -.020), up(22, 14, 8, 4, 0), hips=(-13, 0, 0), spine=(-6, 0, z * .2), chest=(-7, 0, z * .3), neck=(-24, 0, z * .6), head=(-28, y, z * .7), jaw=(18, 0, 0), mane=(-34, 0, 0))
+    draw = lambda z: P((0, .010, -.090), up(-2, 2, 6, 8, 6), hips=(2, 0, 0), spine=(6, 0, 0), chest=(7, 0, z), neck=(10, 0, z), head=(8, 0, z), jaw=(-16, 0, 0), mane=(6, 0, 0)); held = lambda t: act.swell(.15, .3, 1.15, 1.25)(t) + act.swell(1.95, 2.1, 2.85, 2.95)(t)
+    shake = lambda t: {'jaw': (2.2 * held(t) * sin(T * t * 9), 0, 0), 'head': (0, 1.6 * held(t) * sin(T * t * 8), 0), 'mane': (4 * held(t) * sin(T * 10 * t), 0, 0), 'tail.5': (0, 0, 10 * held(t) * sin(T * t * 5))}
+    c = st.play
+    return {'idle': c('idle', 3.2, idle, loop=True, layer=breathe),
+            'arrive': c('arrive', .7, [(0, leap), (.30, hit, 'in'), (.39, sink, 'out'), (.54, rise), (.70, P())]),
+            'brace': c('brace', .4, [(0, P()), (.4, brace, 'out')]),
+            'strike': c('strike', .6, [(0, P()), (.15, coil, 'out'), (.19, coil), (.27, lunge, 'in'), (.30, bite, 'linear'), (.37, worry(-26, 16)), (.44, worry(16, -14)), (.60, P())]),
+            'cheer': c('cheer', 3.6, [(0, draw(0)), (.22, howl(-14, 4), 'out'), (1.15, howl(-6, 8)), (1.45, draw(-6)), (1.72, draw(6)), (1.95, howl(14, -4), 'out'), (2.90, howl(6, -8)), (3.25, draw(4))], loop=True, layer=shake),
+            'roar': c('roar', 1.6, [(0, P()), (.13, gather, 'out'), (.24, deep), (.33, rear), (.40, voice, 'in'), (.50, loud(0, -.012, 38)), (.75, loud(13, -.020, 35)), (1.08, loud(-14, -.026, 37)), (1.20, snap), (1.36, toss), (1.60, P())], layer=roaring),
+            'cast': c('cast', 1.1, [(0, P()), (.20, wind, 'out'), (.27, wind), (.34, whip), (.40, sting, 'in'), (.58, after), (.78, P((0, .010, -.040), up(8, 4, 0, 0, 0), jaw=(-10, 0, 0), neck=(6, 0, 0))), (1.10, P())]),
+            'strike2': c('strike2', .8, [(0, P()), (.09, P((0, .030, -.070), hips=(5, 0, 0), chest=(6, 0, 0), neck=(8, 0, 0), jaw=(-12, 0, 0)), 'out'), (.25, tower, 'out'), (.31, tower), (.40, slam, 'in'), (.50, crush, 'out'), (.60, crush), (.80, P())]),
+            'flinch': c('flinch', .5, [(0, P()), (.066, struck, 'out'), (.20, reel), (.50, P())]),
+            'petrify': c('petrify', .9, [(0, P()), (.13, look, 'out'), (.32, wrench), (.54, other), (.84, statue)], freeze=stone, layer=strain),
+            'wake': c('wake', 1.0, [(0, statue), (.10, statue), (.234, crack, 'in'), (.29, burst, 'out'), (.36, burst), (.54, land), (.64, stand), (.84, stand), (1.0, P())], layer=dry),
+            'die': c('die', 1.1, [(0, P()), (.12, thrown, 'out'), (.32, skid, 'in'), (.50, fold), (.70, fall, 'in'), (.80, bounce), (.92, dead), (1.1, dead)], floor=.70),
+            'fidget': c('fidget', 2.7, [(0, P()), (.28, sniff(16, 0)), (.58, sniff(-4, 3)), (.86, sniff(-20, 0)), (1.00, alert, 'out'), (1.30, alert), (1.46, flank(20, -4), 'in'), (1.54, flank(-19, 4)), (1.63, flank(8, -2)), (1.70, flank(-19, 5)), (1.79, flank(8, -2)), (1.86, flank(-19, 4)), (2.10, P((0, 0, -.015), neck=(4, 0, 0))), (2.34, P((0, 0, -.010))), (2.7, P())], layer=bored)}
 
 
 if __name__ == '__main__':

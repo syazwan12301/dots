@@ -1,12 +1,25 @@
 // Draws a game state with the shader, meshes and textures the app uses, through WebGL 2.
 // Game states are JSON; README.md lists the fields.
 
+import { curve, heldTime, playEffects } from './effects.js';
+
+export { heldTime };
+
 const MAP = 128;
 const wrap = (column, row) => ((row & 127) * MAP + (column & 127)) * 4;
 
 export async function load() {
-  const response = await fetch('/Dots/Render/WorldCore.h', { cache: 'no-store' });
-  return response.text();
+  const [core, fx] = await Promise.all(['WorldCore', 'FxCore'].map(async (name) =>
+    (await fetch(`/Dots/Render/${name}.h`, { cache: 'no-store' })).text()));
+  return core.replace('#include "FxCore.h"', () => fx);
+}
+
+/// A state as it is at its `moment`: wherever a number belongs, `{"keys": [[seconds, value], …]}` may stand.
+function atMoment(value, moment) {
+  if (Array.isArray(value)) return value.map((v) => atMoment(v, moment));
+  if (!value || typeof value !== 'object') return value;
+  if (value.keys) return curve(value.keys, moment);
+  return Object.fromEntries(Object.entries(value).map(([name, v]) => [name, atMoment(v, moment)]));
 }
 
 // MARK: Board
@@ -189,8 +202,11 @@ const multiply = (a, b) => {
   return out;
 };
 
-function buildUniforms(state, width, height) {
+function buildUniforms(state, width, height, fx) {
   const camera = { center: [0, 0], distance: 21, tilt: 38, yaw: 0, tangent: 0.32, height: 0, ...state.camera };
+  camera.center = [camera.center[0] + fx.shake[0], camera.center[1] + fx.shake[1]];
+  camera.height += fx.shake[2];
+  camera.distance *= 1 - fx.push;
   const tilt = (camera.tilt * Math.PI) / 180, yaw = (camera.yaw * Math.PI) / 180;
   const back = [Math.sin(tilt) * Math.sin(yaw), Math.cos(tilt), Math.sin(tilt) * Math.cos(yaw)];
   const right = [Math.cos(yaw), 0, -Math.sin(yaw)];
@@ -230,7 +246,7 @@ function buildUniforms(state, width, height) {
     lens: [camera.tangent, aspect, width, height],
     viewProjection: multiply(lens, view(right, up, back, place)),
     shadowMatrix,
-    time: [state.time ?? 12, state.seed ?? 0.37, state.reduceMotion ? 1 : 0, state.quality ?? 2],
+    time: [(state.time ?? 12) + (state.moment ?? 0), state.seed ?? 0.37, state.reduceMotion ? 1 : 0, state.quality ?? 2],
     turn: state.turn ?? [0, 0, 0, 1],
     pulse: state.pulse ?? [0, 0, -1, 0],
     twist: state.twist ?? [0, 0, 0, 0],
@@ -241,6 +257,10 @@ function buildUniforms(state, width, height) {
     access: state.access ?? [0, 0, 0, 0],
     capture: state.capture ?? [0, 0, 0, -1],
     pool: state.pool ?? around(state),
+    dim: fx.dim,
+    ...Object.fromEntries([0, 1, 2, 3, 4, 5].flatMap((i) => [
+      [`lamp${i}`, fx.lamps[i]?.place ?? [0, 0, 0, 0]], [`tint${i}`, fx.lamps[i]?.tint ?? [0, 0, 0, 0]],
+    ])),
   };
 }
 
@@ -287,6 +307,18 @@ async function surface(gl, name) {
     });
   }
   return surfaces.get(name);
+}
+
+const parts = new Map();
+/// One picture of numbers. Cells of an atlas must not run into each other, so its smallest copies are left out.
+async function surfacePart(gl, name, isAtlas) {
+  if (!parts.has(name)) {
+    const image = await picture(name);
+    if (!image) throw new Error(`assets/textures/${name}.png is missing`);
+    parts.set(name, uploadTexture(gl, image, false));
+    if (isAtlas) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LOD, 4);
+  }
+  return parts.get(name);
 }
 
 let skyId;
@@ -352,7 +384,7 @@ const chance = (x, y, salt) => {
 };
 
 /// The instances of each model, 16 floats each, as `UnitInstance` in the app.
-async function placeUnits(gl, state, maps) {
+async function placeUnits(gl, state, maps, fx) {
   const groups = new Map();
   const add = (name, values) => { if (!groups.has(name)) groups.set(name, []); groups.get(name).push(...values); };
   const row = (about, clip, seconds) => {
@@ -360,6 +392,12 @@ async function placeUnits(gl, state, maps) {
     if (!c) return 0;
     const at = seconds * c.fps, last = Math.max(1, c.count - 1);
     return c.first + (c.loop ? at % last : Math.min(at, last));
+  };
+  const named = (about, clip) => {
+    const other = { strike2: 'strike', rest: 'idle' }[clip];
+    const name = about.clips[clip] ? clip : about.clips[other] ? other : null;
+    if (!name) throw new Error(`${about.name ?? 'a model'} has no clip "${clip}", only ${Object.keys(about.clips).join(' ')}`);
+    return { name, ...about.clips[name] };
   };
   const walls = [];
   for (const name of ['wall', 'wall-a', 'wall-b', 'wall-c', 'wall-d']) if (await model(gl, name)) walls.push(name);
@@ -378,7 +416,8 @@ async function placeUnits(gl, state, maps) {
       add(name, [f.x, 0, f.y, Math.floor(seed * 4) * Math.PI / 2, 0, 0, 1, 1, 0, 0, 0, f.a[1], 0, seed, 0, 0]);
       continue;
     }
-    let look = LOOKS[f.a[0]][Math.floor(chance(f.x, f.y, 2) * 3)];
+    const extra = state.units?.[`${f.x},${f.y}`] ?? {};
+    let look = extra.model ?? LOOKS[f.a[0]][Math.floor(chance(f.x, f.y, 2) * 3)];
     let made = await model(gl, look);
     for (const other of LOOKS[f.a[0]]) if (!made) { look = other; made = await model(gl, other); }
     if (!made) continue;
@@ -389,12 +428,23 @@ async function placeUnits(gl, state, maps) {
       if (e.a[0] === 3 - f.a[0] && away < best) { best = away; turn = Math.atan2(e.x - f.x, e.y - f.y); }
     }
     turn += (chance(f.x, f.y, 3) - 0.5) * 0.7;
-    const extra = state.units?.[`${f.x},${f.y}`] ?? {};
     if (extra.turn !== undefined) turn = (extra.turn * Math.PI) / 180;
-    const pose = row(made.about, extra.clip ?? 'idle', extra.at ?? (state.time ?? 0) * (0.9 + 0.2 * seed) + seed * 9);
+    const now = (state.time ?? 0) + (state.moment ?? 0);
+    const resting = row(made.about, 'idle', now * (0.9 + 0.2 * seed) + seed * 9);
+    let [pose, held, weight] = [resting, resting, 1];
+    if (extra.start !== undefined) {
+      // Starts within the film, and blends out of rest and back into it as in the app.
+      const clip = named(made.about, extra.clip), since = (state.moment ?? 0) - extra.start, length = (clip.count - 1) / clip.fps;
+      if (since > 0 && (since < length || extra.hold)) {
+        pose = row(made.about, extra.clip, since);
+        weight = Math.min(1, since / 0.10, extra.hold ? 1 : (length - since) / 0.15);
+      }
+    } else if (extra.clip || extra.at !== undefined) {
+      pose = held = row(made.about, extra.clip ? named(made.about, extra.clip).name : 'idle', extra.at ?? 0);
+    }
     const stone = extra.stone ?? f.a[2];
-    add(look, [f.x, extra.lift ?? 0, f.y, turn, pose, pose, 1, 1.05 + 0.08 * chance(f.x, f.y, 4),
-      stone, f.a[3], f.b[0], f.a[1], f.a[0], seed, f.b[1], extra.linked ?? Math.min(f.b[2], 0)]);
+    add(look, [f.x, extra.lift ?? 0, f.y, turn, pose, held, weight, 1.05 + 0.08 * chance(f.x, f.y, 4),
+      stone, f.a[3], f.b[0], f.a[1], f.a[0], seed, extra.flash ?? f.b[1], extra.linked ?? Math.min(f.b[2], 0)]);
   }
   // Dressing between the crossings, away from anyone's feet, as the app scatters it.
   for (const [i, name] of (state.scatter ?? []).entries()) {
@@ -414,6 +464,13 @@ async function placeUnits(gl, state, maps) {
     const pose = row(made.about, u.clip ?? 'idle', u.time ?? 1);
     const held = u.held ? row(made.about, u.held.clip, u.held.time) : pose;
     add(u.name, [u.at[0], u.at[2] ?? 0, u.at[1], ((u.turn ?? 0) * Math.PI) / 180, pose, held, 1 - (u.held?.weight ?? 0), u.scale ?? 1, u.stone ?? 0, u.ghost ?? 0, u.bounty ?? 0, u.presence ?? 1, u.force, u.seed ?? 0.4, 0, u.linked ?? 0]);
+  }
+  for (const p of fx.pieces) {
+    // Until a piece is modelled, rubble stands in for it.
+    const name = (await model(gl, p.model)) ? p.model : 'prop-rubble';
+    const about = (await model(gl, name)).about;
+    const wide = Math.max(...[0, 1, 2].map((k) => about.bounds.max[k] - about.bounds.min[k]));
+    add(name, [...p.place, ...p.spin, 1, p.size / wide, 0, 0, 0, 1, 0, p.seed, 0, p.heat]);
   }
   const out = [];
   for (const [name, values] of groups) {
@@ -481,6 +538,23 @@ const SPARK_FRAGMENT = `
 in vec2 vCorner; flat in vec4 vColor; flat in vec4 vKind;
 out vec4 color;
 void main() { SparkPoint p; p.corner = vCorner; p.color = vColor; p.kind = vKind; color = shadeSpark(p, WORLD_PASS); }`;
+const FX_NAMES = ['place', 'aim', 'clock', 'kind', 'birth', 'motion', 'drift', 'body', 'turn', 'strip', 'sheet', 'grow', 'times', 'fade', 'more', 'path'];
+const FX_VERTEX = `
+uniform FxLayer layer;
+out vec3 vWorld; out vec2 vUV; out vec2 vAcross; flat out vec4 vColor; flat out vec4 vWear; out vec4 vLight; flat out float vSoft;
+void main() {
+  FxPoint p = placeFx(gl_VertexID, gl_InstanceID, layer, FX_PASS);
+  vWorld = p.world; vUV = p.uv; vAcross = p.across; vColor = p.color; vWear = p.wear; vLight = p.light; vSoft = p.soft;
+  gl_Position = p.clip; ${TO_METAL_DEPTH}
+}`;
+const FX_FRAGMENT = (result) => `
+uniform FxLayer layer;
+in vec3 vWorld; in vec2 vUV; in vec2 vAcross; flat in vec4 vColor; flat in vec4 vWear; in vec4 vLight; flat in float vSoft;
+out vec4 color;
+void main() {
+  FxPoint p; p.world = vWorld; p.uv = vUV; p.across = vAcross; p.color = vColor; p.wear = vWear; p.light = vLight; p.soft = vSoft;
+  color = ${result};
+}`;
 const FILTER = (name) => `
 uniform sampler2D image;
 uniform vec2 size;
@@ -563,6 +637,8 @@ function setUp(gl, source, width, height) {
     shadowUnit: program(UNIT_VERTEX(true), SHADOW_FRAGMENT), unit: program(UNIT_VERTEX(false), UNIT_FRAGMENT),
     spectre: program(UNIT_VERTEX(false), SPECTRE_FRAGMENT), ground: program(GROUND_VERTEX, GROUND_FRAGMENT),
     sky: program(SCREEN_VERTEX, SKY_FRAGMENT), spark: program(SPARK_VERTEX, SPARK_FRAGMENT),
+    fx: program(FX_VERTEX, FX_FRAGMENT('min(shadeFx(p, layer, dFdx(vUV), dFdy(vUV), FX_PASS), vec4(1000.0))')), count: program(FX_VERTEX, FX_FRAGMENT('vec4(1.0, 0.0, 0.0, 0.0)')),
+    cells: [0, 1, 2, 3].map(() => plainTexture(gl, MAP, MAP, new Float32Array(MAP * MAP * 4))),
     prefilter: program(SCREEN_VERTEX, FILTER('bloomPrefilter')), down: program(SCREEN_VERTEX, FILTER('bloomDown')),
     up: program(SCREEN_VERTEX, FILTER('bloomUp')), finish: program(SCREEN_VERTEX, FINISH),
     hdr: target(width, height),
@@ -572,7 +648,10 @@ function setUp(gl, source, width, height) {
 
 // MARK: Drawing
 
-export async function render(canvas, state, source) {
+/// Draws a state. With `state.cost` it only counts how often effects paint each pixel, and says so.
+export async function render(canvas, given, source) {
+  const state = { ...atMoment({ ...given, effects: undefined }, given.moment ?? 0), effects: given.effects };
+  const fx = await playEffects(state);
   const [width, height] = state.size ?? [590, 1278];
   if (canvas.width !== width || canvas.height !== height) [canvas.width, canvas.height] = [width, height];
   const gl = canvas.getContext('webgl2', { preserveDrawingBuffer: true, antialias: false });
@@ -580,11 +659,15 @@ export async function render(canvas, state, source) {
   if (!kit || kit.source !== source || kit.width !== width || kit.height !== height) kit = setUp(gl, source, width, height);
 
   const maps = buildMaps(state);
-  const cells = [maps.cellA, maps.cellB, maps.ground, maps.links].map((data) => plainTexture(gl, MAP, MAP, data));
+  const cells = kit.cells;
+  [maps.cellA, maps.cellB, maps.ground, maps.links].forEach((data, i) => {
+    gl.bindTexture(gl.TEXTURE_2D, cells[i]);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, MAP, MAP, gl.RGBA, gl.FLOAT, data);
+  });
   // `crop` draws a part of a larger picture: [x, y] of its corner and the whole size.
   const whole = state.crop?.whole ?? [width, height];
-  const uniforms = buildUniforms(state, whole[0], whole[1]);
-  const groups = await placeUnits(gl, state, maps);
+  const uniforms = buildUniforms(state, whole[0], whole[1], fx);
+  const groups = await placeUnits(gl, state, maps, fx);
   const ground = await surface(gl, 'ground');
   const mud = await surface(gl, 'mud');
   const sky = await skyTexture(gl);
@@ -648,6 +731,29 @@ export async function render(canvas, state, source) {
   drawUnits(kit.spectre, false, ({ values }) => values.some((v, i) => i % 16 === 9 && v > 0));
   use(kit.spark, {});
   gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, [400, 900, 1400][uniforms.time[3]]);
+  let covered = null;
+  if (fx.layers.length) {
+    const inputs = { fxShapes: await surfacePart(gl, 'fx_shapes', true), fxNoise: await surfacePart(gl, 'fx_noise', false),
+      fxRamp: plainTexture(gl, 32, fx.ramp.height, fx.ramp.data),
+      fxPath: plainTexture(gl, 256, 1, new Float32Array(1024).map((_, i) => fx.path[i >> 2]?.[i & 3] ?? 0)) };
+    const program = state.cost ? kit.count : kit.fx;
+    if (state.cost) {
+      gl.blendFunc(gl.ONE, gl.ONE);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+    }
+    use(program, inputs);
+    // What hides comes first, light on top of it.
+    for (const layer of [...fx.layers.filter((l) => l.over), ...fx.layers.filter((l) => !l.over)]) {
+      for (const name of FX_NAMES) {
+        const at = gl.getUniformLocation(program, `layer.${name}`);
+        if (at) gl.uniform4fv(at, layer.values[name]);
+      }
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, layer.vertices, layer.count);
+      gl.finish();
+    }
+    gl.deleteTexture(inputs.fxRamp);
+    gl.deleteTexture(inputs.fxPath);
+  }
   gl.disable(gl.BLEND);
   gl.depthMask(true);
   gl.disable(gl.DEPTH_TEST);
@@ -655,6 +761,14 @@ export async function render(canvas, state, source) {
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, kit.samples);
   gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, kit.hdr.frame);
   gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+  if (state.cost && fx.layers.length) {
+    const pixels = new Float32Array(width * height * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, kit.hdr.frame);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.FLOAT, pixels);
+    let [total, most] = [0, 0];
+    for (let i = 0; i < pixels.length; i += 4) { total += pixels[i]; most = Math.max(most, pixels[i]); }
+    covered = { screens: total / (width * height), most, sprites: fx.sprites };
+  }
 
   const paint = (into, program) => {
     gl.bindFramebuffer(gl.FRAMEBUFFER, into?.frame ?? null);
@@ -678,7 +792,7 @@ export async function render(canvas, state, source) {
   gl.disable(gl.BLEND);
   use(kit.finish, { image: kit.hdr.id, bloom: kit.levels[0].id });
   paint(null, kit.finish);
-  cells.forEach((id) => gl.deleteTexture(id));
   const error = gl.getError();
   if (error) throw new Error(`WebGL error ${error}`);
+  return covered;
 }

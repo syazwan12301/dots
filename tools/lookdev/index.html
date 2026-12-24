@@ -8,24 +8,48 @@
 </style>
 <canvas></canvas>
 <script type="module">
-  import { load, render } from './lookdev.js';
+  import { heldTime, load, render } from './lookdev.js';
 
-  // render.mjs calls this and takes the picture. Open by hand, the page animates.
-  window.renderState = async (state) => {
-    const canvas = document.querySelector('canvas');
-    await render(canvas, state, await load());
-    return canvas.toDataURL('image/png');
+  const canvas = document.querySelector('canvas');
+  let source;
+
+  // render.mjs calls these and takes the pictures. Open by hand, the page animates.
+  window.renderState = async (state, type = 'image/png') => {
+    source ??= await load();
+    const covered = await render(canvas, state, source);
+    return state.cost ? covered : canvas.toDataURL(type, 0.95);
+  };
+
+  // One frame of a film: `real` seconds from its start. A hold makes the stage lag behind.
+  window.renderFrame = async (state, real) => window.renderState({ ...state, moment: await heldTime(state, real) }, 'image/jpeg');
+
+  // Several moments side by side.
+  window.renderStrip = async (state, moments, columns) => {
+    const [width, height] = state.size;
+    const sheet = document.createElement('canvas');
+    [sheet.width, sheet.height] = [width * columns, height * Math.ceil(moments.length / columns)];
+    const pen = sheet.getContext('2d');
+    pen.font = '16px sans-serif';
+    source ??= await load();
+    for (const [i, moment] of moments.entries()) {
+      await render(canvas, { ...state, moment }, source);
+      const [x, y] = [(i % columns) * width, Math.floor(i / columns) * height];
+      pen.drawImage(canvas, x, y);
+      pen.fillStyle = '#fff';
+      pen.fillText(moment.toFixed(2), x + 8, y + 20);
+    }
+    return sheet.toDataURL('image/png');
   };
 
   const name = new URLSearchParams(location.search).get('state');
   if (name) {
     const state = await (await fetch(`states/${name}.json`)).json();
-    const source = await load();
+    source = await load();
     const start = performance.now();
     const base = state.time ?? 0;
     const draw = async () => {
       state.time = base + (performance.now() - start) / 1000;
-      await render(document.querySelector('canvas'), state, source);
+      await render(canvas, state, source);
       requestAnimationFrame(draw);
     };
     draw();

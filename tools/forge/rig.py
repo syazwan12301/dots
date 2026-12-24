@@ -252,6 +252,20 @@ def _tracks(keys, seconds, loop, stand):
     return times, ease, out
 
 
+# How a pose is reached, from 0 to 1. All start at 0 and end at 1; "over" and "settle" go past it on the way.
+EASES = {
+    "linear": lambda u: u,
+    "in": lambda u: u**3,                       # gathers speed until the key: a blow
+    "out": lambda u: 1 - (1 - u) ** 3,          # fast, then slows down into it: a landing, an exertion
+    "whip": lambda u: u**5,                     # hangs, then is there almost at once: a heavy weapon, a jaw that snaps shut
+    "burst": lambda u: 1 - (1 - u) ** 5,        # there almost at once, then creeps on: a roar that breaks out
+    "heavy": lambda u: u * u * (3 - 2 * u) * (0.35 + 0.65 * u),      # something huge that is slow to get going and slow to stop
+    "over": lambda u: 1 + 2.7 * (u - 1) ** 3 + 1.7 * (u - 1) ** 2,   # a tenth too far, and back
+    "settle": lambda u: 1 - math.exp(-6 * u) * math.cos(9.5 * u) * (1 - u),  # swings about the pose and comes to rest
+    "stay": lambda u: 0.0 if u < 1 else 1.0,    # doesn't move until the key
+}
+
+
 def _at(tracks, t):
     times, ease, curves = tracks
     i = int(np.clip(np.searchsorted(times, t, "right") - 1, 0, max(len(times) - 2, 0)))
@@ -260,22 +274,158 @@ def _at(tracks, t):
     gap = times[i + 1] - times[i]
     u = min(max((t - times[i]) / gap, 0), 1)
     how = ease[i + 1]
-    if how in ("in", "out", "linear"):
-        # "in" gathers speed until the key (a blow), "out" slows down into it (a landing).
-        w = {"in": u * u * u, "out": 1 - (1 - u) ** 3, "linear": u}[how]
+    if how:
+        w = EASES[how](u)
         return {n: v[i] + (v[i + 1] - v[i]) * w for n, (v, _) in curves.items()}
     h = (2 * u**3 - 3 * u**2 + 1, u**3 - 2 * u**2 + u, -2 * u**3 + 3 * u**2, u**3 - u**2)
     return {n: h[0] * v[i] + h[1] * gap * d[i] + h[2] * v[i + 1] + h[3] * gap * d[i + 1] for n, (v, d) in curves.items()}
 
 
-def clip(armature, name, seconds, keys, loop=False, layer=None, planted=None):
-    """Makes an action. `keys`: [(seconds, pose) or (seconds, pose, ease)]; ease is how it gets there: None (smooth), "in",
-    "out" or "linear". A pose is {bone: (x, y, z) degrees}; bones it leaves out are at rest. It may also have
+# MARK: - Things to lay over a pose. Each returns a pose for a time, so they go into a clip's `layer`.
+
+def layers(*parts):
+    """Several of these at once: `layer=layers(breath(3.6), tremble(.4, 1.1))`."""
+    def both(t):
+        out = {}
+        for part in parts:
+            for n, v in part(t).items():
+                out[n] = np.asarray(out.get(n, (0, 0, 0)), float) + v
+        return out
+    return both
+
+
+def swell(t, start, end, rise=0.08, fall=0.25):
+    """0, up to 1 at `start` (it takes `rise` seconds from there), 1 until `end`, then 0 again. For layers of your own."""
+    up, down = (min(max(x, 0), 1) for x in ((t - start) / max(rise, 1e-6), (end + fall - t) / max(fall, 1e-6)))
+    return up * up * (3 - 2 * up) * down * down * (3 - 2 * down)
+
+
+def breath(every, depth=1.0, phase=0.0):
+    """Chest, shoulders and head breathe, one after another. In a loop, `every` has to go into its length a whole number of
+    times. Nothing alive holds quite still, so lay it over holds as well."""
+    def pose(t):
+        a, b, c = (depth * math.sin(math.tau * (t / every + phase) - lag) for lag in (0, 0.5, 0.9))
+        return {"chest": (-1.7 * a, 0, 0), "spine": (-0.6 * a, 0, 0), "clavicle.L": (0, -2.2 * b, 0), "clavicle.R": (0, 2.2 * b, 0),
+                "head": (1.3 * c, 0, 0), "move:hips": (0, 0, 0.004 * a)}
+    return pose
+
+
+def tremble(start, end, degrees=1.0, bones=("spine", "chest", "head", "forearm.L", "forearm.R"), hertz=9.0, rise=0.1, fall=0.25):
+    """Strain: small quick shivers that no two bones share. `bones`: names, or {name: share of `degrees`}."""
+    shares = bones if isinstance(bones, dict) else {n: 1.0 for n in bones}
+
+    def pose(t):
+        w = degrees * swell(t, start, end, rise, fall)
+        if w <= 0:
+            return {}
+        # Three rates that never line up, all well under half the frame rate.
+        wave = lambda i, j: sum(math.sin(math.tau * hertz * k * t + 2.4 * i + 1.7 * j + 5 * k) for k in (0.61, 0.83, 1.07)) / 2
+        return {n: np.array([wave(i, 0), 0.6 * wave(i, 1), 0.8 * wave(i, 2)]) * w * share for i, (n, share) in enumerate(shares.items())}
+    return pose
+
+
+def voice(start, end, open=24.0, head=1.6, chest=1.0, hertz=8.0, rise=0.1):
+    """A roar: the jaw breaks open at `start`, flutters with the voice, sags as the breath runs out and shuts after `end`. The
+    head and chest shake with it. `open`: degrees; 0 for someone in a helmet."""
+    def pose(t):
+        w = swell(t, start - rise * 0.6, end, rise, 0.35)
+        if w <= 0:
+            return {}
+        left = 1 - 0.3 * min(max((t - start) / max(end - start, 1e-6), 0), 1)
+        a, b, c = (math.sin(math.tau * hertz * k * t + 2 * k) for k in (1, 0.79, 0.57))
+        out = {"head": np.array([head * 0.6 * a, 0.3 * head * c, head * b]) * w, "chest": np.array([0.5 * b, 0, 0.3 * c]) * chest * w}
+        if open:
+            out["jaw"] = np.array([open * (left + 0.07 * a + 0.05 * b) * w, 0, 0])
+        return out
+    return pose
+
+
+def spring(hertz=2.2, damping=0.35, stiff=0.0, wind=None):
+    """How something hangs on behind, for a clip's `springs`: cloaks about 1.6 Hz, tails 2, spines and loose plates 5 to 8.
+    `damping`: 0.15 swings for long, 1 doesn't swing. `stiff`: 0 hangs down like cloth, 1 keeps its direction on the body, like a
+    spine or a held tail. `wind(t)`: a push (x, y, z), small numbers such as 0.02."""
+    return {"hertz": hertz, "damping": damping, "stiff": stiff, "wind": wind}
+
+
+def _trail(made, bones, springs, loop, floor):
+    """The loose end of each springy bone lags behind, swings through and settles; the bones below come along."""
+    head = {b.name: np.array(b.head_local) for b in bones}
+    tail = {b.name: np.array(b.tail_local) for b in bones}
+    parent = {b.name: b.parent.name if b.parent else None for b in bones}
+    loose = [b.name for b in bones if b.name in springs or any(p.name in springs for p in b.parent_recursive)]
+    # Each one's own turn against its parent, before anything swings.
+    own = [{n: (turn[parent[n]].T if parent[n] else np.eye(3)) @ turn[n] for n in loose} for turn, _ in made]
+    steps, state = 8, {}
+    # A loop goes round until its swing repeats.
+    for lap in range(4 if loop else 1):
+        for f, (turn, shift) in enumerate(made):
+            if loop and lap and not f:
+                continue
+            for n in loose:
+                p = parent[n]
+                base, spot = (turn[p], turn[p] @ head[n] + shift[p]) if p else (np.eye(3), head[n])
+                keyed = base @ own[f][n]
+                if n in springs:
+                    how, bone = springs[n], tail[n] - head[n]
+                    long = np.linalg.norm(bone)
+                    # On its own it would point somewhere between where the body holds it and where it hung at rest.
+                    want = keyed @ bone * (0.35 + 0.65 * how["stiff"]) + bone * 0.65 * (1 - how["stiff"])
+                    want = spot + want / max(np.linalg.norm(want), 1e-9) * long
+                    at, speed = state.get(n, (want, np.zeros(3)))
+                    push = np.asarray(how["wind"](f / FPS), float) if how["wind"] else 0
+                    w = math.tau * how["hertz"]
+                    for _ in range(steps):
+                        speed = speed + ((want + push - at) * w * w - 2 * how["damping"] * w * speed) / FPS / steps
+                        at = at + speed / FPS / steps
+                    way = (at - spot) / max(np.linalg.norm(at - spot), 1e-9)
+                    if (spot + way * long)[2] < floor < spot[2]:
+                        flat = math.sqrt(max(1 - ((floor - spot[2]) / long) ** 2, 0)) if spot[2] - floor < long else 0
+                        across = way[:2] / max(np.linalg.norm(way[:2]), 1e-9)
+                        way = np.array([*(across * flat), -math.sqrt(1 - flat**2)])
+                        speed = speed * (0.6, 0.6, 0)
+                    at = spot + way * long
+                    state[n] = at, speed
+                    keyed = _between(keyed @ bone, way) @ keyed
+                turn[n], shift[n] = keyed, spot - keyed @ head[n]
+    if loop:
+        for n in loose:
+            made[0][0][n], made[0][1][n] = made[-1][0][n], made[-1][1][n]
+
+
+def _mixed(a, b, share):
+    """Between two poses of a bone (place and quaternion)."""
+    q = b[3:] if a[3:] @ b[3:] >= 0 else -b[3:]
+    out = np.array([*(a[:3] * (1 - share) + b[:3] * share), *(a[3:] * (1 - share) + q * share)])
+    out[3:] /= max(np.linalg.norm(out[3:]), 1e-9)
+    return out
+
+
+def first(action, last=False):
+    """The pose an action starts with, for `begin` and `end` of another clip."""
+    out = {}
+    for curve in action.layers[0].strips[0].channelbags[0].fcurves:
+        n, what = curve.data_path.split('"')[1], curve.data_path.rsplit(".", 1)[1]
+        point = curve.keyframe_points[-1 if last else 0].co[1]
+        out.setdefault(n, [0, 0, 0, 1, 0, 0, 0])[curve.array_index + (0 if what == "location" else 3)] = point
+    return out
+
+
+def last(action):
+    return first(action, True)
+
+
+def clip(armature, name, seconds, keys, loop=False, layer=None, planted=None, springs=None, delay=None, begin=None, end=None,
+         blend=0.2, floor=0.012):
+    """Makes an action. `keys`: [(seconds, pose) or (seconds, pose, ease)]; ease is how it gets there: None (smooth) or one of
+    EASES. A pose is {bone: (x, y, z) degrees}; bones it leaves out are at rest. It may also have
       "move:<bone>": (x, y, z)            a shift, for root or hips
       "at:foot.L" or "at:hand.R": (x, y, z)  where the ankle or wrist is; the limb bends to reach it
       "grip:hand.L": ("prop.R", (x, y, z))   the wrist holds a spot, given at rest, that follows another bone
     Feet (and front paws) stand where they do at rest unless a pose says otherwise; `planted=()` lets them go. `layer(t)` returns a pose that is
-    added on top, for breathing and swaying; in a loop make it repeat after `seconds`."""
+    added on top, for breathing and swaying; in a loop make it repeat after `seconds`.
+    `springs`: {bone: spring(…)}: bones that hang on behind; those below them come along. `floor`: they don't sink under this height.
+    `delay`: {bone: seconds}: joints that follow late (hips, then chest, then head, then hands), so a movement runs through the body.
+    `begin`, `end`: an action's `first(…)` or `last(…)` pose to start from and to end in exactly, eased over `blend` seconds."""
     limbs = json.loads(armature["limbs"])
     planted = json.loads(armature["planted"]) if planted is None else planted
     bones = list(armature.data.bones)
@@ -289,11 +439,21 @@ def clip(armature, name, seconds, keys, loop=False, layer=None, planted=None):
     tracks = _tracks(list(keys), seconds, loop, {n: head[n] for n in planted})
     grips = {n: v for k in keys for n, v in k[1].items() if n.startswith("grip:")}
     frames = max(1, round(seconds * FPS))
+    delay, springs = delay or {}, springs or {}
+    for n in [*delay, *springs]:
+        if n not in known:
+            raise ValueError(f"{name}: there is no bone {n}")
+    made = []
+    start_pose, end_pose = begin, end
     values = {b.name: np.zeros((frames + 1, 7)) for b in bones}
 
     for f in range(frames + 1):
         t = f / frames * seconds
         pose = _at(tracks, t)
+        for n, late in delay.items():
+            # Late ones catch up before the end.
+            then = (t - late) % seconds if loop else max(t - late * min((seconds - t) / max(3 * late, 1e-6), 1), 0)
+            pose.update({k: v for k, v in _at(tracks, then).items() if k in (n, "move:" + n)})
         if layer:
             for n, v in layer(t).items():
                 pose[n] = np.asarray(pose.get(n, head[n[3:]] if n.startswith("at:") else (0, 0, 0)), float) + v
@@ -342,6 +502,11 @@ def clip(armature, name, seconds, keys, loop=False, layer=None, planted=None):
                 elif b.parent and any(b.parent_recursive[k].name == upper for k in range(len(b.parent_recursive))):
                     follow(b)
 
+        made.append((turn, shift))
+
+    if springs:
+        _trail(made, bones, springs, loop, floor)
+    for f, (turn, shift) in enumerate(made):
         for b in bones:
             n, p = b.name, b.parent.name if b.parent else None
             full, above = np.eye(4), np.eye(4)
@@ -357,6 +522,16 @@ def clip(armature, name, seconds, keys, loop=False, layer=None, planted=None):
     if loop:
         for v in values.values():
             v[-1] = v[0]
+    for pose, order in ((start_pose, range(frames + 1)), (end_pose, range(frames, -1, -1))):
+        if pose:
+            for i, f in enumerate(order):
+                u = min(i / max(blend * FPS, 1), 1)
+                for n, v in values.items():
+                    v[f] = _mixed(v[f], np.asarray(pose[n], float), 1 - u * u * (3 - 2 * u))
+    for v in values.values():
+        for f in range(1, frames + 1):
+            if v[f, 3:] @ v[f - 1, 3:] < 0:
+                v[f, 3:] *= -1
 
     action = bpy.data.actions.new(name)
     action.use_fake_user = True

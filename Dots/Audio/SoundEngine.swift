@@ -3,9 +3,9 @@ import OSLog
 
 /// Everything that reaches the speaker:
 ///
-///     voices on the field ─┬───────────────┐
+///     sounds on the field ─┬───────────────┐
 ///                           └ send ─ hall ──┤
-///     voices in the interface ─────────────┼ limiter ─ output
+///     sounds in the interface ─────────────┼ limiter ─ output
 ///     music ─ filter ──────────────────────┤
 ///     ambience in menus, in a match ───────┘
 final class SoundEngine {
@@ -19,8 +19,8 @@ final class SoundEngine {
     private let music: SoundLoop
     private let menuBed: SoundLoop
     private let matchBed: SoundLoop
-    private var field: [Voice]
-    private var interface: [Voice]
+    private var field: [Channel]
+    private var interface: [Channel]
 
     private var takes: [Feedback.Sound: [AVAudioPCMBuffer]] = [:]
     private var lastTakes: [Feedback.Sound: AVAudioPCMBuffer] = [:]
@@ -32,10 +32,11 @@ final class SoundEngine {
     /// The filter's cutoff, in octaves, because that is how a sweep is heard.
     private var cutoff: Glide
     private var duck = Glide(value: 0)
-    private var duckEnd = ContinuousClock.now
+    private var ducks: [(level: Float, start: ContinuousClock.Instant, end: ContinuousClock.Instant)] = []
     private var mixing: Task<Void, Never>?
 
     private static let silence: Float = -60
+    private static let mostVoices = 3
     private static let open = log2(Float(20_000))
     private static let muffled = log2(Float(900))
 
@@ -85,8 +86,8 @@ final class SoundEngine {
         music = SoundLoop(in: engine, to: filter, format: format)
         menuBed = SoundLoop(in: engine, to: master, format: format)
         matchBed = SoundLoop(in: engine, to: master, format: format)
-        field = (0..<14).map { [engine] _ in Voice(in: engine, to: fieldBus, format: format) }
-        interface = (0..<3).map { [engine, master] _ in Voice(in: engine, to: master, format: format) }
+        field = (0..<20).map { [engine] _ in Channel(in: engine, to: fieldBus, format: format) }
+        interface = (0..<3).map { [engine, master] _ in Channel(in: engine, to: master, format: format) }
         applyMix()
     }
 
@@ -158,23 +159,43 @@ final class SoundEngine {
     }
 
     func play(_ sound: Feedback.Sound, after delay: TimeInterval = 0, rate: Float = 1) {
-        guard engine.isRunning, let take = nextTake(of: sound) else { return }
-        // No two fighters land quite alike. Sounds with a pitch of their own stay in tune.
-        let varies = [.stirBlack, .stirRed, .placeBlack, .placeRed, .lock, .snarl, .tap].contains(sound)
-        let speed = varies ? rate * .random(in: 0.97...1.03) : rate
-        let level: Float = varies ? .random(in: -2...0) : 0
-        // Uses the voice whose sound ended first, or is nearest its end.
-        func play(on voices: inout [Voice]) {
-            guard let index = voices.indices.min(by: { voices[$0].end < voices[$1].end }) else { return }
-            voices[index].play(take, for: sound, after: delay, rate: speed, level: level)
+        guard let take = nextTake(of: sound) else { return }
+        play(take, of: sound, after: delay, rate: rate)
+    }
+
+    /// Returns false if it isn't heard, because the engine rests or greater voices have the field.
+    @discardableResult
+    func play(
+        _ take: AVAudioPCMBuffer, of sound: Feedback.Sound, after delay: TimeInterval = 0, rate: Float = 1,
+        pan: Float = 0, distance: Float = 0
+    ) -> Bool {
+        guard engine.isRunning, makeRoom(for: sound) else { return false }
+        let speed = sound.varies ? rate * .random(in: 0.97...1.03) : rate
+        let level: Float = (sound.varies ? .random(in: -2...0) : 0) - 14 * distance
+        // Uses the channel whose sound ended first, or is nearest its end.
+        func play(on channels: inout [Channel]) {
+            guard let index = channels.indices.min(by: { channels[$0].end < channels[$1].end }) else { return }
+            channels[index].play(take, for: sound, after: delay, rate: speed, level: level, pan: pan)
         }
         if sound.isInterface { play(on: &interface) } else { play(on: &field) }
-        if let (level, duration) = sound.duck {
-            duck.target = level
-            duck.speed = 14
-            duckEnd = max(duckEnd, .now + .seconds(delay) + duration)
-            mix()
+        let start = ContinuousClock.now + .seconds(delay)
+        for duck in sound.ducks where distance < 0.5 {
+            ducks.append((duck.level, start + .seconds(duck.start), start + .seconds(duck.end)))
         }
+        if !ducks.isEmpty { mix() }
+        return true
+    }
+
+    /// A few voices at once are an army. More are noise, so the least of them gives way.
+    private func makeRoom(for sound: Feedback.Sound) -> Bool {
+        guard let rank = sound.voiceRank else { return true }
+        let speaking = field.indices.compactMap { index in
+            field[index].end > .now ? field[index].sound?.voiceRank.map { (index: index, rank: $0) } : nil
+        }
+        guard speaking.count >= Self.mostVoices else { return true }
+        guard let least = speaking.min(by: { $0.rank < $1.rank }), least.rank < rank else { return false }
+        field[least.index].fadeOut()
+        return true
     }
 
     func stop(_ sound: Feedback.Sound) {
@@ -183,8 +204,8 @@ final class SoundEngine {
 
     /// Drops what was going to play later, such as a result after leaving the match.
     func cancelUpcoming() {
-        for voice in field where voice.start > .now { voice.player.stop() }
-        duckEnd = .now
+        for channel in field where channel.start > .now { channel.player.stop() }
+        ducks = []
     }
 
     // MARK: Running
@@ -211,7 +232,7 @@ final class SoundEngine {
     func pause() {
         isRunning = false
         // Anything half played would otherwise finish on the way back in.
-        for voice in field + interface { voice.player.stop() }
+        for channel in field + interface { channel.player.stop() }
         for loop in [music, menuBed, matchBed] {
             loop.pause()
             loop.level.value = Self.silence
@@ -263,10 +284,10 @@ final class SoundEngine {
                 let now = ContinuousClock.now
                 let step = min(Float((now - last) / .seconds(1)), 0.1)
                 last = now
-                if duck.target < 0, now >= duckEnd {
-                    duck.target = 0
-                    duck.speed = 1.8
-                }
+                ducks.removeAll { $0.end <= now }
+                duck.target = ducks.filter { $0.start <= now }.map(\.level).min() ?? 0
+                // Out of the way at once, and back without being noticed.
+                duck.speed = duck.target < duck.value ? 14 : ducks.isEmpty ? 1.8 : 14
                 for loop in [music, menuBed, matchBed] {
                     loop.level.advance(by: step)
                     if loop.level.isSettled, loop.level.target == Self.silence { loop.pause() }
@@ -274,7 +295,7 @@ final class SoundEngine {
                 duck.advance(by: step)
                 cutoff.advance(by: step)
                 applyMix()
-                isMoving = duck.target < 0 || !duck.isSettled || !cutoff.isSettled
+                isMoving = !ducks.isEmpty || !duck.isSettled || !cutoff.isSettled
                     || [music, menuBed, matchBed].contains { !$0.level.isSettled }
             }
             mixing = nil
@@ -310,7 +331,7 @@ nonisolated struct Glide {
 }
 
 /// Plays one sound at a time, at its own speed and level.
-private struct Voice {
+private struct Channel {
     let player = AVAudioPlayerNode()
     private(set) var sound: Feedback.Sound?
     private(set) var start = ContinuousClock.now
@@ -326,13 +347,16 @@ private struct Voice {
     }
 
     mutating func play(
-        _ take: AVAudioPCMBuffer, for sound: Feedback.Sound, after delay: TimeInterval, rate: Float, level: Float
+        _ take: AVAudioPCMBuffer, for sound: Feedback.Sound, after delay: TimeInterval, rate: Float, level: Float,
+        pan: Float
     ) {
         self.sound = sound
         start = .now + .seconds(delay)
         end = start + .seconds(Double(take.frameLength) / take.format.sampleRate / Double(rate))
         speed.rate = rate
         volume.outputVolume = pow(10, level / 20)
+        // Never all the way to one ear.
+        volume.pan = 0.7 * min(max(pan, -1), 1)
         // Stopping first gives the player a fresh timeline to start at the exact moment.
         player.stop()
         player.scheduleBuffer(take, at: nil, options: [], completionHandler: nil)

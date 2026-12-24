@@ -200,9 +200,9 @@ struct BoardCameraTests {
         }
         // It holds for 0.4 seconds.
         for time in [0.33, 0.5, 0.71] {
-            #expect(abs(closeness(1, at: time) - 0.085) < 0.001)
-            #expect(abs(closeness(4, at: time) - 0.13) < 0.001)
-            #expect(abs(closeness(9, at: time) - 0.13) < 0.001)
+            #expect(abs(closeness(1, at: time) - 0.1) < 0.001)
+            #expect(abs(closeness(4, at: time) - 0.145) < 0.001)
+            #expect(abs(closeness(9, at: time) - 0.145) < 0.001)
         }
         #expect(closeness(4, at: 1.2) < 0.1)
         #expect(closeness(4, at: 2) == 0)
@@ -323,7 +323,7 @@ struct BoardCameraTests {
         #expect(!camera.isMoving)
         #expect(camera.pose.focus == SIMD2(9, 9))
         camera.lean(towards: .zero, prisoners: 1)
-        camera.shake()
+        camera.jolt = EffectPlayer.Jolt(shake: 0.05, push: 0.1, spot: SIMD2(1, 1))
         camera.release(at: SIMD2(195, 422), velocity: SIMD2(2_000, 0))
         let still = camera.sight
         camera.advance(by: 0.3)
@@ -353,6 +353,11 @@ struct BoardStageTests {
             stage.show(board, acceptsMoves: true)
             stage.advance(by: 0.02)
         }
+    }
+
+    /// Lets a skill come to its blow, when the board starts to change.
+    private func waitForBlow(_ stage: BoardStage) {
+        for _ in 0..<8 { stage.advance(by: BoardTiming.cast / 8) }
     }
 
     private func cell(_ column: Int, _ row: Int, on stage: BoardStage) -> (a: SIMD4<Float>, b: SIMD4<Float>) {
@@ -522,8 +527,9 @@ struct BoardStageTests {
         play(capture, on: &board, stage: stage)
         stage.finishMovements()
         board.use(.bomb, at: Point(column: 1, row: -1))
-        stage.showBox(around: Point(column: 1, row: -1), turning: false)
+        stage.use(.bomb, by: board.current, at: Point(column: 1, row: -1))
         stage.show(board, acceptsMoves: true)
+        waitForBlow(stage)
         #expect(board.captures.isEmpty)
         #expect(ground(-1, 0, on: stage).x == 3, "it fades before it goes")
         stage.advance(by: 0.05)
@@ -555,8 +561,9 @@ struct BoardStageTests {
         play([(0, -1), (4, 4)], on: &board, stage: stage)
         stage.finishMovements()
         board.use(.twist, at: Point(column: 0, row: 0))
-        stage.showBox(around: Point(column: 0, row: 0), turning: true)
+        stage.use(.twist, by: board.current, at: Point(column: 0, row: 0))
         stage.show(board, acceptsMoves: true)
+        waitForBlow(stage)
         // The maps already hold the end, so no stone falls or fades.
         #expect(cell(0, -1, on: stage).a == .zero)
         #expect(cell(1, 0, on: stage).a == SIMD4(1, 1, 0, 0))
@@ -626,7 +633,7 @@ struct BoardStageTests {
                 if pick(2) == 0, board.status(of: skill) == .ready {
                     let target = targets.isEmpty ? nil : targets[pick(targets.count)]
                     board.use(skill, at: target)
-                    if let target, skill.affectsBox { stage.showBox(around: target, turning: skill == .twist) }
+                    stage.use(skill, by: board.current, at: target)
                     stage.show(board, acceptsMoves: true)
                     for _ in 0..<pick(4) { stage.advance(by: 0.03) }
                 }
@@ -1092,8 +1099,9 @@ struct BoardStageTests {
         play(capture, on: &board, stage: stage)
         stage.finishMovements()
         board.use(.bomb, at: Point(column: 1, row: -1))
-        stage.showBox(around: Point(column: 1, row: -1), turning: false)
+        stage.use(.bomb, by: board.current, at: Point(column: 1, row: -1))
         stage.show(board, acceptsMoves: true)
+        waitForBlow(stage)
         stage.finishMovements()
         let prisoner = board.dot(at: Point(column: 0, row: 0)) == nil ? nil : unit(0, 0, on: stage)
         #expect(prisoner?.state.x ?? 0 == 0)
@@ -1121,13 +1129,14 @@ struct BoardStageTests {
         var board = Board(target: 50, skills: [.twist])
         play([(0, -1), (9, 9)], on: &board, stage: stage)
         stage.finishMovements()
-        let before = try #require(unit(0, -1, on: stage))
         board.use(.twist, at: Point(column: 0, row: 0))
-        stage.showBox(around: Point(column: 0, row: 0), turning: true)
+        stage.use(.twist, by: board.current, at: Point(column: 0, row: 0))
         stage.show(board, acceptsMoves: true)
+        waitForBlow(stage)
         let start = try #require(stage.units().first { abs($0.instance.place.x) < 2 }?.instance)
         #expect(isClose(SIMD2(start.place.x, start.place.z), SIMD2(0, -1)))
-        #expect(isClose(way(start), way(before)))
+        // It casts the skill itself, so it looks at the middle of the box.
+        #expect(isClose(way(start), SIMD2(0, 1)))
         stage.finishMovements()
         #expect(unit(1, 0, on: stage) != nil)
     }
@@ -1704,7 +1713,7 @@ struct BoardStageTests {
         stage.finishMovements()
         #expect(cell(3, 3, on: stage).a == SIMD4(2, 1, 0, 0))
         board.use(.twist, at: Point(column: 0, row: 0))
-        stage.showBox(around: Point(column: 0, row: 0), turning: true)
+        stage.use(.twist, by: board.current, at: Point(column: 0, row: 0))
         stage.show(board, acceptsMoves: true)
         #expect(stage.uniforms(width: 1, height: 1, quality: 2, seed: 0).twist == .zero)
         #expect(cell(1, 0, on: stage).a == SIMD4(1, 0, 0, 0))
@@ -1721,7 +1730,7 @@ struct BoardStageTests {
     }
 
     @Test func uniformsMatchTheLayoutOfTheShader() {
-        #expect(MemoryLayout<BoardUniforms>.stride == 24 * 16)
+        #expect(MemoryLayout<BoardUniforms>.stride == 37 * 16)
         #expect(MemoryLayout<BoardUniforms>.offset(of: \.lens) == 64)
         #expect(MemoryLayout<BoardUniforms>.offset(of: \.viewProjection) == 80)
         #expect(MemoryLayout<BoardUniforms>.offset(of: \.time) == 208)

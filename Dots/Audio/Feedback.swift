@@ -50,15 +50,45 @@ final class Feedback {
         case clone, devour, ghost, double, bomb, wall, twist, bounty, suicide
         // Between places.
         case enter, leave, keeper
+        // Voices. `Voice` says who speaks with which.
+        case roarBlack = "roar-black"
+        case roarRavener = "roar-ravener"
+        case roarBrute = "roar-brute"
+        case roarMaw = "roar-maw"
+        case roarGiant = "roar-giant"
+        case roarLord = "roar-lord"
+        case deathBlack = "death-black"
+        case deathRed = "death-red"
+        case hurtBlack = "hurt-black"
+        case hurtRed = "hurt-red"
+        case wakeBlack = "wake-black"
+        case wakeRed = "wake-red"
+        case growlBlack = "growl-black"
+        case growlRed = "growl-red"
+        case effortBlack = "effort-black"
+        /// Two blows of steel on a shield, 0.13 s and 0.27 s in.
+        case shieldBeat = "shield-beat"
+        /// A dead body and all it wears hitting the ground.
+        case fallBlack = "fall-black"
+        case fallRed = "fall-red"
+        /// A whole side at once, when it closes a ring.
+        case rallyBlack = "rally-black"
+        case rallyRed = "rally-red"
+        /// Stone climbing one body.
+        case petrify
 
-        /// Sounds heard every turn have several takes, so they don't grow tiresome.
+        /// Sounds heard often have several takes, so they don't grow tiresome.
         var files: [String] {
-            switch self {
-            case .placeBlack, .placeRed: (1...4).map { "\(rawValue)-\($0)" }
-            case .lock, .snarl: (1...3).map { "\(rawValue)-\($0)" }
-            case .stirBlack, .stirRed: (1...2).map { "\(rawValue)-\($0)" }
-            default: [rawValue]
+            let takes = switch self {
+            case .roarBlack: 6
+            case .placeBlack, .placeRed, .deathBlack, .deathRed, .growlRed, .effortBlack: 4
+            case .lock, .snarl, .hurtBlack, .hurtRed, .roarLord, .petrify: 3
+            case .stirBlack, .stirRed, .roarRavener, .roarBrute, .roarMaw: 2
+            case .wakeBlack, .wakeRed, .growlBlack, .rallyBlack, .rallyRed: 2
+            case .shieldBeat, .fallBlack, .fallRed: 2
+            default: 1
             }
+            return takes == 1 ? [rawValue] : (1...takes).map { "\(rawValue)-\($0)" }
         }
 
         /// Buttons sound close to the ear. Everything else happens out on the field.
@@ -69,19 +99,40 @@ final class Feedback {
             }
         }
 
-        /// How far the music steps back, in decibels, and for how long.
-        var duck: (level: Float, duration: Duration)? {
+        /// When and how far the music steps back, in seconds from the start of the sound and decibels.
+        var ducks: [Duck] {
             switch self {
-            case .captureBlack, .captureRed: (-7, .seconds(1.3))
+            case .captureBlack, .captureRed: [Duck(to: -7, from: 0, until: 1.3)]
             // The silence after the stone has closed is the point.
-            case .captured: (-16, .seconds(2.2))
-            case .bomb: (-8, .seconds(0.9))
-            case .matchPoint: (-6, .seconds(1.6))
-            case .timeout: (-4, .seconds(0.5))
-            case .win: (-10, .seconds(3.2))
-            case .lose: (-14, .seconds(3.6))
-            case .keeper: (-6, .seconds(2.4))
-            default: nil
+            case .captured: [Duck(to: -16, from: 0, until: 2.2)]
+            // Everything is drawn in, and for one beat there is nothing at all.
+            case .bomb:
+                [Duck(to: -30, from: 0.05, until: BoardTiming.cast), Duck(to: -9, from: BoardTiming.cast, until: 1.5)]
+            case .devour, .twist, .suicide, .ghost: [Duck(to: -4, from: 0.1, until: 1)]
+            case .matchPoint: [Duck(to: -6, from: 0, until: 1.6)]
+            case .timeout: [Duck(to: -4, from: 0, until: 0.5)]
+            case .win: [Duck(to: -10, from: 0, until: 3.2)]
+            case .lose: [Duck(to: -14, from: 0, until: 3.6)]
+            case .keeper: [Duck(to: -6, from: 0, until: 2.4)]
+            case .roarGiant, .roarLord: [Duck(to: -8, from: 0.3, until: 1.8)]
+            case .roarBlack, .roarRavener, .roarBrute, .roarMaw: [Duck(to: -4, from: 0.35, until: 1)]
+            default: []
+            }
+        }
+
+        /// Whether the hand feels the sound's own shape: every surge of a roar or a blast.
+        var rumbles: Bool {
+            switch self {
+            case .roarBlack, .roarRavener, .roarBrute, .roarMaw, .roarGiant, .roarLord, .bomb, .lose: true
+            default: false
+            }
+        }
+
+        /// No two fighters sound quite alike. Sounds with a pitch of their own stay in tune.
+        var varies: Bool {
+            switch self {
+            case .tap, .stirBlack, .stirRed, .placeBlack, .placeRed, .lock, .snarl, .petrify, .fallBlack, .fallRed: true
+            default: voiceRank != nil
             }
         }
 
@@ -92,6 +143,19 @@ final class Feedback {
             case .clone, .devour, .ghost, .double, .bomb, .wall, .twist, .bounty, .suicide: true
             default: false
             }
+        }
+    }
+
+    /// The music making room, in seconds and decibels.
+    nonisolated struct Duck {
+        let level: Float
+        let start: TimeInterval
+        let end: TimeInterval
+
+        init(to level: Float, from start: TimeInterval, until end: TimeInterval) {
+            self.level = level
+            self.start = start
+            self.end = end
         }
     }
 
@@ -118,6 +182,7 @@ final class Feedback {
 
     private var sounds: SoundEngine?
     private let haptics = Haptics()
+    private var lastCast: ContinuousClock.Instant?
     private var isActive = false
     private var observers: Set<AnyCancellable> = []
 
@@ -149,14 +214,49 @@ final class Feedback {
         case .placeBlack, .placeRed:
             play(sound == .placeBlack ? .stirBlack : .stirRed, after: 0)
             play(sound, after: BoardTiming.fall)
+        case .freed:
+            // A skill that frees someone has to strike first.
+            let isBySkill = lastCast.map { .now - $0 < .milliseconds(100) } ?? false
+            play(sound, after: isBySkill ? BoardTiming.cast : 0)
         default: play(sound, after: 0)
         }
     }
 
-    private func play(_ sound: Sound, after delay: TimeInterval) {
+    /// Lets a fighter be heard. Call it as the clip starts, as often as clips do: only the few that
+    /// matter most are played, and never the same take twice in a row.
+    /// - Parameters:
+    ///   - pan: Where on screen, from -1 on the left to 1 on the right.
+    ///   - distance: 0 right in front of the camera, 1 at the edge of hearing.
+    func voice(_ voice: Voice, of model: UnitModel?, pan: Float = 0, distance: Float = 0) {
+        guard let (sound, rate) = model.flatMap(voice.sound),
+              voice.chance == 1 || .random(in: 0..<1) < voice.chance
+        else { return }
+        let distance = min(max(distance, 0), 1)
+        // A smaller body's roar runs faster and would break out too early.
+        let delay = voice == .roar ? max(0, BoardTiming.cast * Double(1 - 1 / rate)) : 0
+        guard play(sound, after: delay, rate: rate, pan: pan, distance: distance) else { return }
+        if let (sound, delay) = model.flatMap(voice.body) {
+            play(sound, after: delay, pan: pan, distance: distance)
+        }
+    }
+
+    /// Returns false for a voice that greater ones left no room for. Then the hand doesn't feel it either.
+    @discardableResult
+    private func play(
+        _ sound: Sound, after delay: TimeInterval, rate: Float = 1, pan: Float = 0, distance: Float = 0
+    ) -> Bool {
         if sound.endsTurnClock { stop(.hurry) }
-        if UserDefaults.standard.isOn(StorageKey.sounds) { sounds?.play(sound, after: delay) }
-        if UserDefaults.standard.isOn(StorageKey.haptics) { haptics.play(sound, after: delay) }
+        let take = nextTake(of: sound)
+        if UserDefaults.standard.isOn(StorageKey.sounds), let take {
+            let isHeard = sounds?.play(take, of: sound, after: delay, rate: rate, pan: pan, distance: distance)
+            if isHeard == false, sound.voiceRank != nil { return false }
+        }
+        // What is far away is heard, not felt.
+        if UserDefaults.standard.isOn(StorageKey.haptics), distance < 0.5 {
+            haptics.play(sound, after: delay)
+            if sound.rumbles, let take { haptics.rumble(Envelope(of: take, rate: rate), like: sound, after: delay) }
+        }
+        return true
     }
 
     func play(_ skill: Skill) {
@@ -171,11 +271,13 @@ final class Feedback {
         case .bounty: .bounty
         case .suicide: .suicide
         }
+        lastCast = .now
         play(sound)
     }
 
     /// The closing fighter lands and the ring tightens as the captured turn to stone one by one. Then
-    /// the ground changes hands: it mends for the Vigil, and splits and burns for the Brood.
+    /// the ground changes hands: it mends for the Vigil, splits and burns for the Brood, and the whole
+    /// side is heard.
     /// Announces a match point too.
     /// - Parameter isPlaced: Whether a placed fighter closed the ring. A skill has its own sound.
     func play(_ impact: Impact, isLoss: Bool, isPlaced: Bool) {
@@ -200,8 +302,11 @@ final class Feedback {
             for (index, time) in timing.dims.enumerated() {
                 // Each a little higher than the last, so the ring is heard to tighten.
                 sounds?.play(isVigil ? .lock : .snarl, after: time, rate: 1 + 0.03 * Float(index))
+                // Three bodies turning to stone are as much as anyone can tell apart.
+                if index < 3 { sounds?.play(.petrify, after: time) }
             }
             sounds?.play(isVigil ? .captureBlack : .captureRed, after: timing.hit)
+            sounds?.play(isVigil ? .rallyBlack : .rallyRed, after: timing.hit)
             if isLoss { sounds?.play(.captured, after: timing.hit) }
         }
         if UserDefaults.standard.isOn(StorageKey.haptics) {

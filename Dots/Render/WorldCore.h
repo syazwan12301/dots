@@ -105,6 +105,19 @@ struct BoardUniforms {
     float4 access;
     float4 capture;
     float4 pool;
+    float4 dim;
+    float4 lamp0;
+    float4 lamp1;
+    float4 lamp2;
+    float4 lamp3;
+    float4 lamp4;
+    float4 lamp5;
+    float4 tint0;
+    float4 tint1;
+    float4 tint2;
+    float4 tint3;
+    float4 tint4;
+    float4 tint5;
 };
 
 #ifndef __METAL_VERSION__
@@ -324,6 +337,8 @@ FN float3 skyLight(float3 d, float blur, WORLD_ARGS) {
 
 // While a ring closes, the rest of the board falls dark and grey for half a second.
 FN float3 hushed(float3 color, float2 at, WORLD_ARGS) {
+    // Before a great blow the surroundings lose their light, so that it looks bright.
+    if (U.dim.w > 0.0) { color *= 1.0 - 0.80 * U.dim.w * smoothstep(U.dim.z, U.dim.z + 2.5, length(at - U.dim.xy)); }
     float age = U.capture.w;
     if (age < 0.0 || age > 1.1) { return color; }
     float held = smoothstep(0.0, 0.12, age) * (1.0 - smoothstep(0.5, 1.1, age));
@@ -436,6 +451,44 @@ FN float sunShadow(float3 world, float3 n, WORLD_ARGS) {
     return light / float(taps);
 }
 
+// Light from the effects at a spot in the air, from every side. `soft` keeps what is close to a lamp from burning out.
+FN float3 fxLamp(float3 p, float4 lamp, float4 tint, float soft) {
+    float3 to = lamp.xyz - p;
+    float squared = dot(to, to);
+    float window = clamp(1.0 - squared / max(lamp.w * lamp.w, 0.001), 0.0, 1.0);
+    return tint.rgb * window * window / (squared + soft);
+}
+
+FN float3 fxLamps(float3 p, WORLD_ARGS) {
+    float3 light = float3(0.0);
+    if (U.lamp0.w <= 0.0) { return light; }
+    light += fxLamp(p, U.lamp0, U.tint0, 1.10);
+    if (U.lamp1.w <= 0.0) { return light; }
+    light += fxLamp(p, U.lamp1, U.tint1, 1.10);
+    if (U.lamp2.w <= 0.0) { return light; }
+    light += fxLamp(p, U.lamp2, U.tint2, 1.10) + fxLamp(p, U.lamp3, U.tint3, 1.10);
+    if (U.lamp4.w <= 0.0) { return light; }
+    return light + fxLamp(p, U.lamp4, U.tint4, 1.10) + fxLamp(p, U.lamp5, U.tint5, 1.10);
+}
+
+// The same on a surface. It wraps a little round the edge, as the light of a cloud of fire would.
+FN float3 fxLampOn(float3 p, float3 n, float4 lamp, float4 tint) {
+    float3 to = lamp.xyz - p;
+    return fxLamp(p, lamp, tint, 0.30) * clamp(dot(n, to) / sqrt(dot(to, to) + 0.001) * 0.85 + 0.15, 0.0, 1.0);
+}
+
+FN float3 fxLampsOn(float3 p, float3 n, WORLD_ARGS) {
+    float3 light = float3(0.0);
+    if (U.lamp0.w <= 0.0) { return light; }
+    light += fxLampOn(p, n, U.lamp0, U.tint0);
+    if (U.lamp1.w <= 0.0) { return light; }
+    light += fxLampOn(p, n, U.lamp1, U.tint1);
+    if (U.lamp2.w <= 0.0) { return light; }
+    light += fxLampOn(p, n, U.lamp2, U.tint2) + fxLampOn(p, n, U.lamp3, U.tint3);
+    if (U.lamp4.w <= 0.0) { return light; }
+    return light + fxLampOn(p, n, U.lamp4, U.tint4) + fxLampOn(p, n, U.lamp5, U.tint5);
+}
+
 // Light from the fighters on the nine nearest squares, and how much of the sky they
 // hide. `own` is left out: a fighter doesn't light itself.
 FN float3 nearbyLight(float3 p, float3 n, int2 own, OUT(float) open, WORLD_ARGS) {
@@ -490,7 +543,7 @@ FN float3 nearbyLight(float3 p, float3 n, int2 own, OUT(float) open, WORLD_ARGS)
         float3 to = float3(0.6, 4.2, -34.0) - p;
         light += U.hero.x * float3(1.0, 0.33, 0.085) * 1.5 * clamp(dot(n, normalize(to)) + 0.04, 0.0, 1.0);
     }
-    return light;
+    return light + fxLampsOn(p, n, WORLD_PASS);
 }
 
 // How much of the battle's light reaches a point: 1 near the fighters, 0 six squares away.
@@ -644,10 +697,27 @@ FN UnitPoint skinUnit(float3 position, float2 normal, float2 tangent, float2 uv,
                       tangentSide(tangent), uv, place, pose, state, look, WORLD_PASS);
 }
 
+FN float3 tumbled(float3 p, float2 angles) {
+    float s = sin(angles.x);
+    float c = cos(angles.x);
+    float3 q = float3(p.x, p.y * c - p.z * s, p.z * c + p.y * s);
+    s = sin(angles.y);
+    c = cos(angles.y);
+    return float3(q.x * c - q.y * s, q.y * c + q.x * s, q.z);
+}
+
 FN UnitPoint placeProp(float3 position, float2 normal, float2 tangent, float2 uv, float4 place, float4 pose,
                        float4 state, float4 look, WORLD_ARGS) {
-    return placeModel(position, unpackOctahedral(normal), unpackOctahedral(tangent), tangentSide(tangent), uv,
-                      place, pose, state, look, WORLD_PASS);
+    float3 p = position;
+    float3 n = unpackOctahedral(normal);
+    float3 t = unpackOctahedral(tangent);
+    if (pose.x != 0.0 || pose.y != 0.0) {
+        // Flying pieces tumble: round their own x, then round their own z.
+        p = tumbled(p, pose.xy);
+        n = tumbled(n, pose.xy);
+        t = tumbled(t, pose.xy);
+    }
+    return placeModel(p, n, t, tangentSide(tangent), uv, place, pose, state, look, WORLD_PASS);
 }
 
 FN float4 shadowPoint(float3 world, WORLD_ARGS) {
@@ -656,10 +726,21 @@ FN float4 shadowPoint(float3 world, WORLD_ARGS) {
 
 // MARK: - Fighters: shading
 
+// How far a point is from the hem of what has crumbled: below 0 it is gone. Heads go first, in flakes.
+FN float unitMargin(UnitPoint p) {
+    float grain = noise3(p.local * 9.0 + p.look.y * 20.0) * 0.42 + noise3(p.local * 27.0 + p.look.y * 7.0) * 0.16
+        + clamp(p.local.y / 1.2, 0.0, 1.0) * 0.42;
+    return p.state.w * 1.12 - 0.06 - grain;
+}
+
 // 0 where a fighter has not arrived yet or has already crumbled.
 FN float unitCoverage(UnitPoint p) {
-    float grain = noise3(p.local * 11.0 + p.look.y * 20.0) * 0.55 + clamp(p.local.y / 1.2, 0.0, 1.0) * 0.45;
-    return clamp((p.state.w * 1.12 - 0.06 - grain) * 9.0 + 0.5, 0.0, 1.0);
+    return clamp(unitMargin(p) * 9.0 + 0.5, 0.0, 1.0);
+}
+
+// Thin lines where two halves of a noise meet: cracks through a body.
+FN float veins(float3 p) {
+    return smoothstep(0.050, 0.008, abs(noise3(p * 7.0) - 0.5)) * smoothstep(0.36, 0.52, noise3(p * 3.1 + 11.0));
 }
 
 FN float3 mapNormal(UnitPoint p, float3 texel) {
@@ -703,11 +784,20 @@ FN float4 shadeUnit(UnitPoint p, SURFACE_ARGS) {
         : smoothstep(-0.11 * resting, mix(0.05, 0.12, resting), height - p.local.y));
     float living = 1.0 - stone;
     float3 front = float3(0.0);
-    if (p.state.x > 0.001 && p.state.x < 0.999) {
-        float away = (p.local.y - height) / 0.010;
-        // Whoever closed the ring lends the light.
-        front = (isVigil ? molten(0.95) : CORONA * 2.4) * exp(-away * away) * smoothstep(0.30, 0.62, noise3(p.local * 21.0)) * (1.0 - resting);
+    if (p.state.x > 0.001 && resting < 0.999 && (p.state.x < 0.999 || flash > 0.0)) {
+        // Whoever closed the ring lends the light. Cracks run ahead of the stone and cool behind it.
+        // A flash on a body of stone lights them all: something inside wants out.
+        float away = p.local.y - height;
+        float moving = p.state.x < 0.999 ? 1.0 : 0.0;
+        float edge = exp(-away * away / 0.0002) * smoothstep(0.22, 0.55, noise3(p.local * 21.0)) * moving;
+        float crack = veins(p.local + p.look.y * 9.0);
+        float near = max((away > 0.0 ? exp(-away * 10.0) : 0.8 * exp(away * 5.0)) * moving, min(flash, 1.0) * (1.0 - moving));
+        float heat = max(edge, crack * near);
+        front = (isVigil ? molten(0.35 + 0.65 * heat) * 1.3 : CORONA * 2.6 * heat) * heat * (1.0 - resting);
     }
+    // From 1 to 2 a flash is a blow: for a moment the body is white-hot metal.
+    float blow = clamp(p.look.z - 1.0, 0.0, 1.0) * (1.0 - 0.65 * U.access.z);
+    flash = min(flash, 1.0);
 
     float facing = clamp(dot(s.normal, v), 0.0, 1.0);
     float rim = 1.0 - facing;
@@ -763,6 +853,7 @@ FN float4 shadeUnit(UnitPoint p, SURFACE_ARGS) {
     float3 glow = p.glow * (isVigil ? 1.0 : 0.55 / (1.0 + 2.5 * flash));
     float3 lit = lightSurface(s, p.world, shadow, glow, WORLD_PASS) + front;
     lit += (isVigil ? CORONA * 0.45 * rim * rim * rim : EMBER * 2.4 * rim * rim * rim) * flash * flash * living;
+    if (blow > 0.0) { lit = mix(lit, float3(1.0, 0.86, 0.66) * (0.9 + 5.0 * rim * rim + 3.0 * s.albedo), blow); }
     lit = mix(lit, float3(0.36, 0.35, 0.33), U.access.x * stone * smoothstep(0.62, 0.82, rim));
 
     lit *= 1.0 - 0.75 * sunk;
@@ -772,8 +863,12 @@ FN float4 shadeUnit(UnitPoint p, SURFACE_ARGS) {
     // Arriving and leaving: the body gathers from sparks, or falls to them.
     float cover = p.state.w >= 0.999 ? 1.0 : unitCoverage(p);
     if (p.state.w < 0.999) {
-        // In the menus' dusk a little of that light goes a long way.
-        lit += (isVigil ? CORONA * 2.0 : molten(0.9)) * living * smoothstep(1.0, 0.55, cover) * mix(1.0, 0.12, U.hero.x);
+        // The hem burns, and what it reaches next is already black. In the menus' dusk a little of that light goes a long way.
+        float margin = max(unitMargin(p), 0.0);
+        float hem = exp(-margin * 34.0) * mix(1.0, 0.12, U.hero.x);
+        lit *= mix(1.0, smoothstep(0.0, 0.24, margin), 0.85);
+        // Stone falls to dust and has no fire left.
+        lit += (isVigil ? mix(CORONA, float3(1.0), hem) * 3.2 : molten(0.30 + 0.75 * hem) * 1.9) * hem * (0.10 + 0.90 * living);
     }
     return float4(addAir(lit, p.world, WORLD_PASS), cover);
 }
@@ -789,6 +884,11 @@ FN float4 shadeProp(UnitPoint p, SURFACE_ARGS) {
     s.metal = orm.z;
     s.front = 0.70;
     s.emission = molten(color.a) * 1.6;
+    if (p.look.w > 0.0) {
+        // Torn out of a blast: white at the edges first, last in the hollows.
+        float glow = p.look.w * (0.45 + 0.75 * noise3(p.local * 26.0 + p.look.y * 20.0));
+        s.emission += molten(glow) * 2.6 * smoothstep(0.02, 0.12, p.look.w);
+    }
     float ash = smoothstep(0.55, 0.95, s.normal.y + 0.4 * (noise3(p.world * 6.0) - 0.5));
     s.albedo = mix(s.albedo, float3(0.16, 0.155, 0.15), ash * 0.45);
     s.rough = mix(s.rough, 0.95, ash * 0.6);
@@ -1460,5 +1560,7 @@ FN float3 finishFrame(float3 hdr, float3 bloom, float2 uv, float4 lens, float4 t
     float middle = dot(encoded, float3(0.3, 0.6, 0.1));
     return clamp(encoded + grain * 0.016 * (1.0 - 0.6 * middle) * (1.0 - access.x), float3(0.0), float3(1.0));
 }
+
+#include "FxCore.h"
 
 #endif

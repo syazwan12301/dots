@@ -72,8 +72,15 @@ nonisolated struct Piece: Equatable, Sendable {
     private var crumbled = Track(0)
     /// Whether a wall is pushing up through the ground, rather than fading in.
     private var rises = false
+    /// When it was last struck, and since when it has been breaking out of its stone.
+    private var struck: Double?
+    private var waking: Double?
     /// When its weight last hit the ground.
     private var impact: Double?
+    /// Its claim to the square, which it gives up the moment it falls.
+    private var claim = Track(1)
+    /// Where it leaps from, and when, if another one like it sends it out.
+    private var source: (spot: SIMD2<Double>, time: Double)?
     /// What it is turning into, and when.
     private var next: (kind: Kind, model: UnitModel, time: Double)?
     /// Where it looks after a glance, and from when.
@@ -82,11 +89,20 @@ nonisolated struct Piece: Equatable, Sendable {
     /// How deep a wall starts, and how far the Brood is dragged down.
     private static let wallDepth = 1.45
     private static let sinkDepth = 0.35
+    /// How far whoever is devoured goes down.
+    private static let maw = 0.8
+    /// How long a fighter lies there before it dissolves.
+    private static let fallen = 0.95
+    /// How long cracks spread in the stone before a freed fighter breaks out.
+    private static let cracking = 0.25
+    /// How long a blow leaves a body white-hot.
+    private static let glow = 0.12
 
     static func == (a: Piece, b: Piece) -> Bool {
         a.kind == b.kind && a.model == b.model && a.seed == b.seed && a.isLeaving == b.isLeaving && a.motion == b.motion
             && a.presence == b.presence && a.turn == b.turn && a.linked == b.linked && a.captured == b.captured
-            && a.ghost == b.ghost && a.bounty == b.bounty && a.sunk == b.sunk && a.crumbled == b.crumbled && a.impact == b.impact && a.next?.time == b.next?.time
+            && a.ghost == b.ghost && a.bounty == b.bounty && a.sunk == b.sunk && a.crumbled == b.crumbled && a.impact == b.impact && a.struck == b.struck && a.waking == b.waking && a.claim == b.claim
+            && a.source?.time == b.source?.time && a.next?.time == b.next?.time
             && a.nextTurn?.angle == b.nextTurn?.angle && a.nextTurn?.time == b.nextTurn?.time
     }
 
@@ -125,10 +141,35 @@ nonisolated struct Piece: Equatable, Sendable {
         impact = time + BoardTiming.rise
     }
 
-    mutating func leave(at time: Double, quickly: Bool) {
+    /// Steps out of another one as a spectre, and is solid by the time it lands.
+    mutating func leap(from spot: SIMD2<Double>, at time: Double) {
+        arrive(at: time)
+        source = (spot, time)
+    }
+
+    enum Exit {
+        /// Fades.
+        case dissolve
+        /// Falls dead, and then dissolves.
+        case fall
+        /// Bursts into pieces.
+        case shatter
+    }
+
+    mutating func leave(at time: Double, by exit: Exit, clips: UnitClips = .standard) {
         isLeaving = true
-        presence.go(to: 0, at: time, over: quickly ? 0.18 : 0.45)
-        if quickly { impact = time }
+        claim.go(to: 0, at: time, over: 0.25)
+        switch exit {
+        case .fall where clips.has(.die):
+            struck = time
+            motion.play(.die, at: time, blend: 0.1)
+            presence.go(to: 0, at: time + Self.fallen, over: 0.7)
+        case .fall, .dissolve:
+            presence.go(to: 0, at: time, over: 0.45)
+        case .shatter:
+            presence.go(to: 0, at: time, over: 0.1)
+            impact = time
+        }
     }
 
     /// Goes out, and comes back as the other player's.
@@ -150,8 +191,20 @@ nonisolated struct Piece: Equatable, Sendable {
     /// Turns to stone from the feet up, or comes back to life.
     mutating func setCaptured(_ isCaptured: Bool, at time: Double, clips: UnitClips) {
         guard isCaptured != self.isCaptured else { return }
-        captured.go(to: isCaptured ? 1 : 0, at: time, over: 0.4)
-        if isCaptured { motion.freeze(at: time + 0.12) } else { motion.thaw(at: time, clips: clips) }
+        waking = nil
+        if isCaptured {
+            struck = time
+            captured.go(to: 1, at: time, over: 0.5)
+            motion.petrify(at: time, clips: clips)
+        } else if clips.has(.wake) {
+            // The stone cracks before it falls away.
+            waking = time
+            captured.go(to: 0, at: time + Self.cracking, over: 0.35)
+            motion.thaw(at: time, clips: clips)
+        } else {
+            captured.go(to: 0, at: time, over: 0.4)
+             motion.thaw(at: time, clips: clips)
+        }
     }
 
     /// Part of a ring from some time on.
@@ -160,7 +213,9 @@ nonisolated struct Piece: Equatable, Sendable {
         motion.setLinked(isLinked, at: time)
     }
 
-    mutating func play(_ clip: UnitClip.Name, at time: Double) { motion.play(clip, at: time) }
+    mutating func play(_ clip: UnitClip.Name, at time: Double, blend: Double = 0.2) {
+        motion.play(clip, at: time, blend: blend)
+    }
     mutating func stopCheering(at time: Double) {
         if motion.clip == .cheer { motion.rest(at: time) }
     }
@@ -192,8 +247,14 @@ nonisolated struct Piece: Equatable, Sendable {
             if isStill { appear(at: next.time) } else { arrive(at: next.time) }
         }
         if let nextTurn, time >= nextTurn.time { face(nextTurn.angle, at: nextTurn.time) }
+        if let struck, time >= struck + Self.glow { self.struck = nil }
+        if let waking, time >= waking + Self.cracking + 0.35 { self.waking = nil }
+        if let source, time >= source.time + BoardTiming.fall + 0.3 { self.source = nil }
         motion.update(at: time, clips: clips(model))
     }
+
+    /// The clip that has just begun, once.
+    mutating func takeBegun() -> UnitClip.Name? { motion.takeBegun() }
 
     /// Ends every movement at once. `keepingClip` leaves a cheer alone.
     mutating func settle(keepingClip: Bool = false) {
@@ -205,6 +266,8 @@ nonisolated struct Piece: Equatable, Sendable {
         }
         if let nextTurn { face(nextTurn.angle, at: nextTurn.time) }
         presence.settle()
+        claim.settle()
+        source = nil
         turn.settle()
         linked.settle()
         captured.settle()
@@ -214,14 +277,33 @@ nonisolated struct Piece: Equatable, Sendable {
         crumbled.settle()
         if !keepingClip { motion.settle() }
         impact = nil
+        struck = nil
+        waking = nil
     }
 
-    func isMoving(at time: Double) -> Bool {
-        next != nil || nextTurn != nil || [presence, turn, linked, captured, ghost, bounty, sunk, crumbled].contains { $0.isMoving(at: time) }
-            || motion.isMoving(at: time) || flash(at: time) > 0 || impact.map { time < $0 } ?? false
+    func isMoving(at time: Double) -> Bool { motion.isMoving(at: time) || changes(at: time) }
+
+    /// Whether it moves for a reason worth drawing more often for.
+    func isBusy(at time: Double) -> Bool { motion.isBusy(at: time) || changes(at: time) }
+
+    private func changes(at time: Double) -> Bool {
+        next != nil || nextTurn != nil || source != nil || struck != nil || waking != nil
+            || [presence, claim, turn, linked, captured, ghost, bounty, sunk, crumbled].contains { $0.isMoving(at: time) }
+            || flash(at: time) > 0 || impact.map { time < $0 } ?? false
     }
 
+    /// Up to 1 for light on it, and up to 2 for a blow.
     private func flash(at time: Double) -> Double {
+        if let struck, time >= struck, time < struck + Self.glow { return 2 * (1 - (time - struck) / Self.glow) }
+        if let waking, time >= waking {
+            let age = time - waking
+            return age < Self.cracking ? age / Self.cracking : max(0, 1 - (age - Self.cracking) / 0.35)
+        }
+        return landing(at: time)
+    }
+
+    /// What its weight does to the ground.
+    private func landing(at time: Double) -> Double {
         guard let impact, time >= impact else { return 0 }
         let flash = exp((impact - time) / 0.2)
         return flash > 0.01 ? flash : 0
@@ -231,12 +313,12 @@ nonisolated struct Piece: Equatable, Sendable {
 
     func cellA(at time: Double) -> SIMD4<Float> {
         SIMD4(
-            kind.code, Float(shown(at: time)), Float(captured.value(at: time)),
+            kind.code, Float(shown(at: time) * claim.value(at: time)), Float(captured.value(at: time)),
             Float(ghost.value(at: time)))
     }
 
     func cellB(at time: Double) -> SIMD4<Float> {
-        SIMD4(Float(bounty.value(at: time)), Float(flash(at: time)), -Float(sunk.value(at: time)), 0)
+        SIMD4(Float(bounty.value(at: time)), Float(landing(at: time)), -Float(sunk.value(at: time)), 0)
     }
 
     private func shown(at time: Double) -> Double { presence.value(at: time) * (1 - crumbled.value(at: time)) }
@@ -255,7 +337,11 @@ nonisolated struct Piece: Equatable, Sendable {
             instance.look.x = kind.code
             let sunk = sunk.value(at: time)
             instance.look.w = Float(linked.value(at: time) * (1 - sunk) - sunk)
-            if isLeaving, player == .red { height = -Self.sinkDepth * (1 - shown) }
+            if next != nil, !isStill {
+                height = -Self.maw * (1 - shown)
+            } else if isLeaving, player == .red {
+                height = -Self.sinkDepth * (1 - shown)
+            }
         case .wall:
             instance.pose.w = 1
             if rises, !isLeaving {
@@ -263,9 +349,16 @@ nonisolated struct Piece: Equatable, Sendable {
                 opacity = 1
             }
         }
+        var spot = spot
+        var spectre = ghost.value(at: time)
+        if let source {
+            let age = time - source.time
+            spot += (source.spot - spot) * (1 - Easing.smooth(age / BoardTiming.fall))
+            spectre = max(spectre, 1 - Easing.smooth((age - 0.15) / 0.4))
+        }
         instance.place = SIMD4(Float(spot.x), Float(height), Float(spot.y), Float(turn.value(at: time)))
         instance.state = SIMD4(
-            Float(captured.value(at: time)), Float(ghost.value(at: time)), Float(bounty.value(at: time)), Float(opacity))
+            Float(captured.value(at: time)), Float(spectre), Float(bounty.value(at: time)), Float(opacity))
         return PlacedUnit(model: model, instance: instance)
     }
 }

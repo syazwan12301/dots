@@ -2,7 +2,7 @@
 large, in the Trials and before a match. Each has to be known by its outline, without light."""
 import sys
 import numpy as np
-import brute
+import brute, roars
 from brute import J, HIDE, BONE, HEAD, Frame, FORE, smoothstep, curve
 
 
@@ -11,14 +11,14 @@ class Lord:
     TRIANGLES, LODS = 24000, [(24000, 1_000_000), (3000, 220), (800, 80)]
     SOCKETS, FOCUS, skeleton = brute.SOCKETS, brute.FOCUS, staticmethod(brute.skeleton)
     top, comb, heat, light, seconds = 1.27, 1.0, 1.0, 1.0, 4
-    pose, sway, roar = {}, {}, {}
+    pose, sway, roar, voice = {}, {}, {}, {}
 
     def cracks(self, s): brute.fissures(s)
 
     def veins(self, p): return smoothstep(.52, .72, p[:, 2]) * smoothstep(-.16, .02, p[:, 1] + .3 * np.abs(p[:, 0]))
 
     def clips(self, rig, arm):
-        """Both clips start from the lord's stance: idle breathes in it, cheer throws a roar out of it. The feet never move."""
+        """All start from the lord's stance: idle breathes in it, cheer holds a roar out of it, roar is the whole performance. The feet never move."""
         T = np.pi * 2; feet = {'at:foot' + k: tuple(float(x) for x in brute.JOINTS['ankle' + k]) for k in ('.L', '.R')}
         names = set(self.pose) | set(self.sway) | set(self.roar) | {'chest', 'head', 'jaw', 'move:hips'}
         key = lambda *more: {**{n: tuple(sum(np.array(m.get(n, (0, 0, 0)), 'f8') for m in (self.pose, *more))) for n in names}, **feet}
@@ -27,7 +27,8 @@ class Lord:
             return {'chest': (-1.5 * b, 0, 0), 'clavicle.L': (0, -2.2 * b, 0), 'clavicle.R': (0, 2.2 * b, 0), 'head': (1.2 * c, 0, 0), 'move:hips': (0, 0, .004 * b), 'fingers.L': (-5 * c, 0, 0), 'fingers.R': (5 * c, 0, 0)}
         shake = lambda t: {'jaw': (1.8 * np.sin(T * t * 9), 0, 0), 'head': (.7 * np.sin(T * t * 8 + 1), 0, .9 * np.sin(T * t * 7))}
         half = {n: np.multiply(v, .8) for n, v in self.roar.items()}
-        return {'idle': rig.clip(arm, 'idle', self.seconds, [(0, key()), (self.seconds * .42, key(self.sway)), (self.seconds * .62, key(self.sway))], loop=True, layer=breathe),
+        idle = rig.clip(arm, 'idle', self.seconds, [(0, key()), (self.seconds * .42, key(self.sway)), (self.seconds * .62, key(self.sway))], loop=True, layer=breathe)
+        return {'idle': idle, 'roar': roars.great(rig, arm, self.pose, feet, idle=rig.first(idle), **self.voice),
                 'cheer': rig.clip(arm, 'cheer', 3, [(0, key(self.roar)), (1.5, key(half))], loop=True, layer=shake)}
 
 
@@ -77,6 +78,13 @@ class Obrem(Lord):
     pose = {'move:hips': (0, .010, -.020), 'chest': (3, 0, 0), 'neck': (2, 0, 0), 'head': (-14, 0, 0), 'jaw': (-9, 0, 0), 'upper_arm.L': (-4, -8, 0), 'upper_arm.R': (-4, 8, 0), 'forearm.L': (-8, 0, 0), 'forearm.R': (-8, 0, 0), 'fingers.L': (-24, 0, 0), 'fingers.R': (-24, 0, 0)}
     sway = {'head': (3, 0, 10), 'neck': (0, 0, 5)}
     roar = {'chest': (5, 0, 0), 'head': (-12, 0, 0), 'jaw': (27, 0, 0), 'upper_arm.L': (8, -6, 0), 'upper_arm.R': (8, 6, 0)}
+    # a ram: it lowers the wall on its back, plants both fists and heaves the voice out from under it
+    voice = dict(open=36, shiver=1.3,
+        gather={'move:hips': (0, .015, -.030), 'chest': (6, 0, 0), 'neck': (4, 0, 0), 'head': (18, 0, 0), 'upper_arm.L': (-18, -4, 0), 'upper_arm.R': (-18, 4, 0), 'forearm.L': (-22, 0, 0), 'forearm.R': (-22, 0, 0)},
+        rear={'move:hips': (0, .050, .020), 'hips': (-5, 0, 0), 'spine': (-10, 0, 0), 'chest': (-20, 0, 0), 'head': (26, 0, 0), 'clavicle.L': (0, -14, 0), 'clavicle.R': (0, 14, 0), 'upper_arm.L': (-112, -8, 62), 'upper_arm.R': (-112, 8, -62), 'forearm.L': (-30, 0, 0), 'forearm.R': (-30, 0, 0), 'fingers.L': (-70, 0, 0), 'fingers.R': (-70, 0, 0)},
+        cry={'move:hips': (0, -.040, -.070), 'hips': (6, 0, 0), 'spine': (4, 0, 0), 'chest': (6, 0, 0), 'neck': (-16, 0, 0), 'head': (-24, 0, 0), 'clavicle.L': (0, -6, 0), 'clavicle.R': (0, 6, 0), 'upper_arm.L': (-30, -26, 0), 'upper_arm.R': (-30, 26, 0), 'forearm.L': (-14, 0, 0), 'forearm.R': (-14, 0, 0), 'fingers.L': (-60, 0, 0), 'fingers.R': (-60, 0, 0)},
+        turn={'move:hips': (0, -.010, -.010), 'chest': (3, 0, 0), 'neck': (0, 0, -5), 'head': (4, 0, -12)},
+        spent={'move:hips': (0, 0, -.025), 'chest': (5, 0, 0), 'head': (12, 0, 0), 'upper_arm.L': (-18, -4, 0), 'upper_arm.R': (-18, 4, 0), 'forearm.L': (-20, 0, 0), 'forearm.R': (-20, 0, 0)})
 
 
 class Maurn(Lord):
@@ -113,6 +121,13 @@ class Maurn(Lord):
     pose = {'move:hips': (0, .045, -.035), 'spine': (10, 0, 0), 'chest': (24, 0, 4), 'neck': (2, 0, 0), 'head': (-20, 0, -6), 'jaw': (6, 0, 0), 'upper_arm.L': (-32, 0, 0), 'upper_arm.R': (-26, 0, 0), 'forearm.L': (-22, 0, 0), 'forearm.R': (-32, 0, 0)}
     sway = {'chest': (-2, 0, -7), 'head': (-10, 4, 14), 'neck': (-4, 0, 4)}
     roar = {'chest': (-10, 0, 0), 'neck': (-8, 0, 0), 'head': (-14, 0, 0), 'jaw': (15, 0, 0), 'upper_arm.L': (8, 0, 0), 'upper_arm.R': (8, 0, 0)}
+    # a howl more than a roar: it straightens for the first time, tears its arms wide and gives its throat to the sky
+    voice = dict(open=30, shiver=1.6, lasts=1.2,
+        gather={'move:hips': (0, .010, -.020), 'spine': (4, 0, 0), 'chest': (6, 0, 4), 'neck': (6, 0, 0), 'head': (18, 0, 10), 'upper_arm.L': (-8, 10, 0), 'upper_arm.R': (-8, -10, 0), 'forearm.L': (-26, 0, 0), 'forearm.R': (-26, 0, 0), 'fingers.L': (-30, 0, 0), 'fingers.R': (-30, 0, 0)},
+        rear={'move:hips': (0, -.010, .020), 'spine': (-10, 0, 0), 'chest': (-20, 0, -4), 'neck': (4, 0, 0), 'head': (30, 0, 6), 'clavicle.L': (0, -6, 0), 'clavicle.R': (0, 6, 0), 'upper_arm.L': (26, 6, 0), 'upper_arm.R': (26, -6, 0), 'forearm.L': (-34, 0, 0), 'forearm.R': (-34, 0, 0), 'fingers.L': (-60, 0, 0), 'fingers.R': (-60, 0, 0)},
+        cry={'move:hips': (0, -.030, .040), 'hips': (-6, 0, 0), 'spine': (-20, 0, 0), 'chest': (-34, 0, 0), 'neck': (-20, 0, 0), 'head': (-22, 0, 4), 'clavicle.L': (0, -14, 0), 'clavicle.R': (0, 14, 0), 'upper_arm.L': (44, -46, 0), 'upper_arm.R': (44, 46, 0), 'forearm.L': (10, 0, 0), 'forearm.R': (10, 0, 0), 'fingers.L': (30, 0, 0), 'fingers.R': (30, 0, 0)},
+        turn={'move:hips': (-.012, 0, -.020), 'chest': (6, 0, -8), 'neck': (0, 4, 0), 'head': (6, 8, -10), 'upper_arm.L': (-6, 10, 0), 'upper_arm.R': (4, -4, 0)},
+        spent={'move:hips': (0, .010, -.030), 'spine': (4, 0, 0), 'chest': (8, 0, 0), 'neck': (10, 0, 0), 'head': (26, 0, 0), 'upper_arm.L': (-8, 0, 0), 'upper_arm.R': (-8, 0, 0), 'forearm.L': (-24, 0, 0), 'forearm.R': (-24, 0, 0)})
 
 
 class Veshrin(Lord):
@@ -138,6 +153,13 @@ class Veshrin(Lord):
     pose = {'hips': (0, 0, 12), 'spine': (0, 0, 10), 'chest': (2, 4, 16), 'neck': (0, 0, -16), 'head': (-12, -10, -26), 'jaw': (3, 0, 0), 'upper_arm.L': (10, -4, 0), 'upper_arm.R': (-16, 6, 0), 'forearm.R': (-18, 0, 0), 'fingers.R': (-20, 0, 0)}
     sway = {'chest': (0, 0, 5), 'neck': (0, 0, -6), 'head': (2, 6, -8)}
     roar = {'chest': (4, 0, -8), 'head': (-14, 6, 8), 'jaw': (16, 0, 0), 'upper_arm.L': (10, -6, 0), 'forearm.L': (-24, 0, 0)}
+    # wound up like a spring: it turns away further still, then the whole body unwinds and the voice sweeps round with it
+    voice = dict(open=34, shiver=.9, late=1.4,
+        gather={'move:hips': (.008, .010, -.020), 'spine': (0, 0, 8), 'chest': (4, 0, 12), 'neck': (0, 0, 10), 'head': (12, 0, 14), 'upper_arm.L': (-8, 0, 0), 'upper_arm.R': (-8, 0, 0), 'forearm.L': (-20, 0, 0), 'forearm.R': (-20, 0, 0)},
+        rear={'move:hips': (.015, .040, .015), 'hips': (-4, 0, 6), 'spine': (-8, 0, 14), 'chest': (-18, 6, 22), 'neck': (0, 0, 10), 'head': (16, 0, 12), 'clavicle.R': (0, 14, 0), 'upper_arm.R': (-50, 30, 0), 'forearm.R': (-50, 0, 0), 'upper_arm.L': (30, -20, 0), 'forearm.L': (-40, 0, 0), 'fingers.L': (-40, 0, 0), 'fingers.R': (-40, 0, 0)},
+        cry={'move:hips': (-.010, -.045, -.045), 'hips': (4, 0, -14), 'spine': (4, 0, -18), 'chest': (6, -6, -32), 'neck': (-16, 0, -4), 'head': (-20, 14, 4), 'clavicle.R': (0, 8, 0), 'upper_arm.R': (44, 40, 0), 'forearm.R': (-14, 0, 0), 'upper_arm.L': (-40, -40, 0), 'forearm.L': (-24, 0, 0), 'fingers.L': (24, 0, 0), 'fingers.R': (24, 0, 0)},
+        turn={'move:hips': (-.010, 0, -.010), 'spine': (0, 0, -4), 'chest': (0, -4, -10), 'neck': (0, 0, -6), 'head': (4, 10, -14)},
+        spent={'move:hips': (0, .005, -.025), 'chest': (6, 0, -6), 'neck': (4, 0, 4), 'head': (14, 0, 6), 'upper_arm.L': (-14, -4, 0), 'upper_arm.R': (-14, 4, 0), 'forearm.L': (-22, 0, 0), 'forearm.R': (-22, 0, 0)})
 
 
 class Ulvenne(Lord):
@@ -159,6 +181,13 @@ class Ulvenne(Lord):
     pose = {'move:hips': (0, -.010, .006), 'spine': (-3, 0, 0), 'chest': (-7, 0, 0), 'neck': (-2, 0, 0), 'head': (0, 0, 0), 'jaw': (-2, 0, 0), 'upper_arm.L': (6, -14, 0), 'upper_arm.R': (6, 14, 0), 'forearm.L': (-16, 0, 0), 'forearm.R': (-16, 0, 0), 'fingers.L': (14, 0, 0), 'fingers.R': (14, 0, 0)}
     sway = {'head': (6, 3, -7), 'neck': (2, 0, -3), 'chest': (1, 0, -2)}
     roar = {'chest': (-4, 0, 0), 'head': (-18, 0, 0), 'jaw': (18, 0, 0), 'upper_arm.L': (4, -12, 0), 'upper_arm.R': (4, 12, 0)}
+    # the last of the nine doesn't hurry: it opens its arms, rises to its whole height, and leans down over you with its voice
+    voice = dict(open=36, shiver=1.0, lasts=1.25, late=1.2,
+        gather={'move:hips': (0, .010, -.025), 'chest': (6, 0, 0), 'neck': (4, 0, 0), 'head': (14, 0, 0), 'upper_arm.L': (-8, 8, 0), 'upper_arm.R': (-8, -8, 0), 'forearm.L': (-22, 0, 0), 'forearm.R': (-22, 0, 0), 'fingers.L': (-40, 0, 0), 'fingers.R': (-40, 0, 0)},
+        rear={'move:hips': (0, .060, .050), 'hips': (-8, 0, 0), 'spine': (-16, 0, 0), 'chest': (-26, 0, 0), 'neck': (-2, 0, 0), 'head': (20, 0, 0), 'clavicle.L': (0, -18, 0), 'clavicle.R': (0, 18, 0), 'upper_arm.L': (-20, -78, 0), 'upper_arm.R': (-20, 78, 0), 'forearm.L': (-50, 0, 0), 'forearm.R': (-50, 0, 0), 'fingers.L': (10, 0, 0), 'fingers.R': (10, 0, 0)},
+        cry={'move:hips': (0, -.050, -.030), 'hips': (6, 0, 0), 'spine': (8, 0, 0), 'chest': (10, 0, 0), 'neck': (-14, 0, 0), 'head': (-26, 0, 0), 'clavicle.L': (0, -14, 0), 'clavicle.R': (0, 14, 0), 'upper_arm.L': (20, -66, 0), 'upper_arm.R': (20, 66, 0), 'forearm.L': (-40, 0, 0), 'forearm.R': (-40, 0, 0), 'fingers.L': (34, 0, 0), 'fingers.R': (34, 0, 0)},
+        turn={'move:hips': (0, -.015, -.015), 'spine': (3, 0, 0), 'chest': (5, 0, -4), 'neck': (3, 0, 0), 'head': (6, -4, 6), 'upper_arm.L': (4, 12, 0), 'upper_arm.R': (4, -12, 0)},
+        spent={'move:hips': (0, 0, -.020), 'chest': (5, 0, 0), 'neck': (4, 0, 0), 'head': (12, 0, 0), 'upper_arm.L': (-10, 0, 0), 'upper_arm.R': (-10, 0, 0), 'forearm.L': (-20, 0, 0), 'forearm.R': (-20, 0, 0)})
 
 
 NAMED = {'lord-' + c.__name__.lower(): c() for c in (Obrem, Maurn, Veshrin, Ulvenne)}

@@ -5,12 +5,17 @@ nonisolated enum BoardTiming {
     static let fall = 0.3
     /// From the start of the strike clip until the blow lands.
     static let blow = 0.3
+    /// The same for the other one, `strike2`.
+    static let secondBlow = 0.4
+    /// From the use of a skill until its blow: when the board visibly changes, and when it is
+    /// loudest. The rules don't wait for it. Everything the skill sets off counts from there.
+    static let cast = 0.4
     /// Between the four fighters that Clone summons.
     static let summonGap = 0.09
     /// How long a wall rises.
     static let rise = 0.34
-    /// How long a box turns.
-    static let twist = 0.45
+    /// How long a box turns, fast at first.
+    static let twist = 0.35
 
     /// When the captured fighters turn to stone one by one, and when the floor gives way, counted
     /// from the move. The one that closes the ring lands first.

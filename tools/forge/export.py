@@ -14,7 +14,7 @@ TO_GAME = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float)
 FRAME_RATE = 30
 UNIT_LODS = [(9000, 100_000), (3000, 220), (800, 80)]
 PROP_LODS = [(1500, 100_000), (500, 160), (150, 60)]
-CLIP_ORDER = ["idle", "arrive", "brace", "strike", "cheer"]
+CLIP_ORDER = ["idle", "arrive", "brace", "strike", "cheer", "roar", "cast", "strike2", "flinch", "petrify", "wake", "die", "fidget"]
 LOOPS = {"idle", "cheer"}
 
 
@@ -248,15 +248,45 @@ def _export(objects, armature, actions, out, lods, scale, sockets):
     low, high = vertices["position"].min(0), vertices["position"].max(0)
     unitfile.write(out, vertices, levels, bones, parents, skin, clips, {"min": low, "max": high}, points)
     if armature:
-        # Room for every pose, so the game knows when none of it is in view.
-        unit = unitfile.Unit(out)
-        poses = [unit.posed(f, len(lods) - 1) for f in range(len(skin))]
-        box = {"min": np.min([p.min(0) for p in poses] + [low], 0), "max": np.max([p.max(0) for p in poses] + [high], 0)}
-        unitfile.write(out, vertices, levels, bones, parents, skin, clips, {**box, "restMin": low, "restMax": high}, points)
+        unitfile.write(out, vertices, levels, bones, parents, skin, clips, _room(out, low, high), points)
     counts = "/".join(str(len(i)) for i, _ in levels)
     frames = f", {len(bones)} bones, {len(skin)} frames" if armature else ""
     print(f"forge: {out}: {counts} triangles, {len(vertices)} vertices{frames}, {os.path.getsize(out) // 1024} KB")
     return out
+
+
+def _room(path, low, high):
+    """Room for every pose, so the game knows when none of it is in view."""
+    unit = unitfile.Unit(path)
+    poses = [unit.posed(f, len(unit.info["lods"]) - 1) for f in range(len(unit.skin))]
+    return {"min": np.min([p.min(0) for p in poses] + [low], 0), "max": np.max([p.max(0) for p in poses] + [high], 0),
+            "restMin": low, "restMax": high}
+
+
+def reclip(path, armature, actions, scale=1.0):
+    """Puts new clips into a finished .unit, in seconds: the mesh stays as it is, and so do clips that `actions` doesn't name.
+    `armature` has to be the skeleton the model was exported with."""
+    unit = unitfile.Unit(path)
+    info = unit.info
+    bones = [b.name for b in armature.data.bones]
+    if bones != info["bones"]:
+        raise ValueError(f"{path} was made with another skeleton")
+    skin, clips = _skin(armature, bones, dict(actions))
+    skin[:, :, 3] *= scale
+    old = unit.skin.reshape(len(unit.skin), -1, 4)
+    pieces = {n: (old[c["first"]:c["first"] + c["count"]], c) for n, c in unit.clips.items()}
+    pieces.update({n: (skin[c["first"]:c["first"] + c["count"]], c) for n, c in clips.items()})
+    rows, table = [], {}
+    for n in sorted(pieces, key=lambda n: (CLIP_ORDER.index(n) if n in CLIP_ORDER else 99, n)):
+        part, c = pieces[n]
+        table[n] = {**c, "first": sum(len(x) for x in rows)}
+        rows.append(part)
+    levels = [(unit.triangles(i), l["maxHeightInPixels"]) for i, l in enumerate(info["lods"])]
+    low, high = (np.array(info["bounds"][k]) for k in ("restMin", "restMax"))
+    keep = lambda box: unitfile.write(path, unit.vertices, levels, bones, info["parents"], np.concatenate(rows), table, box, info["sockets"])
+    keep(info["bounds"])
+    keep(_room(path, low, high))
+    print(f"forge: {path}: {', '.join(clips)} renewed; {len(table)} clips, {sum(len(x) for x in rows)} frames, {os.path.getsize(path) // 1024} KB")
 
 
 def export_unit(objects, armature, actions, out, lods=UNIT_LODS, scale=1.0, sockets=None):

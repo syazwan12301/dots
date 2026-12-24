@@ -15,6 +15,8 @@ nonisolated enum UnitModel: Hashable, Sendable {
     /// Models of which there can be several, counted from 0.
     case wall(Int)
     case prop(Int)
+    /// A small piece that an effect throws about.
+    case debris(EffectFile.Debris.Model)
 
     static let vigil: [UnitModel] = [.shieldbearer, .halberdier, .veteran]
     static let brood: [UnitModel] = [.ravener, .brute, .maw]
@@ -39,7 +41,7 @@ nonisolated enum UnitModel: Hashable, Sendable {
     /// Everyone alive has bones and clips. The rest stands still.
     var isFighter: Bool {
         switch self {
-        case .gate, .wall, .prop: false
+        case .gate, .wall, .prop, .debris: false
         default: true
         }
     }
@@ -56,6 +58,7 @@ nonisolated enum UnitModel: Hashable, Sendable {
         case .giant: "giant"
         case .lord(let id): Trial.all.first { $0.id == id }.map { "lord-\($0.keeper.lowercased())" }
         case .gate: "arch-gate"
+        case .debris(let model): "debris-\(model.rawValue)"
         case .wall, .prop: nil
         }
     }
@@ -84,10 +87,18 @@ nonisolated struct PlacedUnit: Equatable, Sendable {
 /// Where one animation lies in a model's skin texture.
 nonisolated struct UnitClip: Equatable, Sendable {
     enum Name: String, CaseIterable, Sendable {
-        case idle, arrive, brace, strike, cheer
+        case idle, arrive, brace, strike, cheer, roar, cast, strike2, flinch, petrify, wake, die, fidget
 
         /// Loops repeat their first frame at the end, so they join without a jump.
         var loops: Bool { self == .idle || self == .cheer }
+
+        /// Whether it leads back to resting by itself.
+        var isAction: Bool {
+            switch self {
+            case .arrive, .strike, .roar, .cast, .strike2, .flinch, .wake, .fidget: true
+            case .idle, .brace, .cheer, .petrify, .die: false
+            }
+        }
     }
 
     var first: Int
@@ -117,6 +128,8 @@ nonisolated struct UnitClips: Equatable, Sendable {
         .brace: UnitClip(first: 128, count: 13, fps: 30), .strike: UnitClip(first: 141, count: 19, fps: 30),
         .cheer: UnitClip(first: 160, count: 61, fps: 30),
     ])
+
+    func has(_ name: UnitClip.Name) -> Bool { clips[name] != nil }
 
     /// A model without a clip holds the start of its idle.
     subscript(name: UnitClip.Name) -> UnitClip {
@@ -151,6 +164,8 @@ nonisolated struct Motion: Equatable, Sendable {
     /// Part of a ring: it braces when it has nothing else to do.
     private(set) var isLinked = false
     private let seed: Double
+    /// The clip that began since the last time someone asked, for its voice.
+    private var begun: UnitClip.Name?
 
     init(seed: Double) {
         self.seed = seed
@@ -175,8 +190,24 @@ nonisolated struct Motion: Equatable, Sendable {
         if queue.isEmpty, cue.name == .idle || cue.name == .brace { play(rest, at: time, blend: 0.3) }
     }
 
-    mutating func freeze(at time: Double) {
-        if frozenAt == nil { frozenAt = time }
+    /// Fights the stone that climbs up, and holds the last pose for good.
+    mutating func petrify(at time: Double, clips: UnitClips) {
+        guard frozenAt == nil else { return }
+        guard clips.has(.petrify) else {
+            frozenAt = time + 0.12
+            return
+        }
+        play(.petrify, at: time, blend: 0.12)
+        frozenAt = time + clips[.petrify].length
+    }
+
+    /// Whether it does nothing that something else could interrupt.
+    var isAtRest: Bool { queue.isEmpty && frozenAt == nil && (cue.name == .idle || cue.name == .brace) }
+
+    /// The clip that has just begun, once.
+    mutating func takeBegun() -> UnitClip.Name? {
+        defer { begun = nil }
+        return begun
     }
 
     mutating func thaw(at time: Double, clips: UnitClips) {
@@ -184,20 +215,29 @@ nonisolated struct Motion: Equatable, Sendable {
         fromRow = row(at: min(frozenAt, time), clips: clips, isStill: false)
         self.frozenAt = nil
         queue = []
-        cue = Cue(name: rest, start: time, blend: 0.5)
+        if clips.has(.wake) {
+            cue = Cue(name: .wake, start: time, blend: 0.1)
+            begun = .wake
+        } else {
+            cue = Cue(name: rest, start: time, blend: 0.5)
+        }
     }
 
     mutating func rest(at time: Double) { play(rest, at: time, blend: 0.3) }
 
     func isMoving(at time: Double) -> Bool {
         if let frozenAt, time >= frozenAt { return false }
-        return !queue.isEmpty || cue.name == .arrive || cue.name == .strike || time < cue.start + cue.blend
+        return !queue.isEmpty || cue.name.isAction || time < cue.start + cue.blend
     }
+
+    /// The same, but fidgeting is no reason to draw more often.
+    func isBusy(at time: Double) -> Bool { cue.name == .fidget && queue.isEmpty ? false : isMoving(at: time) }
 
     /// Goes back to resting, without a movement.
     mutating func settle() {
         queue = []
-        cue = Cue(name: rest, start: -10, blend: 0)
+        cue = Cue(name: isFrozen ? .petrify : rest, start: -10, blend: 0)
+        begun = nil
     }
 
     mutating func update(at time: Double, clips: UnitClips) {
@@ -206,7 +246,7 @@ nonisolated struct Motion: Equatable, Sendable {
             if let next = queue.first, next.start <= time {
                 queue.removeFirst()
                 change(to: next, clips: clips)
-            } else if cue.name == .arrive || cue.name == .strike {
+            } else if cue.name.isAction {
                 // Pass over to resting just before the end.
                 let end = cue.start + max(0, clips[cue.name].length - 0.12)
                 guard time >= end else { return }
@@ -218,20 +258,31 @@ nonisolated struct Motion: Equatable, Sendable {
     }
 
     private mutating func change(to next: Cue, clips: UnitClips) {
+        var next = next
+        switch next.name {
+        case .strike2 where !clips.has(.strike2):
+            // Its blow comes a little later.
+            next = Cue(name: .strike, start: next.start + BoardTiming.secondBlow - BoardTiming.blow, blend: next.blend)
+        case .roar, .cast, .flinch, .fidget, .petrify, .die:
+            // Goes on with what it was doing.
+            guard clips.has(next.name) else { return }
+        default: break
+        }
         fromRow = row(at: next.start, clips: clips, isStill: false)
         cue = next
+        begun = next.name
     }
 
     /// The row of the clip itself. Everyone breathes at a pace and phase of their own.
     private func row(at time: Double, clips: UnitClips, isStill: Bool) -> Double {
-        let clip = clips[cue.name]
-        switch cue.name {
-        case .idle, .cheer:
+        // Stone without a pose of its own stands as it was.
+        let name = cue.name == .petrify && !clips.has(.petrify) ? .idle : cue.name
+        let clip = clips[name]
+        if name.loops {
             let time = isStill ? 0 : time * (0.92 + 0.16 * seed)
             return clip.row(at: time + seed * clip.length, loops: true)
-        case .arrive, .brace, .strike:
-            return clip.row(at: isStill ? clip.length : time - cue.start, loops: false)
         }
+        return clip.row(at: isStill ? clip.length : time - cue.start, loops: false)
     }
 
     /// Row now, row it blends from, and the weight of the first. `isStill` holds the
