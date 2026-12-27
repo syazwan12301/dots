@@ -22,6 +22,11 @@ nonisolated struct Closing: Equatable, Sendable {
 }
 
 nonisolated extension Board {
+    /// Whether one more point wins the match for the player. Points don't beat the giant.
+    func isMatchPoint(for player: Player) -> Bool {
+        !isFinished && score(for: player) == target - 1 && (player == .red || colossus.isEmpty)
+    }
+
     /// Returns nil if the move isn't legal.
     func preview(at point: Point) -> MovePreview? {
         var after = self

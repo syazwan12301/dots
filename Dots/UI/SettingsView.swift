@@ -74,7 +74,7 @@ struct SettingsView: View {
     private var toggles: some View {
         VStack(spacing: 0) {
             toggle("Sound effects", detail: "Fighters, rings and results", isOn: $sounds)
-            toggle("Music", detail: "A slow score under the battle", isOn: $music)
+            toggle("Music", detail: "Slow music under the battle", isOn: $music)
             toggle("Ambience", detail: "Wind, ash and distant fire", isOn: $ambience)
             toggle("Play in silent mode", detail: "Even when your device is silenced", isOn: $silentMode)
             toggle("Haptics", detail: "Impacts you can feel", isOn: $haptics)

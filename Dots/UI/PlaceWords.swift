@@ -30,7 +30,7 @@ extension Field.Place {
     var line: LocalizedStringKey {
         switch self {
         case .span: "A bridge that ends in the air."
-        case .lake: "Something sleeps under the ice."
+        case .lake: "The ice is black, and it groans."
         case .nave: "The columns stand. The roof is under water."
         case .crown: "Nothing is higher but the storm."
         case .causeway: "Five wide, and the sea on both sides."
@@ -66,8 +66,8 @@ extension Road {
     var promise: LocalizedStringKey {
         let count = giftCount
         return switch gift {
-        case .skill: "Likely gift: a skill, one of \(count)"
-        case .oath: "Likely gift: an oath, one of \(count)"
+        case .skill: "\(count) gifts to choose from, mostly skills"
+        case .oath: "\(count) gifts to choose from, mostly oaths"
         }
     }
 }

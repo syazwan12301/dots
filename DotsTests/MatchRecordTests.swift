@@ -87,7 +87,7 @@ struct MatchRecordTests {
         ("0,0 5,5", "0,0 9223372036854775807,0"),
         ("0,0 5,5", "0,0 -200000,0"),
         ("0,0 5,5", "0,0 5,5 devour"),
-        ("0,0 5,5", "0,0 5,5 clone@1,1"),
+        ("0,0 5,5", "0,0 5,5 double@1,1"),
         ("0,0 5,5", "0,0 5,5 devour@"),
         ("0,0 5,5", "0,0 5,5 @1,1"),
         ("0,0 5,5", "0,0 5,5 laser@1,1"),
@@ -164,7 +164,7 @@ struct MatchRecordTests {
         for seed in 0..<60 as Range<UInt64> {
             var random = SeededRandom(seed: seed)
             let (record, boards) = playRandomMatch(actions: 200, using: &random)
-            guard boards.last?.isFinished == true else { continue }
+            guard boards.last?.ending == .target else { continue }
             wins += 1
             let steps = Array(try #require(MatchReplay(winningLoopOf: record)))
             #expect(steps.last?.board == boards.last)
@@ -178,7 +178,7 @@ struct MatchRecordTests {
     // MARK: - Through the model
 
     @Test func theModelRecordsWhatItPlaysAndGoesOnFromThere() throws {
-        let options = MatchOptions(opponent: .friend, target: 9, skills: [.clone, .devour])
+        let options = MatchOptions(opponent: .friend, target: 9, skills: [.clone, .devour], cooldowns: [:])
         let model = GameModel(options: options)
         model.place(at: Point(column: 0, row: 0))
         model.place(at: Point(column: 3, row: 2))
@@ -209,7 +209,9 @@ struct MatchRecordTests {
         var undoneSkills: Set<Skill> = []
         for seed in 100..<115 as Range<UInt64> {
             var random = SeededRandom(seed: seed)
-            let (record, _) = playRandomMatch(actions: 90, target: .max, against: .computer, using: &random)
+            var (record, boards) = playRandomMatch(actions: 90, target: .max, against: .computer, using: &random)
+            // A finished match can't be taken back.
+            if boards.last?.isFinished == true { record.actions.removeLast() }
             let model = try #require(GameModel(record: record))
             #expect(model.board == record.board())
             while model.canUndo {
@@ -386,6 +388,8 @@ struct MatchRecordTests {
         var options = MatchOptions(opponent: opponent, target: target ?? Int.random(in: 4...20, using: &random))
         options.first = Bool.random(using: &random) ? .black : .red
         options.skills = Skill.allCases
+        options.oaths = Set(Oath.allCases.filter { _ in Bool.random(using: &random) })
+        options.redOaths = Set(Oath.allCases.filter { _ in Bool.random(using: &random) })
         var record = MatchRecord(options: options)
         var board = record.start
         var boards: [Board] = []
@@ -395,7 +399,7 @@ struct MatchRecordTests {
             if let skill = ready.randomElement(using: &random), Int.random(in: 0..<3, using: &random) == 0 {
                 // Sorted, because the order of a set changes from launch to launch.
                 let targets = board.targets(for: skill).sorted { ($0.row, $0.column) < ($1.row, $1.column) }
-                action = .use(skill, at: skill.needsTarget ? targets.randomElement(using: &random) : nil)
+                action = .use(skill, at: board.needsTarget(skill) ? targets.randomElement(using: &random) : nil)
             } else if Int.random(in: 0..<25, using: &random) > 0 {
                 let free = Field.named(options.field).squares.sorted().filter(board.isLegal)
                 if let point = free.randomElement(using: &random) { action = .place(point) }

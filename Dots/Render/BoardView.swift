@@ -110,6 +110,7 @@ private extension BoardStage.Moment {
         case .giantEyes: .giantEyes
         case .giantClimb: .giantClimb
         case .giantFall: .giantFall
+        case .giantBreak: .giantBreak
         }
     }
 }

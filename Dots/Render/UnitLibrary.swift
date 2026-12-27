@@ -96,7 +96,8 @@ nonisolated struct UnitLibrary {
         let stones = loader.surface("arch")
         let ruins = Set(loader.names(startingWith: "arch-"))
         for ruin in UnitModel.Ruin.allCases {
-            if let name = UnitModel.ruin(ruin).fileName, ruins.contains(name) { add(.ruin(ruin), name, loader, stones) }
+            guard let name = UnitModel.ruin(ruin).fileName, ruins.contains(name) else { continue }
+            if add(.ruin(ruin), name, loader, stones) { catalog.ruins.insert(ruin) }
         }
         for name in loader.names(startingWith: "slab") where add(.slab(catalog.slabs), name, loader, ground) {
             catalog.slabs += 1

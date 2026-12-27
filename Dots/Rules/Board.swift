@@ -75,10 +75,10 @@ nonisolated struct Board: Equatable, Sendable {
     static let fallenValue = 2
 
     /// Red gets the same skills as black unless given its own. On a field, skills start half
-    /// cooled, or for black as `cooldowns` says.
+    /// cooled, but for those in `ready`, or for black as `cooldowns` says.
     init(
         target: Int = 5, first: Player = .black, skills: [Skill] = [], redSkills: [Skill]? = nil,
-        field: Field? = nil, oaths: [Player: Set<Oath>] = [:], cooldowns: [Skill: Int]? = nil,
+        field: Field? = nil, oaths: [Player: Set<Oath>] = [:], cooldowns: [Skill: Int]? = nil, ready: [Player: Skill] = [:],
         opening: [Point: Player] = [:], colossus: Set<Point> = []
     ) {
         self.target = target
@@ -90,7 +90,9 @@ nonisolated struct Board: Equatable, Sendable {
         current = first
         if field != nil {
             for player in [Player.black, .red] {
-                let usual = Dictionary(uniqueKeysWithValues: Set(self.skills(of: player)).map { ($0, $0.startCooldown) })
+                let usual = Dictionary(uniqueKeysWithValues: Set(self.skills(of: player)).map {
+                    ($0, ready[player] == $0 ? 0 : $0.startCooldown)
+                })
                 self.cooldowns[player] = player == .black ? cooldowns ?? usual : usual
             }
         }

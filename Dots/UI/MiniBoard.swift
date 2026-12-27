@@ -1,6 +1,7 @@
 import SwiftUI
 
 /// A small plan of the field, seen from straight above, for the rules. The crests stand for fighters.
+/// Draws the board's own field, or a floor that fades out if the board has none.
 struct MiniBoard: View {
     let board: Board
     let columns: Int
@@ -14,18 +15,7 @@ struct MiniBoard: View {
         GeometryReader { geometry in
             let step = geometry.size.width / CGFloat(columns)
             ZStack {
-                // The floor, lit in the middle.
-                EllipticalGradient(
-                    stops: [
-                        .init(color: Theme.slate.opacity(0.9), location: 0),
-                        .init(color: Theme.basalt.opacity(0.7), location: 0.55),
-                        .init(color: Theme.basalt.opacity(0), location: 1)
-                    ])
-                    .padding(.vertical, -20)
-                MiniGrid(columns: columns, rows: rows)
-                    .stroke(Theme.bronze.opacity(0.5), lineWidth: 1)
-                    .mask { fade(from: .leading, to: .trailing) }
-                    .mask { fade(from: .top, to: .bottom) }
+                if board.field == nil { floor }
                 Canvas { context, _ in draw(in: context, step: step) }
                 ForEach(fighters, id: \.point) { fighter in
                     crest(of: fighter, step: step)
@@ -36,6 +26,21 @@ struct MiniBoard: View {
         .aspectRatio(CGFloat(columns) / CGFloat(rows), contentMode: .fit)
         .environment(\.layoutDirection, .leftToRight)
         .accessibilityHidden(true)
+    }
+
+    /// Lit in the middle.
+    @ViewBuilder private var floor: some View {
+        EllipticalGradient(
+            stops: [
+                .init(color: Theme.slate.opacity(0.9), location: 0),
+                .init(color: Theme.basalt.opacity(0.7), location: 0.55),
+                .init(color: Theme.basalt.opacity(0), location: 1)
+            ])
+            .padding(.vertical, -20)
+        MiniGrid(columns: columns, rows: rows)
+            .stroke(Theme.bronze.opacity(0.5), lineWidth: 1)
+            .mask { fade(from: .leading, to: .trailing) }
+            .mask { fade(from: .top, to: .bottom) }
     }
 
     private struct Fighter {
@@ -57,7 +62,20 @@ struct MiniBoard: View {
     }
 
     private func center(of point: Point, step: CGFloat) -> CGPoint {
-        CGPoint(x: (CGFloat(point.column) + 0.5) * step, y: (CGFloat(point.row) + 0.5) * step)
+        CGPoint(
+            x: (CGFloat(point.column - origin.column) + 0.5) * step,
+            y: (CGFloat(point.row - origin.row) + 0.5) * step)
+    }
+
+    /// The square in the upper left corner. A field has its (0, 0) in the middle.
+    private var origin: Point {
+        let ground = board.field?.ground ?? []
+        return Point(column: ground.map(\.column).min() ?? 0, row: ground.map(\.row).min() ?? 0)
+    }
+
+    private func square(_ point: Point, step: CGFloat) -> CGRect {
+        let middle = center(of: point, step: step)
+        return CGRect(x: middle.x - step / 2, y: middle.y - step / 2, width: step, height: step)
     }
 
     private func fade(from start: UnitPoint, to end: UnitPoint) -> some View {
@@ -72,8 +90,17 @@ struct MiniBoard: View {
     }
 
     private func draw(in context: GraphicsContext, step: CGFloat) {
+        // Nothing of a ring goes on past the edge but half its line.
+        var onGround = context
+        if let field = board.field {
+            draw(field, in: context, step: step)
+            onGround.clip(to: Path { path in
+                for point in field.ground { path.addRect(square(point, step: step).insetBy(dx: -1.5, dy: -1.5)) }
+            })
+        }
+
         for capture in board.captures {
-            let outline = CaptureOutline(capture)
+            let outline = CaptureOutline(capture, on: board.field)
             var ground = Path()
             for piece in outline.pieces {
                 ground.addLines(piece.map { center(of: $0, step: step) })
@@ -84,14 +111,16 @@ struct MiniBoard: View {
                 ring.move(to: center(of: line.start, step: step))
                 ring.addLine(to: center(of: line.end, step: step))
             }
+            for rim in outline.rim { addEdge(rim, to: &ring, step: step) }
             if capture.player == .black {
-                drawLight(on: ground, ring: ring, in: context, step: step)
+                drawLight(on: ground, ring: ring, in: onGround, step: step)
             } else {
                 drawCracks(
                     in: ground, centers: capture.region.map { center(of: $0, step: step) },
-                    ring: ring, in: context, step: step)
+                    ring: ring, in: onGround, step: step)
             }
         }
+        for point in board.fallen { drawFallen(at: center(of: point, step: step), in: context, step: step) }
 
         if !emptyRing.isEmpty {
             var ring = Path()
@@ -112,6 +141,70 @@ struct MiniBoard: View {
                 x: middle.x - radius, y: middle.y - radius, width: radius * 2, height: radius * 2))
             context.fill(disc, with: .color(Theme.basalt))
         }
+    }
+
+    /// The squares with their joints, the pits as holes, and a clear edge round it all.
+    private func draw(_ field: Field, in context: GraphicsContext, step: CGFloat) {
+        var squares = Path()
+        for point in field.squares { squares.addRect(square(point, step: step)) }
+        context.fill(squares, with: .color(Theme.basalt))
+        context.stroke(squares, with: .color(Theme.bronze.opacity(0.35)), lineWidth: 1)
+
+        var pits = Path()
+        for point in field.pits { pits.addRect(square(point, step: step)) }
+        context.fill(pits, with: .color(.black))
+        context.stroke(pits, with: .color(Theme.bronze.opacity(0.8)), lineWidth: 1.5)
+
+        var edge = Path()
+        for point in field.ground {
+            for (neighbor, side) in zip(point.sideNeighbors, [Field.Sides.top, .bottom, .left, .right])
+            where !field.ground.contains(neighbor) {
+                let line = ends(of: side, of: square(point, step: step))
+                edge.move(to: line.start)
+                edge.addLine(to: line.end)
+            }
+        }
+        context.stroke(edge, with: .color(Theme.ash), style: StrokeStyle(lineWidth: 2, lineCap: .square))
+    }
+
+    /// The edge closes the ring here, so it is lit too, as far as the fighters on both ends.
+    private func addEdge(_ rim: CaptureOutline.Rim, to ring: inout Path, step: CGFloat) {
+        let isLevel = rim.side == .top || rim.side == .bottom
+        let line = ends(of: rim.side, of: square(rim.square, step: step))
+        let (x, y) = isLevel ? (step / 2, 0) : (0, step / 2)
+        ring.move(to: CGPoint(x: line.start.x - x, y: line.start.y - y))
+        ring.addLine(to: CGPoint(x: line.end.x + x, y: line.end.y + y))
+    }
+
+    private func ends(of side: Field.Sides, of square: CGRect) -> (start: CGPoint, end: CGPoint) {
+        let x = side == .right ? square.maxX : square.minX
+        let y = side == .bottom ? square.maxY : square.minY
+        return side == .top || side == .bottom
+            ? (CGPoint(x: square.minX, y: y), CGPoint(x: square.maxX, y: y))
+            : (CGPoint(x: x, y: square.minY), CGPoint(x: x, y: square.maxY))
+    }
+
+    /// A soldier of stone on a plinth, with his spear at his side.
+    private func drawFallen(at center: CGPoint, in context: GraphicsContext, step: CGFloat) {
+        func spot(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: center.x + x * step, y: center.y + y * step) }
+        let stone = Color(white: 0.62)
+        var body = Path()
+        body.addLines([
+            spot(-0.13, -0.14), spot(0.09, -0.14), spot(0.13, 0.03), spot(0.08, 0.05), spot(0.08, 0.26),
+            spot(0.01, 0.26), spot(-0.02, 0.09), spot(-0.05, 0.26), spot(-0.12, 0.26), spot(-0.12, 0.05), spot(-0.17, 0.03)
+        ])
+        body.closeSubpath()
+        body.addEllipse(in: CGRect(origin: spot(-0.09, -0.34), size: CGSize(width: step * 0.14, height: step * 0.17)))
+        body.addRect(CGRect(origin: spot(-0.24, 0.28), size: CGSize(width: step * 0.48, height: step * 0.07)))
+        body.addLines([spot(0.19, -0.4), spot(0.23, -0.26), spot(0.15, -0.26)])
+        body.closeSubpath()
+        context.fill(body, with: .color(stone))
+        var spear = Path()
+        spear.move(to: spot(0.19, -0.28))
+        spear.addLine(to: spot(0.19, 0.28))
+        spear.move(to: spot(0.1, -0.09))
+        spear.addLine(to: spot(0.19, -0.03))
+        context.stroke(spear, with: .color(stone), lineWidth: max(1, step * 0.04))
     }
 
     /// The Vigil's captured ground lies under pale light, hatched like an engraving.

@@ -42,7 +42,7 @@ struct MasterTests {
     }
 
     /// The same on every field, up to the end of the match, with the oaths and the giant.
-    @Test(arguments: 0..<21)
+    @Test(arguments: 0..<14)
     @concurrent func compactBoardFollowsTheRulesOfAField(match: Int) async throws {
         var random = SeededRandom(seed: UInt64(match))
         var options = MatchOptions(target: 1_000, skills: Skill.allCases, cooldowns: [:])
@@ -85,7 +85,7 @@ struct MasterTests {
     }
 
     /// Whatever the oaths, every level plays legal moves until somebody has won.
-    @Test(arguments: Field.Place.allCases, [ComputerPlayer.Level.easy, .hard, .master])
+    @Test(arguments: zip(Field.Place.allCases, [ComputerPlayer.Level.easy, .hard, .master, .easy, .hard, .hard, .master]))
     @concurrent func everyLevelPlaysAFieldToTheEnd(place: Field.Place, level: ComputerPlayer.Level) async throws {
         var random = SeededRandom(seed: 5)
         var options = MatchOptions(

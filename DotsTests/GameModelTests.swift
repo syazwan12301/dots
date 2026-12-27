@@ -147,6 +147,25 @@ struct GameModelTests {
         #expect(!model.isHolding)
     }
 
+    @Test func tellsWhatHappensToTheFallen() throws {
+        // On the Broken Span one of the fallen stands at (-2, -2).
+        var options = MatchOptions(opponent: .friend, target: 9, first: .red, skills: [.devour], cooldowns: [:])
+        options.field = .span
+        let model = GameModel(options: options)
+        defer { model.stop() }
+        let fallen = Point(column: -2, row: -2)
+        #expect(model.board.fallen.contains(fallen))
+        play([(-3, -2), (2, 2), (-2, -3), (0, 2), (-2, -1), (3, 0), (-1, -2)], on: model)
+        let impact = try #require(model.lastImpact)
+        #expect(impact.player == .red && impact.fallen == [fallen])
+        #expect(impact.points == 2 && impact.stones == 0)
+        #expect(model.lostFallen.isEmpty)
+        model.use(.devour, at: Point(column: -1, row: -2))
+        #expect(model.lostFallen == [fallen])
+        model.place(at: Point(column: 0, row: -4))
+        #expect(model.lostFallen.isEmpty)
+    }
+
     @Test func computerWaitsWhileACaptureIsShown() async throws {
         // Black is one dot from closing a loop, whatever the computer would have played.
         var record = MatchRecord(options: MatchOptions(opponent: .computer, level: .easy, target: 9))
@@ -249,6 +268,48 @@ struct GameModelTests {
         model.undo()
         #expect(model.board.dots.isEmpty)
         #expect(!model.canUndo)
+    }
+
+    /// Until the fighter is sent, a skill costs nothing to take back, in every kind of match.
+    @Test func aSkillCanBeTakenBack() throws {
+        let trial = try #require(Trial.all.first)
+        var night = MatchOptions(opponent: .computer, skills: [.clone], cooldowns: [:])
+        night.night = true
+        var lord = MatchOptions(trial: trial, skills: [.clone])
+        lord.cooldowns = [:]
+        for options in [MatchOptions(opponent: .friend, skills: [.clone], cooldowns: [:]), lord, night] {
+            var record = MatchRecord(options: options)
+            record.actions = [(0, 0), (3, 2)].map { .place(Point(column: $0.0, row: $0.1)) }
+            let model = try #require(GameModel(record: record))
+            #expect(model.offersUndo)
+            let before = model.board
+            for _ in 0..<2 {
+                model.use(.clone)
+                #expect(model.board != before && model.canUndo)
+                model.undo()
+                #expect(model.board == before)
+                #expect(model.record == record)
+            }
+        }
+        let frenzy = GameModel(options: MatchOptions(
+            opponent: .friend, skills: [.double], turnLimit: .seconds(60), cooldowns: [:]))
+        frenzy.use(.double)
+        #expect(!frenzy.offersUndo && !frenzy.canUndo)
+    }
+
+    @Test func theNightAllowsOneUndoABattle() throws {
+        var options = MatchOptions(opponent: .computer)
+        options.night = true
+        var record = MatchRecord(options: options)
+        record.actions = [(0, 0), (1, 0), (0, 1), (1, 1)].map { .place(Point(column: $0.0, row: $0.1)) }
+        let model = try #require(GameModel(record: record))
+        #expect(model.canUndo)
+        model.undo()
+        #expect(model.record.undos == 1 && model.record.actions.count == 2)
+        #expect(!model.canUndo && model.offersUndo)
+        // Nor after coming back to it later.
+        let resumed = try #require(GameModel(record: model.record))
+        #expect(!resumed.canUndo)
     }
 
     @Test func undoIsForPracticeOnly() async throws {

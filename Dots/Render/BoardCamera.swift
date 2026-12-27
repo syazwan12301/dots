@@ -554,12 +554,6 @@ nonisolated struct BoardCamera: Sendable {
     /// Back to the whole field.
     mutating func goHome(over duration: Double = moveDuration) { go(to: home, duration: duration) }
 
-    /// Starts further back and lower, and comes down to the whole field.
-    mutating func descend(over duration: Double) {
-        pose = whole(tilt: Pose.ringTilt, lens: Sight.lens)
-        go(to: home, duration: duration)
-    }
-
     /// Glides towards a spot, as far as the edges of the field allow.
     mutating func look(at focus: SIMD2<Double>, zoom: Double? = nil) {
         var target = home

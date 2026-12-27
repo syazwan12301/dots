@@ -4,6 +4,7 @@ import SwiftUI
 struct PauseView: View {
     /// Whether there is anything to come back to.
     let isUnderway: Bool
+    var isNight = false
     let onResume: () -> Void
     let onRules: () -> Void
     let onSettings: () -> Void
@@ -27,7 +28,7 @@ struct PauseView: View {
                 }
                 .buttonStyle(QuietButtonStyle())
                 if isUnderway {
-                    Text("Your match will be waiting on the first screen.")
+                    Text(isNight ? "The night will wait for you." : "Your match will wait for you.")
                         .font(.ui(.footnote))
                         .boneText(0.85)
                         .padding(.top, 12)

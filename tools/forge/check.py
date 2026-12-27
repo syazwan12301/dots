@@ -40,13 +40,13 @@ ALONE |= {f"lord-{n}": ((24_500, 3300, 900), ("idle", "cheer", "roar")) for n in
 GIANT = {
     "iceSleep": (8, True, "iceSleep", "iceSleep", -1, 0.02, 0.8), "iceWake": (3.2, False, "iceSleep", "iceWatch", -1, 0.03, 0.8),
     "iceWatch": (6, True, "iceWatch", "iceWatch", -1, 0.03, 0.8), "iceBreak": (2.8, False, "iceWatch", None, -1, 0.30, 0.8),
-    "hill": (6, True, "hill", "hill", -0.03, 1.0, 0.53), "climb": (4.6, False, None, "hill", -1.4, 1.0, 2.1),
+    "hill": (6, True, "hill", "hill", -0.03, 1.0, 0.53), "climb": (4, False, None, "hill", -1.4, 1.1, 1.1),
     "hillRoar": (2.8, False, "hill", "hill", -0.04, 1.3, 0.62), "hillFlinch": (0.9, False, "hill", "hill", -0.03, 1.05, 0.53),
     "hillFlinchRight": (0.9, False, "hill", "hill", -0.03, 1.05, 0.53), "hillFall": (3.2, False, "hill", None, -0.03, 1.3, 0.62),
 }
 MOST_BYTES = 105_000_000
 # These models share one set of textures.
-SHARED = {"prop": "props", "arch": "arch", "debris": "debris"}
+SHARED = {"prop": "props", "arch": "arch", "debris": "debris", "slab": "ground"}
 
 
 def open_length(p, tri):
@@ -496,7 +496,7 @@ def main():
             print(f"     note: {line}")
     if not args:
         names = {os.path.basename(p) for p in paths}
-        sets = {SHARED.get(n.split("-")[0], n[:-5]) for n in names if n.endswith(".unit")}
+        sets = {SHARED.get(n[:-5].split("-")[0], n[:-5]) for n in names if n.endswith(".unit")}
         needed = [f"{name}_{kind}.ktx" for name in sorted(sets | {"ground", "mud"}) for kind in ("color", "normal", "orm")]
         for name in needed + ["sky.ktx", "fx_noise.ktx", "fx_shapes.ktx"]:
             if name not in names:

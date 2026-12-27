@@ -160,6 +160,8 @@ nonisolated struct UnitCatalog: Equatable, Sendable {
     /// How many models of walls, slabs and props there are.
     var walls = 0
     var slabs = 0
+    /// What there is to stand beyond the edges.
+    var ruins: Set<UnitModel.Ruin> = []
     /// Lords with a model of their own, by the number of their Trial. Only the one on stage
     /// is loaded, and has clips.
     var lords: Set<Int> = []

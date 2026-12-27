@@ -17,7 +17,7 @@ nonisolated enum MatchEnding: Equatable, Sendable {
             self = .firstRing
         } else {
             let lead = board.score(for: winner) - board.score(for: winner.opponent)
-            self = lead <= max(1, board.target / 5) ? .close : .clear
+            self = lead <= 1 ? .close : .clear
         }
     }
 

@@ -148,8 +148,8 @@ private struct DuskView: View {
                     ForEach(0..<min(level, Self.rules.count), id: \.self) { index in
                         Text(Self.rules[index])
                     }
-                    if level < 3 { Text("Lose a battle, and a banner falls. Three fall, and the night is lost.") }
-                    Text("Win while your rings hold both of the fallen, and one rises again.")
+                    Text("Lose a battle, and a banner falls. When the last one falls, the night is lost.")
+                    Text("Win while your rings hold both of the fallen, and a banner rises again.")
                 }
                 .font(.ui(.callout))
                 .foregroundStyle(Theme.bone.opacity(0.88))
@@ -325,7 +325,7 @@ private struct RoadView: View {
 
     @ViewBuilder private var story: some View {
         if let trial {
-            Text("\(trial.epithet), on \(Text(road.field.titleInSentence))")
+            Text("\(trial.epithet), at \(Text(road.field.titleInSentence))")
                 .font(.display(17 * layout.scale, relativeTo: .headline))
                 .foregroundStyle(Theme.bone.opacity(0.8))
             LordQuote(trial: trial, size: 20 * layout.scale)
@@ -355,7 +355,7 @@ private struct RoadView: View {
                     colors: [Theme.corona.opacity(0), Theme.corona, Theme.corona.opacity(0)], startPoint: .leading, endPoint: .trailing))
                 .frame(width: 180, height: 1)
                 .accessibilityHidden(true)
-            Text("The fallen there are your own men.")
+            Text("The fallen there are your own.")
                 .font(.display(17, relativeTo: .headline))
                 .foregroundStyle(Theme.corona)
         }

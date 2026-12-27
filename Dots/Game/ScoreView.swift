@@ -14,7 +14,8 @@ struct ScoreView: View {
     var limit: Duration?
     /// How long after a capture its points arrive, so they land with the floor.
     var delay = 0.0
-    /// How many prisoners' souls bring the points. They hit the score one by one.
+    /// How many prisoners' souls bring the points. They hit the score one by one. The fallen
+    /// send none: with 0 the points come with the ground.
     var souls = 1
     /// Who has just run out of time.
     var missed: Player?
@@ -93,7 +94,7 @@ struct ScoreView: View {
             return
         }
         // Without souls the points come with the floor.
-        let hits = new < old || reduceMotion ? [delay] : SoulFlight.hits(souls: souls).map { $0 + delay }
+        let hits = new < old || reduceMotion || souls == 0 ? [delay] : SoulFlight.hits(souls: souls).map { $0 + delay }
         runs[player] = ScoreRun(from: old, to: new, start: .now, hits: hits)
     }
 
@@ -103,7 +104,7 @@ struct ScoreView: View {
             target > 1 && racing.contains($0) && scores[$0] == target - 1 && (side == nil || side == $0)
         }
         // It turns once the last soul has arrived.
-        let souls = reduceMotion ? 0 : SoulFlight.hits(souls: souls).last ?? 0
+        let souls = reduceMotion || souls == 0 ? 0 : SoulFlight.hits(souls: souls).last ?? 0
         return ZStack {
             if near.isEmpty {
                 Text("First to \(target)")

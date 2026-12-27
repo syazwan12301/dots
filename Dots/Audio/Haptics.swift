@@ -41,7 +41,7 @@ final class Haptics {
         // A plain tap can't follow anything.
         guard canPlayPatterns, !envelope.levels.isEmpty else { return }
         let (strength, sharpness): (Float, Float) = switch sound {
-        case .roarGiant, .roarLord, .bomb, .giantClimb, .giantFall: (1, 0.05)
+        case .roarGiant, .roarLord, .bomb, .giantBreak, .giantClimb, .giantFall: (1, 0.05)
         case .roarBrute, .roarMaw: (0.75, 0.1)
         case .roarRavener: (0.6, 0.35)
         case .roarBlack: (0.4, 0.45)
@@ -334,14 +334,20 @@ final class Haptics {
             score.tap(at: 0, 0.9, sharpness: 0.05)
             score.hum(at: 0.02, for: 2, 0.4, sharpness: 0, fades: true)
         case .giantEyes:
-            for time in [0, 0.45] {
+            for time in [0.6, 1.7] {
                 score.tap(at: time, 0.9, sharpness: 0)
                 score.hum(at: time + 0.02, for: 0.4, 0.5, sharpness: 0, fades: true)
             }
+        case .giantBreak:
+            score.tap(at: 0.8, 0.8, sharpness: 0.1)
+            score.tap(at: 1.6, 1, sharpness: 0.6)
         case .giantClimb:
-            score.tap(at: 0.5, 1, sharpness: 0.1)
-            score.tap(at: 1.5, 1, sharpness: 0.1)
-        case .giantFall: score.tap(at: 2, 1, sharpness: 0.05)
+            for (time, strength) in [(0.34, 0.5), (0.66, 0.5), (2.28, 0.7), (2.72, 0.9), (3.12, 1)] {
+                score.tap(at: time, Float(strength), sharpness: 0.1)
+            }
+        case .giantFall:
+            score.tap(at: 2.05, 0.8, sharpness: 0.05)
+            score.tap(at: 2.4, 1, sharpness: 0.2)
         case .keeper:
             score.tap(at: 0, 0.8, sharpness: 0.05)
             score.hum(at: 0.02, for: 1.2, 0.4, sharpness: 0.05, fades: true)

@@ -20,6 +20,8 @@ struct ContentView: View {
         let cast: Cast
         let mood: StageMood
         let isMenu: Bool
+        /// The field under their feet, or nil for the match's own.
+        let field: Field.Place?
         /// The islands of the night, while the road is on show.
         var road: RoadScene?
     }
@@ -249,13 +251,15 @@ struct ContentView: View {
                 for: trial != nil || isDuel ? .trials : place(of: path.last),
                 phase: Double(progress.beaten.count) / Double(Trial.all.count)),
             cast: isDuel ? .duel : trial.map { .lord(Lord(id: $0.id, isBeaten: isBeaten)) } ?? .title,
-            mood: mood, isMenu: !isPlaying, road: nightScene == .road ? night.islands : nil)
+            mood: mood, isMenu: !isPlaying,
+            field: match == nil ? trial?.field ?? .span : nil, road: nightScene == .road ? night.islands : nil)
     }
 
     /// The match sets the stage for itself.
     private func show(_ scene: Scene) {
         stage.hero = scene.hero
         stage.cast = scene.cast
+        stage.place = scene.field
         guard scene.isMenu else { return }
         stage.isHero = true
         stage.mood = scene.mood
@@ -322,14 +326,12 @@ struct ContentView: View {
         withAnimation { isLearning = true }
     }
 
-    private func finishLearning(_ trial: Trial?) {
-        if let trial {
-            path = [.lords]
-            chosenTrial = trial.id
-            start(GameModel(options: MatchOptions(trial: trial, skills: loadout.skills)))
-        } else {
-            leave()
+    private func finishLearning(_ next: FirstMatchView.Next) {
+        switch next {
+        case .night: path = [.night]
+        case .home: path = []
         }
+        leave()
     }
 
     private func resume() {

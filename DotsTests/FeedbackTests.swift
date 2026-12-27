@@ -57,7 +57,7 @@ struct FeedbackTests {
     }
 
     /// What the other beats of these are drawn and felt by.
-    @Test(arguments: [(Feedback.Sound.breakOut, 0.45), (.oath, 0.5), (.bannerRise, 0.45), (.giantFall, 2)])
+    @Test(arguments: [(Feedback.Sound.breakOut, 0.45), (.giantClimb, 3.12), (.giantBreak, 1.6)])
     func soundIsLoudestAtItsBeat(sound: Feedback.Sound, beat: TimeInterval) async throws {
         await Feedback.shared.loading?.value
         let envelope = Envelope(of: try #require(Feedback.shared.nextTake(of: sound)))

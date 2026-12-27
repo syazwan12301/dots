@@ -159,7 +159,7 @@ def on_the_hill(rig, arm):
     """It fills 3 x 3 squares, crouched on its knuckles so that its face, horns and back all show from above. Nothing reaches past 0.52 from the middle but
     in `hillRoar`, so it is drawn 2.85 times as large as it is made. `climb` comes over the far edge, EDGE behind the middle."""
     T = np.pi * 2; sin = np.sin
-    EDGE = 1.55
+    EDGE = .53      # his nine squares lie on the edge: 1.5 squares behind the middle
     # both knuckles and both feet are on the ground
     FL, FR, l, r = (.335, -.205, .098), (-.330, -.225, .104), (.235, .110, .071), (-.235, .200, .075)
     G = dict(l=[(0, l)], r=[(0, r)]); stand = limbs(L=[(0, FL)], R=[(0, FR)], **G)
@@ -181,24 +181,20 @@ def on_the_hill(rig, arm):
                         layer=rig.layers(heave(3, 1), stand, knead, lids(blink(2.75, 5.0))), delay={'neck': .05, 'head': .10})
     home = rig.first(crouched)
 
-    # 4.6 s: one hand on the edge, the other, the horns, a long look at the field, and then all of it
+    # 4 s: one hand on the edge, the other, the horns, a long look at the field, and then all of it
     hang = P(body=(0, EDGE + .20, -1.16), hips=(4, 0, 0), chest=(4, 0, 0), neck=(-24, 0, 0), head=(-36, 0, 0), hand=both(-60), fingers=both(-12), foot=both(30))
     pull = P(body=(.02, EDGE + .17, -.72), hips=(6, 0, 5), spine=(6, 0, 5), chest=(10, 0, 8), neck=(-24, 0, -4), head=(-36, 0, -8), hand=both(-60), fingers=both(-12), foot=both(30))
     glare = P(body=(0, EDGE + .13, -.56), hips=(12, 0, 0), spine=(10, 0, 0), chest=(16, 0, 0), neck=(-26, 0, 0), head=(-46, 0, 0), jaw=(6, 0, 0), hand=both(-60), fingers=both(-12), foot=both(30))
     over = P(body=(-.02, EDGE - .06, -.20), move=(0, .02, -.02), hips=(34, 0, -8), spine=(14, 0, -6), chest=(16, 0, -6), neck=(-30, 0, 4), head=(-50, 0, 8), jaw=(8, 0, 0), hand=both(-60), fingers=both(-12), foot=both(6, 0, -12))
-    up = add(crouch, body=(0, EDGE - .42, 0), hips=(12, 0, 0), chest=(4, 0, 0), head=(-6, 0, 0), jaw=(8, 0, 0))
-    walk = lambda y, z, m, d=0: add(crouch, body=(0, y, 0), move=(m, 0, d), hips=(6, 0, -z), chest=(2, m * 200, z), head=(-4, 0, -z * .3), jaw=(4, 0, 0))
-    keys = [(0, hang), (.62, hang), (1.18, pull, 'heavy'), (1.42, glare, 'out'), (1.86, add(glare, neck=(0, 0, 8), head=(0, 4, 12))), (2.38, over), (2.68, up), (2.98, walk(EDGE * .50, 9, .020, .01)), (3.30, walk(EDGE * .24, -9, -.020, -.01)), (3.58, add(crouch, move=(0, 0, -.045), chest=(6, 0, 0), head=(6, 0, 0), jaw=(-4, 0, 0)), 'in'), (4.0, crouch)]
-    at = lambda p, dy, dx=0, z=None: (p[0] + dx, p[1] + dy, p[2] if z is None else z); E = EDGE
-    HL, HR = (.340, E - .130, .092), (-.330, E - .110, .098)
-    steps = limbs(L=[(0, (.36, E + .10, -.62)), (.10, (.36, E + .10, -.62)), (.34, HL, .10), (2.42, HL), (2.72, at(FL, E * .52), .10), (3.02, at(FL, E * .52)), (3.32, at(FL, 0), .10)],
-                  R=[(0, (-.34, E + .12, -.80)), (.40, (-.34, E + .12, -.80)), (.66, HR, .10), (2.12, HR), (2.40, at(FR, E * .72), .10), (2.76, at(FR, E * .72)), (3.06, at(FR, E * .18), .10), (3.34, at(FR, E * .18)), (3.56, FR, .06)],
-                  l=[(0, (.16, E + .22, -1.06)), (1.55, (.17, E + .16, -.92)), (1.90, (.19, E + .14, -.52)), (2.26, (.250, E - .06, .071), .05), (2.86, (.250, E - .06, .071)), (3.14, at(l, E * .22), .08), (3.38, at(l, E * .22)), (3.58, l, .05)],
-                  r=[(0, (-.16, E + .24, -1.10)), (1.20, (-.17, E + .18, -.96)), (2.10, (-.18, E + .16, -.62)), (2.54, (-.240, E - .10, .075), .10), (2.98, (-.240, E - .10, .075)), (3.24, at(r, E * .10), .08), (3.40, at(r, E * .10)), (3.60, r, .04)])
-    slow = lambda t: t if t < 2.38 else 2.38 + (t - 2.38) * 1.37      # the walk to the middle takes its time
-    keys, quick = [(slow(k[0]), *k[1:]) for k in keys], lambda t: t if t < 2.38 else 2.38 + (t - 2.38) / 1.37
+    up = add(crouch, body=(0, .13, 0), move=(0, 0, .02), hips=(10, 0, 4), chest=(2, 0, 5), head=(-6, 0, -4), jaw=(8, 0, 0))
+    keys = [(0, hang), (.62, hang), (1.18, pull, 'heavy'), (1.42, glare, 'out'), (1.86, add(glare, neck=(0, 0, 8), head=(0, 4, 12))), (2.38, over), (2.80, up), (3.14, add(crouch, move=(0, 0, -.050), chest=(6, 0, 0), head=(6, 0, 0), jaw=(-4, 0, 0)), 'in'), (3.50, add(crouch, head=(-4, 0, 0), jaw=(10, 0, 0))), (4.0, crouch)]
+    E = EDGE; HL, HR = (.340, E - .130, .092), (-.330, E - .110, .098)
+    steps = limbs(L=[(0, (.36, E + .10, -.62)), (.10, (.36, E + .10, -.62)), (.34, HL, .10), (2.36, HL), (2.72, FL, .12)],
+                  R=[(0, (-.34, E + .12, -.80)), (.40, (-.34, E + .12, -.80)), (.66, HR, .10), (2.76, HR), (3.12, FR, .12)],
+                  l=[(0, (.16, E + .22, -1.06)), (1.55, (.17, E + .16, -.92)), (1.90, (.19, E + .14, -.52)), (2.28, (.255, E - .10, .071), .05), (2.96, (.255, E - .10, .071)), (3.22, l, .05)],
+                  r=[(0, (-.16, E + .24, -1.10)), (1.20, (-.17, E + .18, -.96)), (2.14, (-.18, E + .16, -.62)), (2.60, (-.245, E - .13, .075), .10), (3.18, (-.245, E - .13, .075)), (3.40, r, .05)])
     grabs = lambda t: {'fingers.L': (34 * (1 - smoothstep(.30, .38, t)), 0, 0), 'fingers.R': (34 * (1 - smoothstep(.62, .70, t)), 0, 0)}
-    climb = rig.clip(arm, 'climb', 4.6, [*keys[:-1], (4.6, crouch)], layer=rig.layers(lambda t: steps(quick(t)), grabs, rig.tremble(.75, 2.2, 1.0, {'chest': .6, 'head': .8, 'upper_arm.L': 1, 'upper_arm.R': 1}, hertz=7, rise=.3), lids(blink(1.62))),
+    climb = rig.clip(arm, 'climb', 4, keys, layer=rig.layers(steps, grabs, rig.tremble(.75, 2.2, 1.0, {'chest': .6, 'head': .8, 'upper_arm.L': 1, 'upper_arm.R': 1}, hertz=7, rise=.3), lids(blink(1.62))),
                      delay={'neck': .03, 'head': .06}, end=home, blend=.25, planted=ground)
 
     # the voice, from its knees: it draws itself in over the ring, rears, and throws its arms out over the field

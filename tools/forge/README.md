@@ -91,7 +91,7 @@ python3 tools/forge/check.py                                           # everyth
 ```
 
 `pack.py` also takes `noise.png`, `detail.png` and `sky.png`, which hold plain numbers. All `prop-*` models share the textures `props_*`, all
-`arch-*` share `arch_*`, and all `debris-*` share `debris_*`.
+`arch-*` share `arch_*`, all `debris-*` share `debris_*`, and `slab*` wears the ground's own.
 
 **Debris.** `debris.py` makes the pieces that fly when something breaks: 1 long, middle at the origin, 60–200 triangles, one level of detail.
 They are cold: the mask in the colour's alpha is 0, and an effect's `glow` adds the heat, which cools.

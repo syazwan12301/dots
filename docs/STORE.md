@@ -1,6 +1,7 @@
 # App Store
 
-Copy follows the army and monsters design: check it against the final build. Apple's pages were read on 23 December 2026.
+Copy follows the fields and the Night: check it against the final build, and never hint at what waits after the ninth battle, in words or
+pictures. Apple's pages were read on 23 December 2026.
 
 ## Text
 
@@ -8,7 +9,7 @@ Copy follows the army and monsters design: check it against the final build. App
 |---|---|---|
 | Name (30) | **Vigil and Brood** | same |
 | Subtitle (30) | The last army surrounds | Tentera terakhir mengepung |
-| Promotional text (170) | Soldiers against monsters on an endless ruined field. Close a ring and every enemy inside turns to stone. Face nine Keepers, or sit down with someone and choose sides. | Askar menentang raksasa di medan runtuhan tanpa penghujung. Tutup kepungan, dan setiap musuh di dalamnya menjadi batu. Hadapi sembilan Keeper, atau main berdua. |
+| Promotional text (170) | The field has an edge. Trap the Brood against it, and bring your fallen home before dawn. Nine battles, nine lords, or a duel with someone on the same device. | Medan ini ada tepinya. Perangkap Brood di situ, dan bawa pulang askar yang gugur sebelum fajar. Sembilan pertempuran, sembilan raja, atau duel berdua. |
 | Keywords (100 bytes) | strategy,board,tactics,war,fantasy,monsters,turn based,two player,offline,capture,territory,solo | strategi,papan,taktik,perang,fantasi,askar,raksasa,dua pemain,luar talian,wilayah,giliran,solo |
 
 The working title **Ringfall** is risky: at least four games use the word, one of them a tactics game ("Ringfall: Void
@@ -19,13 +20,14 @@ Tactics"). "Ringfall: Vigil and Brood" fits but stays easy to confuse. Searches 
 
 > The last army on earth fights the way hunters do: it surrounds.
 >
-> Take turns sending one fighter onto the field. When yours close a ring round the enemy, everyone caught inside turns to
-> stone and the ground is yours. The first to the agreed score wins.
+> Take turns sending one fighter onto the field. When yours close a ring around the enemy, everyone inside turns to
+> stone. Every field is an island of broken ground over an abyss, and its edge can close a ring for you.
+> Two of your fallen stand on each, turned to stone. Ring them, and bring them home.
 >
-> Trials: lead the Vigil against nine Keepers of the Brood, in order.\
-> Duel: two people, one device.\
-> Practice: the computer, at the strength you choose.\
-> Skills: bring three of nine. Raise a wall, turn the ground, wake a captured fighter.\
+> The Night: nine battles from dusk to dawn. Choose your road, your skills and your oaths. Three banners stand.\
+> Duel: two people on one device, or the computer at the strength you choose.\
+> Lords: nine lords of the Brood, in order, each with a skill and a field of his own.\
+> Skills: nine to learn. Raise a wall, turn the ground, wake a captured fighter.\
 > Frenzy: two seconds a move, if you want it.
 >
 > No ads. No account. No connection needed. The game collects nothing about you.
@@ -37,12 +39,13 @@ Tactics"). "Ringfall: Vigil and Brood" fits but stays easy to confuse. Searches 
 > Tentera terakhir di bumi bertempur seperti pemburu: mereka mengepung.
 >
 > Hantar seorang pejuang ke medan, bergilir-gilir. Apabila pejuang anda menutup kepungan, setiap musuh yang terperangkap
-> menjadi batu dan tanah itu milik anda. Yang dahulu mencapai mata yang dipersetujui, menang.
+> menjadi batu. Setiap medan ialah pulau batu di atas jurang, dan tepinya boleh menutup kepungan untuk anda.
+> Di setiap medan berdiri dua askar anda yang gugur, menjadi batu. Kepung mereka, dan bawa mereka pulang.
 >
-> Trials: pimpin Vigil menentang sembilan Keeper daripada Brood, mengikut turutan.\
-> Duel: dua orang, satu peranti.\
-> Practice: lawan komputer, pada tahap pilihan anda.\
-> Skills: bawa tiga daripada sembilan. Dirikan tembok, putar tanah, bangkitkan pejuang yang ditawan.\
+> The Night: sembilan pertempuran dari senja hingga fajar. Pilih jalan, kemahiran dan sumpah anda. Tiga panji berdiri.\
+> Duel: dua orang pada satu peranti, atau lawan komputer pada tahap pilihan anda.\
+> Lords: sembilan raja Brood, mengikut turutan, masing-masing dengan kemahiran dan medan sendiri.\
+> Skills: sembilan untuk dipelajari. Dirikan tembok, putar tanah, bangkitkan pejuang yang ditawan.\
 > Frenzy: dua saat setiap giliran, jika anda mahu.
 >
 > Tiada iklan. Tiada akaun. Tidak perlu sambungan internet. Permainan ini tidak mengumpul apa-apa tentang anda.
@@ -57,10 +60,10 @@ Six iPhone screenshots, straight from the game, 1320 × 2868. One line of Optima
 | | Shot | Caption | Malay |
 |---|---|---|---|
 | 1 | The Vigil closes a ring; monsters turn to stone | Close the ring. | Tutup kepungan. |
-| 2 | Mid-match from above, both scores showing | Soldiers. Monsters. No edge. | Askar. Raksasa. Tiada tepi. |
-| 3 | The Brood takes ground: it splits and burns | Ground changes hands. | Tanah bertukar tangan. |
-| 4 | Twist aimed at its 3×3 box | Bring three skills. | Bawa tiga kemahiran. |
-| 5 | A Keeper (Obrem) before the match | Nine Keepers, in order. | Sembilan Keeper, mengikut turutan. |
+| 2 | The whole field over the abyss, a ring leaning on its edge | The field has an edge. | Medan ini ada tepinya. |
+| 3 | A ring closes around one of the fallen | Bring your fallen home. | Bawa pulang yang gugur. |
+| 4 | Two roads on the map of the Night, banners standing | Nine battles until dawn. | Sembilan pertempuran sebelum fajar. |
+| 5 | A lord (Obrem) before the match | Nine lords wait. | Sembilan raja menanti. |
 | 6 | The winning ring, still lit | The last ring holds. | Kepungan terakhir bertahan. |
 
 An iPad 13-inch set is also required, and from April 2027 an iPhone Duo set (iOS 27.1 SDK or later).
@@ -71,9 +74,9 @@ An iPad 13-inch set is also required, and from April 2027 an iPhone Duo set (iOS
 |---|---|---|
 | 0–4 | One soldier short of a ring. He lands, the ring closes | Close the ring. |
 | 4–8 | Held: monsters turn to stone, the score counts up (poster frame at second 5) | They turn to stone. |
-| 8–13 | The Brood answers in two moves; the ground burns | Two forces. |
-| 13–17 | Twist turns a box and opens a ring | Three skills each. |
-| 17–21 | A Keeper, then the first soldier in that Trial's light | Nine Keepers. |
+| 8–13 | A ring leans on the edge and holds one of the fallen | Bring your fallen home. |
+| 13–17 | The two roads, then Twist turns a box and opens a ring | Choose your road. |
+| 17–21 | A lord, then the first soldier on his field | Nine lords. |
 | 21–26 | The winning ring, slow orbit, fade to the title | (the name) |
 
 ## Age rating: expect 13+
@@ -89,7 +92,7 @@ An iPad 13-inch set is also required, and from April 2027 an iPhone Duo set (iOS
 **The skill called Suicide.** The owner chose the name and it stays, but the risk is greater now that the fighters are people:
 
 - No guideline names the word, but Apple could refuse it as objectionable (1.1) or call the theme frequent, which means 16+.
-- The word stays out of store text and pictures, including shots of the skill list, a loadout or Maurn's Trial.
+- The word stays out of store text and pictures, including shots of the skill list, a gift or Maurn's battle.
 - For some players it is painful, and it can become the story told about the game. Never show a fighter harming himself.
 
 Ready alternative: **Sacrifice**, a known term in board games. Only the title in `SkillIcon.swift` and the text in `AGENTS.md`
@@ -103,9 +106,9 @@ change; saved loadouts still work.
    app removes them from the device. There are no accounts, ads or analytics." App Privacy answer: Data Not Collected.
 3. Confirm the licence for the music covers an app on sale and its preview video.
 4. Choose the name; set price, countries and EU trader status.
-5. Send review notes, with a phone number: "No account or connection. All nine skills can be tried in Practice; Trials open in
-   order. The skill named Suicide gives up one of the player's own captured fighters, already turned to stone, which
-   crumbles. Nobody is shown harming themselves." Check that last line against the final animation.
+5. Send review notes, with a phone number: "No account or connection. All nine skills can be tried in a Duel with the computer; Lords open in
+   order. The skill named Suicide gives up one of the player's own captured fighters, already turned to stone: he crumbles, and the
+   enemies beside him are removed. Nobody is shown harming themselves." Check that last line against the final animation.
 
 ## Supported devices
 

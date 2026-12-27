@@ -206,7 +206,9 @@ nonisolated extension MatchRecord.Action {
             let parts = code.split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false)
             guard let name = parts.first, let skill = Skill(rawValue: String(name)) else { return nil }
             let target = parts.count > 1 ? Point(code: parts[1]) : nil
-            guard skill.needsTarget == (target != nil), parts.count == (target == nil ? 1 : 2) else { return nil }
+            guard parts.count == (target == nil ? 1 : 2) else { return nil }
+            // Ivaun's oath gives Clone a target, which only the board knows.
+            guard skill == .clone || skill.needsTarget == (target != nil) else { return nil }
             self = .use(skill, at: target)
         }
     }

@@ -23,16 +23,6 @@ nonisolated struct FieldDrawing {
     private static let void = Tone(0.027, 0.031, 0.039)
     private static let corona = Tone(1, 0.914, 0.769)
 
-    /// Where the edges of the drawing lie, seen from its middle.
-    var bounds: CGRect {
-        let columns = field.squares.map(\.column)
-        let rows = field.squares.map(\.row)
-        let topLeft = place(Double(columns.min() ?? 0) - 0.5, Double(rows.min() ?? 0) - 0.5)
-        let bottomRight = place(Double(columns.max() ?? 0) + 0.5, Double(rows.max() ?? 0) + 0.5)
-        return CGRect(
-            x: topLeft.x, y: topLeft.y, width: bottomRight.x - topLeft.x, height: bottomRight.y - topLeft.y)
-    }
-
     func draw(in context: GraphicsContext) {
         let squares = field.squares.sorted { ($0.row, $0.column) < ($1.row, $1.column) }
         let last = squares.map(\.row).max() ?? 0

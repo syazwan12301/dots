@@ -566,7 +566,12 @@ async function placeUnits(gl, state, maps, fx) {
       add(name, [at[0], 0, at[1], chance(x, y, 15) * 6.283, 0, 0, 1, 0.8 + 0.4 * chance(x, y, 16), 0, 0, 0, 1, 0, chance(x, y, 17), 0, 0]);
     }
   }
-  for (const p of state.props ?? []) {
+  for (const [i, p] of (state.props ?? []).entries()) {
+    if (p.name.startsWith('slab')) {
+      // A piece of ground beyond the field: its pattern comes from a square nobody can reach.
+      add(p.name, [p.at[0], p.at[2] ?? 0, p.at[1], ((p.turn ?? 0) * Math.PI) / 180, 0, 0, 1, p.scale ?? 1, 40 + i, 0, 40 + i * 3, 1, 4, 0.3, 0, 0]);
+      continue;
+    }
     add(p.name, [p.at[0], p.at[2] ?? 0, p.at[1], ((p.turn ?? 0) * Math.PI) / 180, 0, 0, 1, p.scale ?? 1, 0, 0, 0, 1, p.force ?? 0, p.seed ?? 0.3, 0, 0]);
     if (p.mirror) add(`${p.name} mirror`, [p.at[0], -2 * uniformDepth(state) - (p.at[2] ?? 0), p.at[1], ((p.turn ?? 0) * Math.PI) / 180 + Math.PI, 0, 0, 1, -(p.scale ?? 1), 0, 0, 0, 1, 0, p.seed ?? 0.3, 0, 0]);
   }
@@ -574,7 +579,7 @@ async function placeUnits(gl, state, maps, fx) {
   for (const s of state.slabs ?? []) {
     const shape = ['slab', 'slab-b', 'slab-c'][Math.floor(chance(s.of[0], s.of[1], 21) * 3)];
     const [x, z] = s.at ?? s.of;
-    add(shape, [x, -(s.fall ?? 0), z, ((s.turn ?? 0) * Math.PI) / 180, ...(s.tumble ?? [0, 0]), 1, 1, s.of[0], 0, s.of[1], s.presence ?? 1, 4, chance(s.of[0], s.of[1], 22), 0, 0]);
+    add(shape, [x, -(s.fall ?? 0), z, ((s.turn ?? 0) * Math.PI) / 180, ...(s.tumble ?? [0, 0]), 1, s.scale ?? 1, s.of[0], 0, s.of[1], s.presence ?? 1, 4, chance(s.of[0], s.of[1], 22), 0, 0]);
   }
   for (const u of state.giants ?? []) {
     const made = await model(gl, u.name);

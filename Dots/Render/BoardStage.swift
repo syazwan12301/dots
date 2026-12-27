@@ -104,6 +104,8 @@ final class BoardStage {
         case breakOut
         /// The giant under the ice opens his eyes, climbs onto the hill, or turns to stone.
         case giantEyes, giantClimb, giantFall
+        /// The one under the ice breaks through, as the Brood has won.
+        case giantBreak
     }
 
     private(set) var board = Board()
@@ -820,6 +822,7 @@ final class BoardStage {
         let isAwake = drowned.home == .iceWatch
         if board.isFinished, board.winner == .red, isAnimated, !reducesMotion {
             drowned.play(.iceBreak, at: clock + 1.2, blend: 0.3)
+            moments.append((.giantBreak, clock + 1.2))
         } else if isClose, !isAwake {
             drowned.settleDown(to: .iceWatch, after: isAnimated ? .iceWake : nil, at: clock + 0.5)
             if isAnimated { moments.append((.giantEyes, clock + 1.2)) }
@@ -1001,13 +1004,17 @@ final class BoardStage {
     /// The effect of a ring, and two or three of its fighters who roar.
     private func celebrate(_ capture: Capture, on old: Board, prisoners: Int, delay: Double) {
         let middle = Self.middle(of: capture.region)
-        let ring = CaptureOutline(capture, on: board.field).circle
+        let outline = CaptureOutline(capture, on: board.field)
+        let ring = outline.circle.filter { board.dots[$0] == capture.player }
         let isWinning = board.winner == capture.player
         var cue = EffectPlayer.Cue(
             .ring(capture.player), at: clock + delay - EffectName.ringBeat, on: middle, side: capture.player)
         // Two fires run round the ring and meet at the fighter who closed it.
         let closer = ring.firstIndex { $0 == board.lastMove } ?? ring.firstIndex { old.dots[$0] != capture.player } ?? 0
-        cue.path = (ring[closer...] + ring[..<closer]).map(\.spot)
+        // Where the ring leans on the edge, they follow the edge.
+        let way = ring.map(\.spot) + outline.edge(from: ring.last)
+        cue.path = Array(way[closer...] + way[..<closer])
+        if !outline.rim.isEmpty { moments.append((.rim, clock + delay)) }
         cue.scale = ring.map { (($0.spot - middle) * ($0.spot - middle)).sum().squareRoot() }.max() ?? 1
         cue.isHeavy = prisoners >= 5 || isWinning
         player.start(cue)
@@ -1160,19 +1167,27 @@ final class BoardStage {
 
     private func updateGround(isAnimated: Bool, delay: Double, outlines: [CaptureOutline]) {
         var wanted: [Point: Ground.Shape] = [:]
+        var waits: [Point: Double] = [:]
         for (capture, outline) in zip(board.captures, outlines) {
-            for piece in outline.pieces { wanted.add(piece, of: capture.player) }
+            if isAnimated, !reducesMotion, let move = board.lastMove, board.dots[move] == capture.player {
+                waits.merge(outline.waits(from: move, within: Self.ringTime)) { min($0, $1) }
+            }
+            for piece in outline.pieces {
+                wanted.add(piece, of: capture.player)
+                // The light spreads between corners, so each of them needs its own.
+                for corner in piece where wanted[corner] == nil { wanted[corner] = Ground.Shape() }
+            }
             for line in outline.lines { wanted.add(line, of: capture.player) }
         }
         for (point, shape) in wanted {
             var area = ground[point] ?? Ground()
-            guard area.shape != shape || area.isLeaving else { continue }
-            let isNew = area.isLeaving || !area.shape.isWithin(shape)
+            guard ground[point] == nil || area.shape != shape || area.isLeaving else { continue }
+            let isNew = ground[point] == nil || area.isLeaving || !area.shape.isWithin(shape)
             area.shape = shape
             area.isLeaving = false
             // An area that only grew keeps its light, and only new ground lights up.
             if isNew { area.reveal = Track(0) }
-            area.reveal.go(to: 1, at: clock + delay + (reducesMotion ? 0 : 0.05 * distance(to: point)), over: 0.6)
+            area.reveal.go(to: 1, at: clock + delay + (waits[point] ?? 0), over: 0.45)
             if !isAnimated { area.reveal.settle() }
             set(area, at: point)
         }
@@ -1184,6 +1199,9 @@ final class BoardStage {
             set(area, at: point)
         }
     }
+
+    /// How long the light takes to run round a ring that closes.
+    private static let ringTime = 0.45
 
     private func set(_ area: Ground, at point: Point) {
         ground[point] = area
@@ -1812,7 +1830,7 @@ final class BoardStage {
             let sunk = dive.map { (clock - $0.start) / RoadScene.diveTime } ?? 0
             return road?.units(at: clock, sunk: sunk, isStill: reducesMotion, catalog: catalog) ?? []
         }
-        let key = DressingKey(field: laid?.id, kinds: catalog.props, isHero: showsHero)
+        let key = DressingKey(field: laid?.id, kinds: catalog.props + catalog.slabs, ruins: catalog.ruins, isHero: showsHero)
         if dressing?.key != key {
             var props = laid.map { Dressing.props(of: $0, kinds: catalog.props) }
                 ?? Dressing.props(around: Point(column: 0, row: 0), reach: showsHero ? 14 : 24, kinds: catalog.props)
@@ -1820,7 +1838,7 @@ final class BoardStage {
                 // Nothing around whoever stands there.
                 props.removeAll(where: Self.crowdsTheScene)
             }
-            dressing = (key, props)
+            dressing = (key, props + (laid.map { SetPieces.units(of: $0, catalog: catalog) } ?? []))
         }
         var units = dressing?.props ?? []
         if showsHero {
@@ -1872,13 +1890,11 @@ final class BoardStage {
         guard let falling, catalog.slabs > 0 else { return [] }
         return gone.sorted().compactMap { point in
             guard let place = falling.place(of: point, at: clock) else { return nil }
-            var instance = UnitInstance()
-            instance.place = SIMD4(
-                Float(point.spot.x + place.drift.x), -Float(place.depth), Float(point.spot.y + place.drift.y), 0)
-            instance.pose = SIMD4(Float(place.tumble.x), Float(place.tumble.y), 1, 1)
-            instance.state = SIMD4(Float(point.column), 0, Float(point.row), Float(place.presence))
-            instance.look = SIMD4(4, Float(point.chance(33)), 0, 0)
-            return PlacedUnit(model: .slab(Int(point.chance(34) * Double(catalog.slabs))), instance: instance)
+            var slab = PlacedUnit.slab(at: point.spot + place.drift, height: -place.depth, square: point, kinds: catalog.slabs)
+            slab.instance.pose.x = Float(place.tumble.x)
+            slab.instance.pose.y = Float(place.tumble.y)
+            slab.instance.state.w = Float(place.presence)
+            return slab
         }
     }
 
@@ -1888,7 +1904,7 @@ final class BoardStage {
         guard laid?.id == .lake, board.colossus.isEmpty else { return nil }
         var instance = UnitInstance()
         // As large as the lake, and just under the ice.
-        instance.place = SIMD4(0, -0.08, 0, 0)
+        instance.place = SIMD4(0, -0.08, 0.4, 0)
         instance.pose = SIMD4(drowned.pose(at: clock, clips: clips(of: .giant), isStill: reducesMotion), 6.6)
         instance.look = SIMD4(5, 0.2, 0, Float(matchPoint.value(at: clock)))
         return PlacedUnit(model: .giant, instance: instance)
@@ -2154,6 +2170,7 @@ nonisolated struct Lamps: Equatable, Sendable {
 private nonisolated struct DressingKey: Equatable {
     let field: Field.Place?
     let kinds: Int
+    let ruins: Set<UnitModel.Ruin>
     let isHero: Bool
 }
 
@@ -2470,6 +2487,55 @@ nonisolated struct Utterance: Equatable, Sendable {
 }
 
 private nonisolated extension CaptureOutline {
+    /// The way along the edge that closes the ring, from its last fighter back to the first.
+    func edge(from last: Point?) -> [SIMD2<Double>] {
+        guard var here = last?.spot else { return [] }
+        var left = rim.map { rim in
+            let away: SIMD2<Double> = switch rim.side {
+            case .left: SIMD2(-0.5, 0)
+            case .right: SIMD2(0.5, 0)
+            case .top: SIMD2(0, -0.5)
+            default: SIMD2(0, 0.5)
+            }
+            return rim.square.spot + away
+        }.sorted { ($0.x, $0.y) < ($1.x, $1.y) }
+        var way: [SIMD2<Double>] = []
+        while let next = left.indices.min(by: { ((left[$0] - here) * (left[$0] - here)).sum() < ((left[$1] - here) * (left[$1] - here)).sum() }) {
+            here = left.remove(at: next)
+            way.append(here)
+        }
+        return way
+    }
+
+    /// When the light reaches each point: it leaves the fighter who closed the ring both ways
+    /// at once, also along the edge, and takes the ground inside on its way.
+    func waits(from start: Point, within time: Double) -> [Point: Double] {
+        let border = Set(lines.flatMap { [$0.start, $0.end] }).union(rim.flatMap { rim in
+            [rim.square] + rim.square.sideNeighbors.filter { neighbor in pieces.contains { $0.contains(neighbor) } }
+        })
+        guard border.contains(start) else { return [:] }
+        /// Goes from neighbor to neighbor, and returns how many steps away each one is.
+        func walk(_ points: Set<Point>, from reached: [Point: Int]) -> [Point: Int] {
+            var steps = reached
+            var front = reached.keys.sorted()
+            while !front.isEmpty {
+                var next: [Point] = []
+                for point in front {
+                    for other in point.ring where points.contains(other) && steps[other] == nil {
+                        steps[other] = (steps[point] ?? 0) + 1
+                        next.append(other)
+                    }
+                }
+                front = next
+            }
+            return steps
+        }
+        let round = walk(border, from: [start: 0])
+        let length = Double(max(1, round.values.max() ?? 1))
+        let all = walk(Set(pieces.joined()).union(border), from: round)
+        return all.mapValues { min(1, Double($0) / length) * time }
+    }
+
     /// The fighters of the ring, one after another all the way round.
     var circle: [Point] {
         var neighbors: [Point: [Point]] = [:]
@@ -2477,7 +2543,9 @@ private nonisolated extension CaptureOutline {
             neighbors[line.start, default: []].append(line.end)
             neighbors[line.end, default: []].append(line.start)
         }
-        guard var here = neighbors.keys.min() else { return [] }
+        // One that leans on the edge begins at an end.
+        let ends = neighbors.keys.filter { neighbors[$0]?.count == 1 }
+        guard var here = ends.min() ?? neighbors.keys.min() else { return [] }
         var circle = [here]
         var left = Set(neighbors.keys).subtracting([here])
         while !left.isEmpty {

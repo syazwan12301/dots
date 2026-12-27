@@ -19,6 +19,9 @@ nonisolated struct Trial: Identifiable, Equatable, Sendable {
     let style: ComputerPlayer.Style
     let mood: StageMood
 
+    /// The oath the Keeper fights with: the one that bends his own skill.
+    var oath: Oath? { Oath.allCases.first { $0.skill == skill } }
+
     /// In playing order. The Keepers get harder, and each match asks for something new.
     static let all: [Trial] = [
         // Rings close sooner than they seem to. The usual dusk.

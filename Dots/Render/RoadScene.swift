@@ -89,7 +89,7 @@ nonisolated struct RoadScene: Equatable, Sendable {
         let middle = Self.spot(of: island)
         return Field.named(island.field).squares.sorted().map { point in
             let spot = middle + point.spot * Self.scale
-            return Self.slab(at: spot, height: 0, scale: Self.scale, square: point, catalog: catalog)
+            return PlacedUnit.slab(at: spot, height: 0, scale: Self.scale, square: point, kinds: catalog.slabs)
         }
     }
 
@@ -103,20 +103,9 @@ nonisolated struct RoadScene: Equatable, Sendable {
             let share = Double(index) / 5
             let point = Point(column: next.step * 8 + index, row: next.lane)
             let sway = SIMD2(0.12 * (point.chance(40) - 0.5), 0)
-            return Self.slab(
-                at: start + (end - start) * share + sway, height: isWay ? -0.02 : -0.45, scale: 0.24, square: point, catalog: catalog)
+            return PlacedUnit.slab(
+                at: start + (end - start) * share + sway, height: isWay ? -0.02 : -0.45, scale: 0.24, square: point, kinds: catalog.slabs)
         }
-    }
-
-    private static func slab(
-        at spot: SIMD2<Double>, height: Double, scale: Double, square: Point, catalog: UnitCatalog
-    ) -> PlacedUnit {
-        var instance = UnitInstance()
-        instance.place = SIMD4(Float(spot.x), Float(height), Float(spot.y), 0)
-        instance.pose = SIMD4(0, 0, 1, Float(scale))
-        instance.state = SIMD4(Float(square.column), 0, Float(square.row), 1)
-        instance.look = SIMD4(4, Float(square.chance(33)), 0, 0)
-        return PlacedUnit(model: .slab(Int(square.chance(34) * Double(catalog.slabs))), instance: instance)
     }
 
     private func figures(on island: RoadIsland, at time: Double, isStill: Bool, catalog: UnitCatalog) -> [PlacedUnit] {

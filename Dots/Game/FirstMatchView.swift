@@ -4,21 +4,22 @@ import SwiftUI
 /// "First Light": the first match, taught by playing it. Draws over the board, which
 /// another view shows.
 struct FirstMatchView: View {
+    /// Where the player goes from here.
+    enum Next {
+        case night, home
+    }
+
     let stage: BoardStage
     /// Whether something outside the match is in front, or the app is in the background.
     var isPaused = false
-    /// Gets the Trial to begin, or nil to go back.
-    let onDone: (Trial?) -> Void
+    let onDone: (Next) -> Void
 
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.interfaceScale) private var scale
     @Environment(\.isShortInterface) private var isShortInterface
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(StorageKey.seenRules) private var hasSeenRules = false
-    @AppStorage(StorageKey.trials) private var progress = TrialProgress()
     @State private var match = FirstMatch()
     /// Whether the soldier and the brute have faced each other, and the camera is on its way down.
     @State private var hasBegun = false
@@ -32,6 +33,11 @@ struct FirstMatchView: View {
     @State private var hit = 0.0
     /// The scores mean nothing before there is a point.
     @State private var showsScores = false
+    /// The screen, and what the interface covers of it, in points of the window.
+    @State private var screen = CGRect.zero
+    @State private var scoresEnd = 0.0
+    @State private var words = CGRect.zero
+    @State private var isBesideField = false
 
     /// One wait: for the next thing the Brood does, or for a player who may be stuck.
     private struct Pause: Equatable {
@@ -42,12 +48,13 @@ struct FirstMatchView: View {
 
     var body: some View {
         ZStack {
-            // The first touch only skips the scene. The next one is for the board.
+            // A touch ends the scene or the present wait. While the player has a choice, it is
+            // for the board.
             Color.clear
                 .contentShape(.rect)
-                .onTapGesture(perform: open)
+                .onTapGesture { if hasBegun { moveOn() } else { open() } }
                 .ignoresSafeArea()
-                .allowsHitTesting(!hasBegun)
+                .allowsHitTesting(!hasBegun || match.pause != nil)
                 .accessibilityHidden(true)
             FirstMatchGuide(stage: stage, match: match, isPaused: isPaused || !hasBegun)
                 .opacity(hasBegun ? 1 : 0)
@@ -57,49 +64,59 @@ struct FirstMatchView: View {
                 GainView(gain: gain, stage: stage) { self.gain = nil }
                     .id(gain.id)
             }
-            VStack(spacing: 18) {
-                scores
-                Spacer(minLength: 0)
-                sentence
-                if match.step == .finished {
-                    ending.transition(.opacity)
-                } else {
-                    controls.transition(.opacity)
+            GeometryReader { proxy in
+                let isWide = MenuLayout(size: proxy.size).isWide
+                VStack(spacing: 0) {
+                    scores
+                        .onGeometryChange(for: Double.self) { $0.frame(in: .global).maxY } action: { scoresEnd = $0 }
+                    Spacer(minLength: 0)
+                    VStack(spacing: 18) {
+                        sentence
+                        if match.step == .finished {
+                            ending.transition(.opacity)
+                        } else {
+                            controls.transition(.opacity)
+                        }
+                    }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { words = $0 }
                 }
+                .padding(.horizontal, 24)
+                .padding(.top, 6)
+                .padding(.bottom, 12)
+                .frame(maxWidth: isWide ? 330 * max(1, scale) : 640 * max(1, scale))
+                // A wide screen has more room beside the field than above and below it.
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isWide ? .trailing : .center)
+                .onChange(of: isWide, initial: true) { isBesideField = isWide }
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 6)
-            .padding(.bottom, 12)
-            .frame(maxWidth: 640 * max(1, scale))
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // The field's own haze lies behind the scores, unless the player wants solid ground there.
-        .scrim(.top, height: reduceTransparency && showsScores ? (isShort ? 150 : 230 * max(1, scale)) : 0)
         .background { MatchPointEdge(players: pressed, delay: lastSoul) }
-        .scrim(.bottom, height: (isShort ? 210 : 300) * max(1, scale))
+        .background {
+            Color.clear
+                .ignoresSafeArea()
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { screen = $0 }
+        }
         .animation(.easeOut(duration: 0.5), value: hasBegun)
         .animation(.easeOut(duration: 0.5), value: match.step)
         .animation(.easeOut(duration: 0.5), value: match.needsLight)
         .onAppear(perform: begin)
-        // Room for the scores above, and for the sentence and the seal below.
-        .onChange(of: controlsHeight, initial: true) { _, height in stage.controlsHeight = height }
+        // The whole field fits into what the words leave free.
+        .onChange(of: insets) { if let insets, !hasLeft { stage.insets = insets } }
         .onChange(of: match, initial: true) { showBoard() }
         .onChange(of: hasBegun) { showBoard() }
-        .onChange(of: match.center) {
-            // Everything happens within two squares of here. A tablet can go closer than a phone.
-            if let center = match.center { stage.focus(on: center, zoom: isWide ? 1 : 0.96) }
-        }
         .task(id: hasBegun ? match.step : nil) { await speak() }
         .task(id: Pause(match: match, hasBegun: hasBegun, isPaused: isPaused)) { await wait() }
-        .accessibilityAction(.escape) { leave(for: nil) }
+        .accessibilityAction(.escape) { leave(for: .home) }
     }
 
     private var isShort: Bool { verticalSizeClass == .compact || isShortInterface }
 
-    /// The end has two buttons under its sentence.
-    private var controlsHeight: Double {
-        let isEnding = match.step == .settled || match.step == .finished
-        return (isShort ? 140 : 190 * max(1, scale)) + (isEnding ? 40 : 0)
+    /// What the interface covers, once all of it has been laid out.
+    private var insets: ScreenInsets? {
+        guard screen.width > 0, words.width > 0, scoresEnd > 0 else { return nil }
+        if isBesideField {
+            return ScreenInsets(top: 12, left: 0, bottom: 12, right: screen.maxX - words.minX + 12)
+        }
+        return ScreenInsets(top: scoresEnd - screen.minY, left: 0, bottom: screen.maxY - words.minY, right: 0)
     }
 
     /// Who needs one more point.
@@ -109,8 +126,6 @@ struct FirstMatchView: View {
 
     /// When the last soul of the latest capture has reached the score.
     private var lastSoul: Double { hit + (reduceMotion ? 0 : SoulFlight.hits(souls: souls).last ?? 0) }
-
-    private var isWide: Bool { horizontalSizeClass == .regular && !isShort }
 
     private var scores: some View {
         ScoreView(
@@ -136,22 +151,25 @@ struct FirstMatchView: View {
                     .shade()
                     .frame(maxWidth: 340 * max(1, scale))
                     // A new sentence fades in over the old one instead of changing letter by letter.
-                    .id(match.step)
+                    // One that goes on over several steps stays.
+                    .id(String(localized: sentence))
                     .transition(.asymmetric(
                         insertion: .opacity.animation(.easeOut(duration: 0.5).delay(lag)),
                         removal: .opacity.animation(.easeOut(duration: 0.25))))
             }
             if let casting { SkillPlate(casting: casting).id(casting.start) }
         }
+        // Two lines fit, so that the field doesn't move from one sentence to the next.
+        .frame(minHeight: (isShort ? 48 : 72) * scale, alignment: .bottom)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .allowsHitTesting(false)
     }
 
-    /// The sentence waits until the monster before it has landed, or the skill's name has gone.
+    /// The sentence waits until the monster before it has landed, or the ground has changed hands.
     private var lag: Double {
         switch match.step {
         case .join, .around, .close: BoardTiming.fall + 0.2
-        case .striking: Beat.plateShown.end
+        case .captured: hit + 0.3
         default: 0
         }
     }
@@ -176,7 +194,7 @@ struct FirstMatchView: View {
             .overlay(alignment: .trailing) {
                 Button("Skip") {
                     Feedback.shared.play(.back)
-                    leave(for: nil)
+                    leave(for: .home)
                 }
                 .font(.ui(.callout))
                 .boneText(0.85)
@@ -191,7 +209,7 @@ struct FirstMatchView: View {
 
     private var showsSeal: Bool {
         switch match.step {
-        case .skill, .target, .freed, .yoursAgain, .last, .settled: true
+        case .skill, .target, .freed, .edge, .answer, .held: true
         default: false
         }
     }
@@ -200,27 +218,18 @@ struct FirstMatchView: View {
 
     private var ending: some View {
         VStack(spacing: 8) {
-            // Nobody who has beaten a Trial needs to be shown to the first.
-            if progress.beaten.isEmpty, let trial = Trial.all.first {
-                Button("Begin the first Trial") {
-                    Feedback.shared.play(.confirm)
-                    leave(for: trial)
-                }
-                .buttonStyle(BronzeButtonStyle())
-                Button {
-                    Feedback.shared.play(.back)
-                    leave(for: nil)
-                } label: {
-                    Text("Not now").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(QuietButtonStyle())
-            } else {
-                Button("Done") {
-                    Feedback.shared.play(.confirm)
-                    leave(for: nil)
-                }
-                .buttonStyle(BronzeButtonStyle())
+            Button("Begin the Night") {
+                Feedback.shared.play(.confirm)
+                leave(for: .night)
             }
+            .buttonStyle(BronzeButtonStyle())
+            Button {
+                Feedback.shared.play(.back)
+                leave(for: .home)
+            } label: {
+                Text("Not now").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(QuietButtonStyle())
         }
         .frame(maxWidth: 440)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
@@ -250,7 +259,7 @@ struct FirstMatchView: View {
             if match.step == .skill { match.toggleSkill() }
             report(match.useSkill(at: point), at: point)
         }
-        stage.onMiss = { match.askForLight() }
+        stage.onMiss = { _ in match.askForLight() }
     }
 
     private func open() {
@@ -264,24 +273,17 @@ struct FirstMatchView: View {
         stage.selectedSkill = match.step == .target ? FirstMatch.skill : nil
         // Until the skill is picked up, no soldier can be sent, so the board shouldn't promise one.
         stage.show(match.board, acceptsMoves: match.isPlayersMove && match.step != .skill)
-        if match.step == .settled { showEnd() }
-        // Marks keep every other square closed, but the first soldier can go anywhere.
-        // The guide points at a good place for it instead.
+        // Marks keep every other square closed, but the first soldier has many to
+        // choose from. The guide points at one instead.
         stage.showTargets(match.step == .first ? [] : match.marks)
         // Night falls as the camera comes down.
-        stage.mood = hasBegun ? .dawn(match.daylight) : .standard
+        stage.mood = hasBegun ? .dawn(match.daylight) : FirstMatch.field.mood
     }
 
-    /// Draws back until the ring and the last soldier are both in the picture. If that soldier
-    /// went too far away, the ring matters more.
-    private func showEnd() {
-        guard let center = match.center, let last = match.board.lastMove else { return }
-        stage.controlsHeight = controlsHeight
-        if max(abs(last.column - center.column), abs(last.row - center.row)) <= 8 {
-            stage.showAllDots()
-        } else {
-            stage.focus(on: center)
-        }
+    /// The player has seen enough.
+    private func moveOn() {
+        guard !isPaused, !hasLeft, match.pause != nil else { return }
+        report(match.advance())
     }
 
     private func wait() async {
@@ -335,13 +337,15 @@ struct FirstMatchView: View {
     /// Says the sentence aloud, and where the marks are. The board says what happened by itself.
     private func speak() async {
         guard isVoiceOverOn, hasBegun, let sentence = match.step.sentence else { return }
+        // Said already.
+        guard match.step != .answer, match.step != .held else { return }
         // The board speaks first.
         try? await Task.sleep(for: .milliseconds(400))
         guard !Task.isCancelled, !hasLeft else { return }
         var words = String(localized: sentence)
-        if let last = match.board.lastMove, (1...2).contains(match.marks.count) {
+        if let last = match.board.lastMove, (1...3).contains(match.marks.count) {
             let places = match.marks
-                .sorted { ($0.row, $0.column) < ($1.row, $1.column) }
+                .sorted()
                 .map { BoardSpeech.steps(from: last, to: $0) }
                 .joined(separator: ", or ")
             words += " \(places) from the last move."
@@ -353,7 +357,7 @@ struct FirstMatchView: View {
 
     /// Hands the stage back as it was found. This can't wait for the view to disappear,
     /// because by then the next match has already set up the stage.
-    private func leave(for trial: Trial?) {
+    private func leave(for next: Next) {
         hasLeft = true
         stage.showTargets([])
         stage.selectedSkill = nil
@@ -363,7 +367,7 @@ struct FirstMatchView: View {
         stage.onSkill = nil
         stage.onMiss = nil
         stage.mood = .standard
-        onDone(trial)
+        onDone(next)
     }
 }
 
@@ -371,19 +375,16 @@ private extension FirstMatch.Step {
     /// The one thing to say, or nil while the board speaks for itself.
     var sentence: LocalizedStringResource? {
         switch self {
-        case .first: "Send your first soldier."
-        case .join: "Soldiers link diagonally too."
+        case .first: "Send your first fighter."
+        case .join: "Fighters link diagonally too."
         case .around: "Surround the monster."
         case .close: "Close the ring."
-        case .yours: "Those inside turn to stone."
-        case .striking: "The Brood sends two at once."
-        case .theirs: "Your ring can be captured too."
-        case .skill: "Answer with a skill."
+        case .captured: "A closed ring captures."
+        case .skill: "Your ring fell. Use your skill."
         case .target: "Turn one of them to your side."
-        case .yoursAgain: "One fighter broke their ring."
-        case .last: "You still have a soldier to send."
-        case .finished: "That is the whole game."
-        case .standing, .arrival, .reply, .captured, .lost, .freed, .settled: nil
+        case .edge, .answer, .held: "The edge holds the ring."
+        case .finished: "Now bring your fallen home."
+        case .standing, .arrival, .reply, .striking, .lost, .freed: nil
         }
     }
 }
@@ -396,15 +397,16 @@ private extension StageMood {
 
     /// The sun comes up as the share goes from 0 to 1, and shadows grow shorter.
     static func dawn(_ share: Float) -> StageMood {
-        guard share < 1 else { return .standard }
+        let day = FirstMatch.field.mood
+        guard share < 1 else { return day }
         func mix(_ from: Float, _ to: Float) -> Float { from + (to - from) * share }
         func mix(_ from: SIMD3<Float>, _ to: SIMD3<Float>) -> SIMD3<Float> { from + (to - from) * share }
-        let (night, day) = (StageMood.night, StageMood.standard)
         return StageMood(
             sky: mix(night.sky, day.sky), sun: mix(night.sun, day.sun),
             sunDirection: mix(night.sunDirection, day.sunDirection),
             sunStrength: mix(night.sunStrength, day.sunStrength),
             fog: mix(night.fog, day.fog), embers: mix(night.embers, day.embers))
+            .over(day)
     }
 }
 

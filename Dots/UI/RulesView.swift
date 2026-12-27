@@ -54,52 +54,38 @@ struct RulesView: View {
 
 /// Every rule with a real position from the game, then every skill. Two columns where there is room.
 struct RulesContent: View {
-    /// A ring with room for two fighters inside.
-    private static let ring = [(3, 0), (4, 1), (4, 2), (3, 3), (2, 2), (2, 1)]
-
     private let columns = [GridItem(.adaptive(minimum: 320, maximum: 480), spacing: 40, alignment: .top)]
 
     var body: some View {
         VStack(spacing: 44) {
             LazyVGrid(columns: columns, spacing: 44) {
                 RuleSection(
-                    title: "Send a fighter",
-                    text: "Take turns. Tap any empty square to send one fighter there. The field never ends: drag to move, pinch to zoom."
+                    title: "Close a ring",
+                    text: "Take turns to send one fighter. They link on all eight sides. Close a ring, and every enemy inside is captured: 1 point each."
                 ) {
-                    MiniBoard(
-                        board: Board(black: [(2, 1), (3, 2)], red: [(4, 1), (2, 3), (5, 2)]),
-                        columns: 7, rows: 4, mark: Point(column: 3, row: 1))
+                    picture(Position.ring)
                 }
                 RuleSection(
-                    title: "Close the ring",
-                    text: "Your fighters link with every neighbor, corners too. Close a ring around enemies and they are captured: turned to stone, 1 point each. Captured ground is out of play."
+                    title: "Lean on the edge",
+                    text: "The edge can close a ring for you, on one side or in a corner, but never on two opposite sides. A pit is not an edge: ring around it."
                 ) {
-                    MiniBoard(
-                        board: Board(black: Self.ring, red: [(3, 1), (3, 2), (5, 3), (1, 0), (5, 0)]),
-                        columns: 7, rows: 4)
+                    picture(Position.edge)
                 }
                 RuleSection(
-                    title: "An empty ring waits",
-                    text: "You can still play inside it. An enemy sent there is captured, unless it captures part of the ring first."
+                    title: "Bring the fallen home",
+                    text: "Nobody can stand on their squares. A ring around a fallen soldier is worth 2 points while it holds."
                 ) {
-                    MiniBoard(
-                        board: Board(black: Self.ring, red: [(1, 1), (5, 2)]),
-                        columns: 7, rows: 4,
-                        emptyRing: Self.ring.map { Point(column: $0.0, row: $0.1) })
+                    picture(Position.fallen)
                 }
                 RuleSection(
-                    title: "Take them back",
-                    text: "Capture an enemy ring and your own fighters inside go free. A ring that loses a fighter opens too. Captured fighters can’t hold a ring."
+                    title: "Break a ring",
+                    text: "Capture one fighter of a ring and it opens: everyone inside goes free. Step into an empty ring and you are captured, unless that move breaks it."
                 ) {
-                    MiniBoard(
-                        board: Board(
-                            black: [(3, 1), (2, 2), (4, 2), (3, 3)], red: [(3, 2)],
-                            thenRed: [(3, 0), (2, 1), (4, 1), (1, 2), (5, 2), (2, 3), (4, 3), (3, 4)]),
-                        columns: 7, rows: 5)
+                    picture(Position.broken)
                 }
                 RuleSection(
-                    title: "Reach the score first",
-                    text: "You choose the score to win before the match. It counts the enemies you hold captured now, so it can fall again. The first light to reach the middle wins."
+                    title: "Win the field",
+                    text: "Reach the score first. When no square is left, the higher score wins. If the scores are level, whoever moved second wins."
                 ) {
                     ScoreView(
                         target: 5, scores: [.black: 4, .red: 2],
@@ -107,28 +93,30 @@ struct RulesContent: View {
                         .padding(.vertical, 24)
                 }
                 RuleSection(
-                    title: "Frenzy",
-                    text: "You have 2 seconds a move. When the light round your crest burns out, the turn passes and no skill cools down. The clock starts after the first fighter, and again after a skill."
+                    title: "Use your skills",
+                    text: "One a turn, before your fighter. They begin half ready, and cool as you send fighters. In Frenzy a move has 2 seconds, and no skill can be taken back."
                 ) {
-                    ForceMark(player: .red, size: 64)
-                        .background {
-                            TurnFlame(share: 0.62, color: Theme.ember, diameter: 86)
+                    HStack(alignment: .top, spacing: 26) {
+                        seal(.clone, .ready, "Ready")
+                        seal(.devour, .chosen, "Chosen")
+                        seal(.bomb, .cooling(movesLeft: 7), "^[\(7) move](inflect: true) left")
+                    }
+                    .padding(.vertical, 16)
+                }
+                RuleSection(
+                    title: "Last the Night",
+                    text: "Nine battles until dawn. Win, and take a skill or an oath. Lose, and a banner falls; the last one ends the night. Only a beaten lord lets you pass. Hold both fallen as you win, and a banner rises again. Skills cool on between battles."
+                ) {
+                    VStack(spacing: 14) {
+                        HStack(spacing: 12) {
+                            FieldPicture(place: .span, square: 15, isChosen: true)
+                            FieldPicture(place: .causeway, square: 15)
                         }
-                        .padding(.vertical, 28)
+                        .frame(height: 124)
+                        Banners(standing: 2, most: 3)
+                    }
                 }
             }
-            RuleSection(
-                title: "Use your skills",
-                text: "Bring up to 3. Use one a turn, then send your fighter. A used skill comes back once you have sent enough fighters of your own. Hold a seal during a match to read what it does."
-            ) {
-                HStack(alignment: .top, spacing: 26) {
-                    seal(.clone, .ready, "Ready")
-                    seal(.devour, .chosen, "Chosen")
-                    seal(.bomb, .cooling(movesLeft: 4), "^[\(4) move](inflect: true) left")
-                }
-                .padding(.vertical, 16)
-            }
-            .frame(maxWidth: 480)
             LazyVGrid(columns: columns, spacing: 0) {
                 ForEach(Skill.allCases) { skill in SkillRow(skill: skill) }
             }
@@ -137,6 +125,10 @@ struct RulesContent: View {
         .padding(.horizontal, 24)
         .frame(maxWidth: 1_000)
         .frame(maxWidth: .infinity)
+    }
+
+    private func picture(_ board: Board) -> some View {
+        MiniBoard(board: board, columns: 7, rows: 5)
     }
 
     private func seal(_ skill: Skill, _ phase: SkillSealView.Phase, _ name: LocalizedStringKey) -> some View {
@@ -149,6 +141,42 @@ struct RulesContent: View {
         .frame(maxWidth: 90)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .accessibilityHidden(true)
+    }
+}
+
+/// The positions in the pictures, on small fields of 7 by 5 squares with (0, 0) in the middle.
+private enum Position {
+    static let ring = on(
+        [" ..... ", ".......", ".......", ".......", " ..... "],
+        black: [(0, -2), (1, -1), (1, 0), (0, 1), (-1, 0), (-1, -1)],
+        red: [(0, -1), (0, 0), (2, 1), (-2, -1), (2, -1)])
+
+    /// The Vigil leans on the left side, and the Brood needs only two in the corner.
+    static let edge = on(
+        [" ..... ", ".......", "...o...", ".......", " ......"],
+        black: [(-3, -1), (-2, 0), (-3, 1), (3, 2), (1, -1)],
+        red: [(-3, 0), (2, 2), (3, 1), (0, 1)])
+
+    static let fallen = on(
+        [" ..... ", "..f....", ".......", "....f..", " ..... "],
+        black: [(-1, -2), (0, -1), (-1, 0), (-2, -1)],
+        red: [(2, 0), (-1, 1), (2, 2)])
+
+    /// The Vigil had captured the one in the middle, until the Brood closed a larger ring.
+    static let broken = on(
+        [" ..... ", ".......", ".......", ".......", " ..... "],
+        black: [(0, -1), (-1, 0), (1, 0), (0, 1)], red: [(0, 0)],
+        thenRed: [(0, -2), (-1, -1), (1, -1), (-2, 0), (2, 0), (-1, 1), (1, 1), (0, 2)])
+
+    /// Fighters are sent in order: red's, then black's, then any more of red's.
+    private static func on(
+        _ plan: [String], black: [(Int, Int)], red: [(Int, Int)], thenRed: [(Int, Int)] = []
+    ) -> Board {
+        var board = Board(target: 100, field: Field(id: .crown, plan: plan))
+        for (moves, player) in [(red, Player.red), (black, .black), (thenRed, .red)] {
+            for (column, row) in moves { board.place(at: Point(column: column, row: row), by: player) }
+        }
+        return board
     }
 }
 

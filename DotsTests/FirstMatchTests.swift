@@ -2,6 +2,8 @@ import Testing
 @testable import Dots
 
 struct FirstMatchTests {
+    private nonisolated static let firstSquares = FirstMatch.scenes.keys.sorted()
+
     /// Lets the Brood play until it's the player's move, or the end.
     @discardableResult
     private func wait(_ match: inout FirstMatch) -> [FirstMatch.Event] {
@@ -9,24 +11,28 @@ struct FirstMatchTests {
         for _ in 0..<20 where match.pause != nil {
             if let event = match.advance() { events.append(event) }
         }
-        #expect(match.pause == nil, "The story should reach the player or the end")
+        #expect(match.pause == nil, "The story should reach the player or the end, not stay at \(match.step)")
         return events
     }
 
-    /// Plays to the start of a step, always picking the first mark in reading order.
-    private func match(at step: FirstMatch.Step, first: Point = Point(column: 0, row: 0)) -> FirstMatch {
-        var match = FirstMatch()
-        for _ in 0..<60 where match.step != step {
-            switch match.step {
-            case .first: _ = match.place(at: first)
-            case .join, .around, .close: _ = match.place(at: inOrder(match.marks)[0])
-            case .skill: match.toggleSkill()
-            case .target: _ = match.useSkill(at: inOrder(match.marks)[0])
-            case .last: _ = match.place(at: Point(column: first.column + 9, row: first.row))
-            default: _ = match.advance()
-            }
+    /// Does the next thing in the story, always with the first mark in reading order.
+    @discardableResult
+    private func act(_ match: inout FirstMatch, first: Point = Point(column: 0, row: 0)) throws -> FirstMatch.Event? {
+        switch match.step {
+        case .first: return match.place(at: first)
+        case .join, .around, .close, .edge: return match.place(at: try #require(match.marks.min()))
+        case .skill:
+            match.toggleSkill()
+            return nil
+        case .target: return match.useSkill(at: try #require(match.marks.min()))
+        default: return match.advance()
         }
-        #expect(match.step == step)
+    }
+
+    private func match(at step: FirstMatch.Step, first: Point = Point(column: 0, row: 0)) throws -> FirstMatch {
+        var match = FirstMatch()
+        for _ in 0..<60 where match.step != step { try act(&match, first: first) }
+        try #require(match.step == step)
         return match
     }
 
@@ -35,165 +41,154 @@ struct FirstMatchTests {
         if case .captured(let impact, _) = event { impact.stones } else { nil }
     }
 
-    private func inOrder(_ points: Set<Point>) -> [Point] {
-        points.sorted { ($0.row, $0.column) < ($1.row, $1.column) }
-    }
-
     @Test(arguments: FirstMatch.Step.allCases)
-    func everyStepIsReached(_ step: FirstMatch.Step) {
-        #expect(match(at: step).step == step)
+    func everyStepIsReached(_ step: FirstMatch.Step) throws {
+        _ = try match(at: step)
     }
 
-    @Test func theFirstSoldierCanGoAnywhere() {
-        for first in [Point(column: 0, row: 0), Point(column: -40, row: 7), Point(column: 3, row: -900)] {
-            let end = match(at: .finished, first: first)
-            #expect(end.board.dot(at: first) == .black)
-            #expect(end.center == Point(column: first.column, row: first.row + 1))
+    // MARK: The field
+
+    @Test func theFirstFighterHasTheMiddleToChooseFrom() {
+        #expect(Self.firstSquares.count >= 9)
+        #expect(FirstMatch().marks.isSubset(of: FirstMatch.scenes.keys))
+        for column in -1...1 {
+            for row in -1...0 { #expect(FirstMatch.scenes[Point(column: column, row: row)] != nil) }
         }
     }
 
-    @Test func dawnShowsFourMonstersAndThenOneLandsBesideThePlayer() {
+    @Test func aFirstFighterElsewhereIsShownWhereToGo() {
+        for square in FirstMatch.field.squares.subtracting(Self.firstSquares) {
+            var match = FirstMatch()
+            #expect(match.place(at: square) == nil)
+            #expect(match.board == FirstMatch().board)
+            #expect(match.marks == Set(Self.firstSquares))
+        }
+    }
+
+    @Test(arguments: firstSquares)
+    func theLoneMonsterHasItsBackToTheAbyss(first: Point) throws {
+        let brink = try #require(FirstMatch.scenes[first]).brink
+        #expect(brink.sideNeighbors.count(where: FirstMatch.field.contains) == 3)
+        #expect(!FirstMatch.field.ground.isSuperset(of: brink.sideNeighbors))
+    }
+
+    // MARK: The story
+
+    @Test func dawnShowsFiveMonstersAndThenOneLandsBesideThePlayer() throws {
         var match = FirstMatch()
         #expect(match.place(at: Point(column: 0, row: 0)) == .placed(.black))
         #expect(match.board.dots.count == 1)
-        let events = wait(&match)
-        #expect(events == Array(repeating: .placed(.red), count: 5))
+        #expect(wait(&match) == Array(repeating: .placed(.red), count: 6))
         #expect(match.step == .join)
-        #expect(match.board.dot(at: Point(column: 0, row: 1)) == .red)
+        let center = try #require(match.scene).center
+        #expect(match.board.dot(at: center) == .red)
         #expect(match.board.current == .black)
-        #expect(match.marks == [Point(column: -1, row: 1), Point(column: 1, row: 1)], "Both touch by a corner")
+        #expect(match.marks.count == 2, "Both touch by a corner")
     }
 
     /// Every order of play, and every monster Devour can turn, leads to the same story.
-    @Test func everyPathTellsTheSameStory() throws {
-        var paths = 0
-        for second in 0..<2 {
-            for third in 0..<2 {
-                var match = match(at: .join)
-                #expect(match.place(at: inOrder(match.marks)[second]) == .placed(.black))
-                #expect(wait(&match) == [.placed(.red)])
-                #expect(match.step == .around)
-                #expect(match.marks.count == 2)
-                #expect(match.place(at: inOrder(match.marks)[third]) == .placed(.black))
-                #expect(wait(&match) == [.placed(.red)])
-                #expect(match.step == .close)
-                #expect(match.marks.count == 1)
-                #expect(match.board.captures.isEmpty)
+    @Test(arguments: firstSquares)
+    func everyPathTellsTheSameStory(first: Point) throws {
+        var ends = 0
+        // Different orders lead to the same board, and one of them is enough to go on from.
+        var seen: [FirstMatch.Step: [[Point: Player]]] = [:]
 
-                let center = try #require(match.center)
-                #expect(taken(by: match.place(at: try #require(match.marks.first))) == 1)
-                #expect(match.step == .captured)
-                #expect(match.board.isCaptured(center))
-                #expect(match.board.score(for: .black) == 1)
+        func play(_ before: FirstMatch) throws {
+            var match = before
+            wait(&match)
+            #expect(match.board.winner == nil)
+            guard seen[match.step]?.contains(match.board.dots) != true else { return }
+            seen[match.step, default: []].append(match.board.dots)
+            let scene = try #require(match.scene)
 
-                let answers = wait(&match)
-                #expect(answers.prefix(2) == [.used(.double), .placed(.red)])
-                #expect(taken(by: answers.last) == 4, "All four soldiers of the ring")
-                #expect(match.step == .skill)
+            switch match.step {
+            case .join, .around, .close, .edge:
+                #expect(match.board.current == .black)
+                #expect(!match.marks.isEmpty)
+                for square in match.marks {
+                    var next = match
+                    let event = next.place(at: square)
+                    #expect(event != nil)
+                    switch next.step {
+                    case .captured:
+                        #expect(taken(by: event) == 1)
+                        #expect(next.board.captures == [Capture(player: .black, region: [scene.center])])
+                    case .held:
+                        #expect(taken(by: event) == 1)
+                        #expect(next.board.captures.contains(Capture(player: .black, region: [scene.brink])))
+                    default: #expect(event == .placed(.black))
+                    }
+                    try play(next)
+                }
+            case .skill:
                 #expect(match.board.score(for: .black) == 0)
-                #expect(match.board.score(for: .red) == 4)
-                #expect(!match.board.isCaptured(center), "The monster goes free")
-                #expect(match.board.captures.map(\.player) == [.red])
-
+                #expect(match.board.score(for: .red) == match.board.target - 1, "It has to matter")
+                #expect(!match.board.isCaptured(scene.center), "The monster goes free")
                 match.toggleSkill()
                 #expect(match.marks.count == 8, "Any monster in the ring will do")
                 for monster in match.marks {
                     var answer = match
-                    let event = answer.useSkill(at: monster)
-                    guard case .captured(let impact, by: .devour) = event else {
-                        Issue.record("Devour should close the ring again, not \(String(describing: event))")
+                    guard case .captured(let impact, by: .devour) = answer.useSkill(at: monster) else {
+                        Issue.record("Devour should close the ring again")
                         continue
                     }
-                    #expect(impact.player == .black)
-                    #expect(impact.stones == 1)
-                    #expect(impact.freed == 4)
-                    #expect(answer.board.score(for: .black) == 1)
+                    #expect(impact.stones == 1 && impact.freed == 4)
                     #expect(answer.board.score(for: .red) == 0)
-                    #expect(answer.board.captures.map(\.player) == [.black])
-                    wait(&answer)
-                    #expect(answer.step == .last)
                     #expect(answer.board.current == .black, "A skill doesn't use up the turn")
-                    #expect(answer.place(at: Point(column: 6, row: 6)) == .placed(.black))
-                    wait(&answer)
-                    #expect(answer.step == .finished)
-                    #expect(answer.board.winner == nil)
-                    paths += 1
+                    try play(answer)
                 }
+            case .finished:
+                #expect(match.board.score(for: .black) == 2)
+                #expect(match.board.score(for: .red) == 0)
+                ends += 1
+            default: Issue.record("Stopped at \(match.step)")
             }
         }
-        #expect(paths == 32)
+
+        var match = FirstMatch()
+        #expect(match.place(at: first) == .placed(.black))
+        try play(match)
+        #expect(ends >= 8, "One for each monster at least")
     }
 
+    // MARK: Slips
+
     /// Taps all over the board while the player has a choice, and checks the way on stays open.
-    @Test(arguments: [FirstMatch.Step.join, .around, .close, .skill, .target])
-    func aWrongTapChangesNothingButTheLight(_ step: FirstMatch.Step) {
-        let before = match(at: step)
+    @Test(arguments: [FirstMatch.Step.join, .around, .close, .skill, .target, .edge])
+    func aWrongTapChangesNothingButTheLight(_ step: FirstMatch.Step) throws {
+        let before = try match(at: step)
         var match = before
-        for column in -5...5 {
-            for row in -5...5 {
-                let point = Point(column: column, row: row)
-                guard !before.marks.contains(point) else { continue }
-                #expect(match.place(at: point) == nil)
-                #expect(match.useSkill(at: point) == nil)
-            }
+        for point in FirstMatch.field.ground where !before.marks.contains(point) {
+            #expect(match.place(at: point) == nil)
+            #expect(match.useSkill(at: point) == nil)
         }
         #expect(match.needsLight)
         #expect(match.board == before.board)
         #expect(match.marks == before.marks)
         #expect(match.step == step)
 
-        switch step {
-        case .skill: match.toggleSkill()
-        case .target: _ = match.useSkill(at: inOrder(match.marks)[0])
-        default: _ = match.place(at: inOrder(match.marks)[0])
-        }
+        try act(&match)
         #expect(match.step != step)
         #expect(!match.needsLight, "The light settles once the player moves on")
     }
 
-    @Test func tapsWhileTheBroodMovesDoNothing() {
+    @Test func movesWhileTheBroodActsDoNothing() throws {
         for step in FirstMatch.Step.allCases {
-            let before = match(at: step)
+            let before = try match(at: step)
             guard !before.isPlayersMove else { continue }
             var match = before
-            #expect(match.place(at: Point(column: 4, row: 4)) == nil)
-            #expect(match.useSkill(at: Point(column: 0, row: -1)) == nil)
+            for square in FirstMatch.field.squares {
+                #expect(match.place(at: square) == nil)
+                #expect(match.useSkill(at: square) == nil)
+            }
             match.toggleSkill()
             match.askForLight()
             #expect(match == before)
         }
     }
 
-    @Test func theLastSoldierCanGoOnAnyFreeSquare() {
-        let before = match(at: .last)
-        for column in -4...4 {
-            for row in -4...4 {
-                let point = Point(column: column, row: row)
-                var match = before
-                let isLegal = before.board.isLegal(point)
-                #expect((match.place(at: point) != nil) == isLegal)
-                #expect(match.step == (isLegal ? .settled : .last))
-                #expect(match.board.winner == nil)
-            }
-        }
-    }
-
-    @Test func theLightRisesWithTheFirstMonsters() {
-        var match = FirstMatch()
-        #expect(match.daylight == 0)
-        _ = match.place(at: Point(column: 2, row: 2))
-        var light = [match.daylight]
-        while match.step == .standing {
-            _ = match.advance()
-            light.append(match.daylight)
-        }
-        #expect(light == [0, 0.25, 0.5, 0.75, 1])
-        wait(&match)
-        #expect(match.daylight == 1)
-    }
-
-    @Test func theSkillCanBePutBack() {
-        var match = match(at: .skill)
+    @Test func theSkillCanBePutBack() throws {
+        var match = try match(at: .skill)
         match.toggleSkill()
         #expect(match.step == .target)
         match.toggleSkill()
@@ -201,23 +196,43 @@ struct FirstMatchTests {
         #expect(match.marks.isEmpty)
     }
 
-    /// Leaves the player about 40 to 65 seconds for seven unhurried moves.
-    @Test func theBroodTakesUnderHalfAMinute() {
-        var match = match(at: .standing)
-        var total = Duration.zero
+    // MARK: Time and light
+
+    @Test func theLightRisesWithTheFirstMonsters() {
+        var match = FirstMatch()
+        #expect(match.daylight == 0)
+        _ = match.place(at: Point(column: 0, row: 0))
+        var light = [match.daylight]
+        while match.step == .standing {
+            _ = match.advance()
+            light.append(match.daylight)
+        }
+        #expect(light.first == 0 && light.last == 1)
+        #expect(light == light.sorted())
+    }
+
+    /// Nobody likes to sit with idle hands. A tap ends any of these waits, too.
+    @Test func theWaitsAreShort() throws {
+        var match = FirstMatch()
+        var (total, fromRingToSkill) = (Duration.zero, Duration.zero)
+        var hasClosed = false
+        var moves = 0
         for _ in 0..<60 where match.step != .finished {
             if let pause = match.pause {
                 total += pause
-                _ = match.advance()
-            } else if match.step == .skill {
-                match.toggleSkill()
-            } else if match.step == .target {
-                _ = match.useSkill(at: inOrder(match.marks)[0])
+                if hasClosed, match.board.score(for: .black) < 2, match.step != .freed { fromRingToSkill += pause }
             } else {
-                _ = match.place(at: inOrder(match.marks).first ?? Point(column: 9, row: 9))
+                moves += 1
             }
+            if match.step == .skill { hasClosed = false }
+            try act(&match)
+            if match.step == .captured { hasClosed = true }
         }
         #expect(match.step == .finished)
-        #expect(total > .seconds(15) && total < .seconds(27))
+        #expect(fromRingToSkill > .seconds(3) && fromRingToSkill <= .seconds(6))
+        #expect(moves == 9)
+        // With the opening and four seconds for each move, all of it stays under 75 seconds.
+        #expect(total + .seconds(4 + 4 * moves) < .seconds(75))
+        #expect(total < .seconds(20))
     }
 }

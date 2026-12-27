@@ -14,10 +14,11 @@ struct MatchEndingTests {
             if board.current != player { act(.missTurn) }
             act(.place(Point(column: column, row: row)))
         }
-        for (index, player) in rings.enumerated() {
-            let column = index * 10
-            place(column, 0, by: player.opponent)
-            for (x, y) in [(-1, 0), (0, -1), (1, 0), (0, 1)] { place(column + x, y, by: player) }
+        // Clear of the edge, the fallen and each other.
+        for (middle, player) in zip([(0, -3), (0, 0), (0, 3), (2, -1)], rings) {
+            let (column, row) = middle
+            place(column, row, by: player.opponent)
+            for (x, y) in [(-1, 0), (0, -1), (1, 0), (0, 1)] { place(column + x, row + y, by: player) }
         }
         return (MatchEnding(board: board, record: record), board.winner)
     }
@@ -40,11 +41,17 @@ struct MatchEndingTests {
         #expect(ending(target: 3, rings: [.black, .red, .black, .black]) == (.clear, .black))
     }
 
-    /// A fifth of the way to the target counts as close.
-    @Test func longMatchesLeaveMoreRoom() {
-        let even = Array(repeating: [Player.black, .red], count: 8).flatMap(\.self)
-        #expect(ending(target: 10, rings: even + [.black, .black]) == (.close, .black))
-        #expect(ending(target: 10, rings: even.dropLast(2) + [.black, .black, .black]) == (.clear, .black))
+    @Test(arguments: Field.Place.allCases)
+    func aFullFieldIsItsOwnEnding(place: Field.Place) {
+        var record = MatchRecord(options: MatchOptions(target: 1_000, field: place))
+        var board = record.start
+        while !board.isFinished, let point = Field.named(place).squares.filter(board.isLegal).min() {
+            let action = MatchRecord.Action.place(point)
+            guard board.apply(action) else { break }
+            record.actions.append(action)
+        }
+        let isLevel = board.score(for: .black) == board.score(for: .red)
+        #expect(MatchEnding(board: board, record: record) == .fullField(isLevel: isLevel))
     }
 
     /// A match saved under other rules can't tell, so nothing is made up.

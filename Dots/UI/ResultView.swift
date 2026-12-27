@@ -247,7 +247,7 @@ struct ResultView: View {
         if case .fullField(let isLevel) = ending { return fullField(isLevel: isLevel) }
         if winner == .red {
             return model.board.score(for: .black) == model.options.target - 1
-                ? "You were one fighter short." : "The field is lost."
+                ? "You were one point short." : "The field is lost."
         }
         if !model.board.colossus.isEmpty { return "The night is over." }
         if let trial = model.options.trial { return "\(trial.keeper) has fallen." }
@@ -274,13 +274,16 @@ struct ResultView: View {
     private func fullField(isLevel: Bool) -> LocalizedStringKey {
         guard isLevel else { return "No square is left. The higher score wins." }
         // Whoever moved second wins a level match.
-        return winner == .black ? "Level, and you moved second." : "Level, and the enemy moved second."
+        return winner == .black
+            ? "Level. You moved second, and that wins." : "Level. The enemy moved second, and that wins."
     }
 
     private var victory: LocalizedStringKey {
         switch ending {
         case .fullField(let isLevel):
-            if isLevel, model.options.opponent == .friend { return "Level, and the \(model.name(of: winner)) moved second." }
+            if isLevel, model.options.opponent == .friend {
+                return "Level. The \(model.name(of: winner)) moved second, and that wins."
+            }
             return fullField(isLevel: isLevel)
         case .firstRing: return "One ring closed. It was enough."
         case .close: return "It came down to the last ring."
@@ -295,7 +298,7 @@ struct ResultView: View {
         if ending == .firstRing { return "One ring closed. It was enough." }
         if case .fullField(let isLevel) = ending { return fullField(isLevel: isLevel) }
         if model.board.score(for: .black) == model.options.target - 1 {
-            return "You were one fighter short."
+            return "You were one point short."
         }
         if ending == .close { return "It came down to the last ring." }
         return "\(model.options.trial?.keeper ?? "The Brood") holds the field."

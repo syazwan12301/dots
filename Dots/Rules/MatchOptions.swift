@@ -47,7 +47,9 @@ nonisolated extension MatchOptions {
         let field = Field.named(field)
         return Board(
             target: target, first: first, skills: skills, redSkills: redSkills, field: field,
-            oaths: [.black: oaths, .red: redOaths], cooldowns: cooldowns, opening: opening,
+            oaths: [.black: oaths, .red: redOaths], cooldowns: cooldowns,
+            // A Keeper shows early on what sets him apart.
+            ready: trial.map { [.red: $0.skill] } ?? [:], opening: opening,
             colossus: encounter == .giant ? field.summit : [])
     }
 
@@ -69,6 +71,7 @@ nonisolated extension MatchOptions {
     init(trial: Trial, skills: [Skill]) {
         self.init(
             opponent: .computer, level: trial.level, target: trial.target, first: trial.first,
-            skills: skills, redSkills: trial.keeperSkills, turnLimit: trial.turnLimit, trial: trial, field: trial.field)
+            skills: skills, redSkills: trial.keeperSkills, turnLimit: trial.turnLimit, trial: trial,
+            field: trial.field, redOaths: Set([trial.oath].compactMap(\.self)))
     }
 }

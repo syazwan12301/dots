@@ -211,7 +211,8 @@ nonisolated struct Piece: Equatable, Sendable {
         waking = nil
         if isCaptured {
             struck = time
-            captured.go(to: 1, at: time, over: 0.5)
+            // Stone climbs up the giant for as long as he sinks to his knees.
+            captured.go(to: 1, at: kind == .giant ? time + 0.6 : time, over: kind == .giant ? 1.8 : 0.5)
             motion.petrify(at: time, clips: clips)
         } else if clips.has(.wake) {
             // The stone cracks before it falls away.

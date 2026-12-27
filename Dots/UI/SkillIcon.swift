@@ -48,7 +48,8 @@ extension Skill {
         switch self {
         case .clone: "No room around your last fighter"
         case .devour: "No free enemy to turn"
-        case .ghost, .suicide: "None of your fighters are captured"
+        case .ghost: "No captured fighter to wake"
+        case .suicide: "No captured fighter to give up"
         case .bounty: "No free enemy to mark"
         case .bomb: "Nothing to clear yet"
         case .twist: "No box to turn yet"

@@ -68,7 +68,7 @@ struct March: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Lord")
         .accessibilityValue(spoken)
-        .accessibilityHint(progress.isOpen(selection) ? "" : "Beat the lord before to open it")
+        .accessibilityHint(progress.isOpen(selection) ? "" : "Beat the lord before him to open it")
         .accessibilityAdjustableAction { direction in
             switch direction {
             case .increment: select(index + 1)

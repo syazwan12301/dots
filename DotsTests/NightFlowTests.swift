@@ -32,6 +32,14 @@ struct NightFlowTests {
         #expect(roads.count == 2)
         #expect(flow.scene == .road)
 
+        // The map: the hill behind, both roads, and the eight battles after this one.
+        let islands = try #require(flow.islands).islands
+        #expect(Set(islands.map(\.id)).count == islands.count)
+        #expect(islands.filter { $0.state == .open }.map(\.id) == [0, 1])
+        #expect(islands.count { $0.state == .here } == 1)
+        #expect(islands.filter { $0.state == .ahead }.map(\.step) == Array(1...8))
+        #expect(islands.compactMap(\.trial) == flow.run?.lords)
+
         flow.road = 1
         let battle = try #require(flow.battle())
         #expect(battle.options.night)

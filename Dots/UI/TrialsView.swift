@@ -51,7 +51,7 @@ struct TrialsView: View {
                 .minimumScaleFactor(0.6)
                 .trembles(with: roar)
                 .accessibilityAddTraits(.isHeader)
-            Text("\(trial.epithet), on \(Text(trial.field.titleInSentence))")
+            Text("\(trial.epithet), at \(Text(trial.field.titleInSentence))")
                 .font(.display(19 * layout.scale, relativeTo: .title3))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)

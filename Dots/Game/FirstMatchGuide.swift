@@ -24,7 +24,7 @@ struct FirstMatchGuide: View {
     /// would only be noise, unless the player is stuck.
     private var slabs: Set<Point> {
         let marks = match.marks
-        return marks.count <= 2 || match.needsLight ? marks : []
+        return marks.count <= 3 || match.needsLight ? marks : []
     }
 
     private func drawSlab(_ point: Point, at date: Date, in context: GraphicsContext) {

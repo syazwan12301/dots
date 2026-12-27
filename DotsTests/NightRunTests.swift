@@ -529,7 +529,7 @@ struct NightRunTests {
     private func nextAction(on board: Board, using chance: inout SeededRandom) -> MatchRecord.Action? {
         let ready = board.skills(of: board.current).filter { board.status(of: $0) == .ready }
         if let skill = ready.randomElement(using: &chance), Int.random(in: 0..<4, using: &chance) == 0 {
-            return .use(skill, at: skill.needsTarget ? board.targets(for: skill).sorted().randomElement(using: &chance) : nil)
+            return .use(skill, at: board.needsTarget(skill) ? board.targets(for: skill).sorted().randomElement(using: &chance) : nil)
         }
         let free = (board.field?.squares ?? []).filter(board.isLegal).sorted()
         // Black takes a ring when it sees one, so that nights are won too.

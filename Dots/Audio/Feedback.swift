@@ -113,11 +113,14 @@ final class Feedback {
         case dawn
         case nightLost = "night-lost"
         // The giant.
-        /// Under the ice. One eye at once, the other at 0.45 s.
+        // Their beats are those of his clips.
+        /// Under the ice. His eyes are open at 0.6 s, and a palm meets the ice at 1.7 s.
         case giantEyes = "giant-eyes"
-        /// One hand on the hill at 0.5 s, the other at 1.5 s, and he stands and roars at 2.6 s.
+        /// His fists hit the ice from below at 0.8 s, and he comes through at 1.6 s.
+        case giantBreak = "giant-break"
+        /// Claws on the edge, a look over the field, and his palms land at 2.72 s and 3.12 s.
         case giantClimb = "giant-climb"
-        /// He is ringed, and hits the ground at 2 s.
+        /// He rears, stone climbs him, and at 2.4 s the last of him is stone.
         case giantFall = "giant-fall"
 
         /// Sounds heard often have several takes, so they don't grow tiresome.
@@ -165,7 +168,8 @@ final class Feedback {
             // The reward stands alone, and the music comes back under its end.
             case .dawn: [Duck(to: -18, from: 0, until: 6)]
             case .nightLost: [Duck(to: -18, from: 0, until: 4)]
-            case .giantEyes: [Duck(to: -12, from: 0, until: 2.4)]
+            case .giantEyes: [Duck(to: -12, from: 0, until: 2.8)]
+            case .giantBreak: [Duck(to: -12, from: 0.6, until: 3)]
             case .giantClimb: [Duck(to: -10, from: 0, until: 4)]
             case .giantFall: [Duck(to: -14, from: 0, until: 4)]
             case .roarGiant, .roarLord: [Duck(to: -8, from: 0.3, until: 1.8)]
@@ -178,7 +182,7 @@ final class Feedback {
         var rumbles: Bool {
             switch self {
             case .roarBlack, .roarRavener, .roarBrute, .roarMaw, .roarGiant, .roarLord, .bomb, .lose: true
-            case .breakOut, .giantClimb, .giantFall: true
+            case .breakOut, .giantBreak, .giantClimb, .giantFall: true
             default: false
             }
         }

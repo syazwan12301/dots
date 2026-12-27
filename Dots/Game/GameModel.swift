@@ -20,7 +20,9 @@ struct Impact: Equatable {
     let player: Player
     /// Enemy fighters newly taken: turned to stone.
     let stones: Int
-    /// What they are worth: more than `stones` if a bounty was among them.
+    /// The fallen it newly holds.
+    let fallen: Set<Point>
+    /// What all of it is worth: more than `stones` if a bounty or one of the fallen was in it.
     let points: Int
     /// The player's own captured fighters that this set free.
     let freed: Int
@@ -42,9 +44,10 @@ struct Impact: Equatable {
         self.origin = origin
         points = new - old
         stones = held.count { after.dot(at: $0) == rival && !(before.dot(at: $0) == rival && before.isCaptured($0)) }
+        fallen = after.heldFallen(by: player).subtracting(before.heldFallen(by: player))
         freed = after.freedDots(of: player, since: before)
         isComeback = old < before.score(for: rival) && new > after.score(for: rival)
-        isMatchPoint = new == after.target - 1
+        isMatchPoint = after.isMatchPoint(for: player)
     }
 }
 
@@ -61,9 +64,10 @@ final class GameModel {
         case freed(Player, dots: Int)
         case usedSkill(Skill, at: Point?)
         case missedTurn(Player)
-        /// `lastImpact` holds the winning capture.
+        /// `lastImpact` holds the winning capture. It is nil if the field was full, which
+        /// `board.ending` tells.
         case won(Player)
-        /// The board is back to the start of the player's last turn.
+        /// The player's skill, or everything since the start of their last turn, is undone.
         case undone
     }
 
@@ -81,6 +85,10 @@ final class GameModel {
     private(set) var lastTurnWasMissed = false
     /// The latest capture, until the next dot or skill.
     private(set) var lastImpact: Impact?
+    /// The fallen that a ring let go of when it opened, until the next dot or skill.
+    private(set) var lostFallen: Set<Point> = []
+    /// Shortens the computer's pauses and the time a capture is shown.
+    @ObservationIgnored var isSwift = false
     /// True for a moment after a capture, while the board shows it. The computer and the
     /// Frenzy clock wait for it, but a person may already move.
     private(set) var isHolding = false
@@ -148,14 +156,12 @@ final class GameModel {
     }
 
     /// How long the board shows a capture before play goes on.
-    var captureBeat: Duration { .milliseconds(isFrenzy ? 700 : 1_500) }
+    var captureBeat: Duration { .milliseconds(isFrenzy ? 700 : isSwift ? 800 : 1_500) }
 
     private var isFrenzy: Bool { options.turnLimit != nil }
 
     /// Whether one more point wins the match for the player.
-    func isMatchPoint(for player: Player) -> Bool {
-        !board.isFinished && board.score(for: player) == board.target - 1
-    }
+    func isMatchPoint(for player: Player) -> Bool { board.isMatchPoint(for: player) }
 
     /// Whether the player has just won the Trial they are playing.
     var hasBeatenTrial: Bool { options.trial != nil && board.winner == .black }
@@ -166,14 +172,14 @@ final class GameModel {
         record.actions.contains { if case .place = $0 { true } else { false } }
     }
 
-    var isUnderway: Bool { !board.dots.isEmpty && !board.isFinished }
+    var isUnderway: Bool { hasFirstDot && !board.isFinished }
 
     func name(of player: Player) -> String {
         switch (options.opponent, player) {
         case (.friend, .black): "Vigil"
         case (.friend, .red): "Brood"
         case (.computer, .black): "You"
-        case (.computer, .red): options.trial?.keeper ?? "Computer"
+        case (.computer, .red): options.trial?.keeper ?? (options.night ? "Brood" : "Computer")
         }
     }
 
@@ -208,7 +214,7 @@ final class GameModel {
             selectedSkill = nil
             return
         }
-        guard takesInput, skill.needsTarget, board.status(of: skill) == .ready else { return }
+        guard takesInput, board.needsTarget(skill), board.status(of: skill) == .ready else { return }
         selectedSkill = skill
     }
 
@@ -222,22 +228,39 @@ final class GameModel {
         apply(skill, at: target)
     }
 
-    /// Only Practice allows this: a Trial has stakes, and in a Duel it isn't one
-    /// person's to take back.
+    /// Whether anything can ever be taken back in this match. In Frenzy the clock is the point.
+    var offersUndo: Bool { !isFrenzy }
+
     var canUndo: Bool {
-        options.opponent == .computer && options.trial == nil && !isFrenzy
-            && !history.isEmpty && !board.isFinished
+        !isFrenzy && !isWaitingToResume && !history.isEmpty && !board.isFinished
+            && (canTakeBackSkill || canTakeBackTurn)
     }
 
-    /// Goes back to the start of the player's last turn, with any skill they used in it.
+    /// Whether a person has used a skill and not sent a fighter yet. That is theirs to take
+    /// back in every kind of match, as nobody has answered it.
+    private var canTakeBackSkill: Bool { takesInput && recentSkill != nil && !board.placedThisTurn }
+
+    /// A battle of the Night allows one turn. A Trial has stakes, and between two people it
+    /// isn't one person's to take back.
+    private var canTakeBackTurn: Bool {
+        guard options.opponent == .computer else { return false }
+        return options.night ? record.undos == 0 : options.trial == nil
+    }
+
+    /// Takes back the skill just used or, if there is none, goes back to the start of the
+    /// player's last turn, with any skill they used in it.
     func undo() {
-        guard canUndo, let last = history.popLast() else { return }
+        guard canUndo else { return }
+        let isTurn = !canTakeBackSkill
+        guard let last = history.popLast() else { return }
         callOff()
         recentSkill = nil
         selectedSkill = nil
         lastImpact = nil
+        lostFallen = []
         board = last.board
         record.actions.removeSubrange(last.actionCount...)
+        if isTurn { record.undos += 1 }
         onEvent(.undone)
     }
 
@@ -245,6 +268,7 @@ final class GameModel {
         stop()
         history = []
         lastImpact = nil
+        lostFallen = []
         recentSkill = nil
         selectedSkill = nil
         lastTurnWasMissed = false
@@ -322,6 +346,7 @@ final class GameModel {
         recentSkill = nil
         selectedSkill = nil
         lastImpact = nil
+        lostFallen = []
         lastTurnWasMissed = true
         isHandingOver = !isComputerTurn
         onEvent(.missedTurn(player))
@@ -379,6 +404,9 @@ final class GameModel {
         lastTurnWasMissed = false
         lastImpact = [Player.black, .red].lazy
             .compactMap { Impact(by: $0, at: origin, from: before, to: self.board) }.first
+        lostFallen = [Player.black, .red].reduce(into: []) {
+            $0.formUnion(before.heldFallen(by: $1).subtracting(self.board.heldFallen(by: $1)))
+        }
         hold?.cancel()
         isHolding = false
         if lastImpact != nil, !board.isFinished { holdBeat() }
@@ -409,10 +437,10 @@ final class GameModel {
             let skill = await search { ComputerPlayer.bestSkill(on: $0, level: level, style: style) }
             guard !Task.isCancelled else { return }
             if let skill {
-                guard await pause(for: .milliseconds(isFrenzy ? 300 : 700)) else { return }
+                guard await pause(for: .milliseconds(isFrenzy ? 300 : isSwift ? 350 : 500)) else { return }
                 apply(skill.skill, at: skill.target)
                 // Long enough to see what the skill did.
-                guard await pause(for: .milliseconds(isFrenzy ? 600 : 1_100)), !board.isFinished else { return }
+                guard await pause(for: .milliseconds(isFrenzy ? 600 : isSwift ? 700 : 1_100)), !board.isFinished else { return }
             }
             // Double gives it a second dot.
             var isFirst = true
@@ -428,10 +456,12 @@ final class GameModel {
         }
     }
 
-    /// An obvious answer comes quickly, and a close call takes a while.
+    /// An obvious answer comes quickly, and a close call takes a little longer: from 0.35 to
+    /// 0.8 seconds, so that nobody waits for the computer.
     private func considering(_ choice: ComputerPlayer.Choice, style: ComputerPlayer.Style) -> Duration {
         if isFrenzy { return .milliseconds(300) }
-        return .milliseconds(Int((450 + 1_000 * choice.doubt) * style.patience.squareRoot()))
+        if isSwift { return .milliseconds(350) }
+        return .milliseconds(Int(min(800, max(350, (350 + 450 * choice.doubt) * style.patience.squareRoot()))))
     }
 
     /// Waits until the board is done showing a capture and this much time has passed.
