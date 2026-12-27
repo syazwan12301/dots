@@ -11,6 +11,9 @@ nonisolated enum LoopFinder {
     /// from the center an odd number of times. So this looks for the cheapest path
     /// from a point back to itself that has crossed that line once, where the
     /// player's own dots are free and empty squares cost one move.
+    ///
+    /// Squares beyond the edge count as the player's own, as a loop may lean on the edge. But
+    /// it can only lean on sides that meet, so each corner of the field is tried by itself.
     static func missingPoints(around center: Point, by player: Player, on board: Board) -> [Point]? {
         let cells = (0..<width * width).map { index in
             Point(
@@ -20,21 +23,36 @@ nonisolated enum LoopFinder {
         // nil means the player can't use this square.
         let costs: [Int?] = cells.map { cell in
             if cell == center { return nil }
-            if board.isActive(cell, for: player) { return 0 }
+            if board.isBarrier(cell, for: player) { return 0 }
             return board.isLegal(cell) ? 1 : nil
         }
-
-        var best: (cost: Int, points: [Point])?
-        for start in (reach * width + reach + 1)..<((reach + 1) * width) {
-            guard let startCost = costs[start] else { continue }
-            if let path = path(from: start, costs: costs, limit: (best?.cost ?? .max) - startCost) {
-                let missing = Set(path).filter { costs[$0] == 1 }.sorted()
-                if missing.count < best?.cost ?? .max {
-                    best = (missing.count, missing.map { cells[$0] })
+        var tried: Set<[Int?]> = []
+        var best: [Int]?
+        for corner in Field.Sides.corners {
+            var costs = costs
+            if let field = board.field {
+                for (index, cell) in cells.enumerated() where !field.ground.contains(cell) {
+                    let sides = cell.sideNeighbors.filter(field.ground.contains).map(field.sides)
+                    if !sides.isEmpty, sides.allSatisfy(corner.isSuperset) { costs[index] = 0 }
                 }
             }
+            guard tried.insert(costs).inserted else { continue }
+            if let missing = missing(costs, fewerThan: best?.count ?? .max) { best = missing }
         }
-        return best?.points
+        return best?.map { cells[$0] }
+    }
+
+    private static func missing(_ costs: [Int?], fewerThan limit: Int) -> [Int]? {
+        var best: [Int]?
+        for start in (reach * width + reach + 1)..<((reach + 1) * width) {
+            guard let startCost = costs[start] else { continue }
+            let most = best?.count ?? limit
+            if let path = path(from: start, costs: costs, limit: most == .max ? .max : most - startCost) {
+                let missing = Set(path).filter { costs[$0] == 1 }.sorted()
+                if missing.count < most { best = missing }
+            }
+        }
+        return best
     }
 
     /// Cheapest path from `start` back to itself around the center.

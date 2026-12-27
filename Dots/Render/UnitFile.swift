@@ -27,7 +27,9 @@ nonisolated struct UnitFile: Sendable {
             let far = SIMD2(Swift.max(abs(min.x), abs(max.x)), Swift.max(abs(min.z), abs(max.z)))
             let half = (max.y - min.y) / 2
             let radius = ((far * far).sum() + half * half).squareRoot()
-            let height = restMax?.y ?? max.y
+            // A slab reaches down from the ground, and not up.
+            let top = restMax?.y ?? max.y
+            let height = top > 0 ? top : max.y - min.y
             guard half > 0, height > 0, radius.isFinite, height.isFinite else { return nil }
             return Extent(height: height, middle: (min.y + max.y) / 2, radius: radius)
         }

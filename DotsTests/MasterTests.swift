@@ -41,6 +41,75 @@ struct MasterTests {
         }
     }
 
+    /// The same on every field, up to the end of the match, with the oaths and the giant.
+    @Test(arguments: 0..<21)
+    @concurrent func compactBoardFollowsTheRulesOfAField(match: Int) async throws {
+        var random = SeededRandom(seed: UInt64(match))
+        var options = MatchOptions(target: 1_000, skills: Skill.allCases, cooldowns: [:])
+        options.field = Field.Place.allCases[match % 7]
+        let oaths: [Oath] = [.ivaun, .obrem, .ostrel, .cavorn, .greatCircle, .ulvenne]
+        options.oaths = Set(oaths.filter { _ in Bool.random(using: &random) })
+        options.redOaths = Set(oaths.filter { _ in Bool.random(using: &random) })
+        if match % 7 == 6 { options.encounter = .giant }
+        var board = options.board
+        var compact = try #require(SearchBoard(board))
+        while !board.isFinished {
+            if Int.random(in: 0..<6, using: &random) == 0,
+               let skill = Skill.allCases.filter({ $0 != .double }).randomElement(using: &random) {
+                let target = board.needsTarget(skill)
+                    ? board.targets(for: skill).sorted().randomElement(using: &random) : nil
+                if board.use(skill, at: target) { compact = try #require(SearchBoard(board)) }
+                if board.isFinished { break }
+            }
+            let free = (board.field?.squares ?? []).filter(board.isLegal).sorted()
+            let point = try #require(free.randomElement(using: &random))
+            board.place(at: point)
+            compact.place(at: try #require(compact.cell(point)))
+
+            #expect(compact.scores == [board.score(for: .black), board.score(for: .red)])
+            #expect(compact.winner == board.winner.map { $0 == .black ? 0 : 1 })
+            for row in -7...7 {
+                for column in -5...5 where !board.isFinished {
+                    let point = Point(column: column, row: row)
+                    #expect(compact.isOpen(try #require(compact.cell(point))) == board.isLegal(point))
+                }
+            }
+            #expect(distances(on: compact) == distances(on: try #require(SearchBoard(board))))
+        }
+        #expect(board.ending != nil)
+    }
+
+    /// The distance of each dot, fallen and giant, by who owns it.
+    private nonisolated func distances(on board: SearchBoard) -> [[Int]: Int] {
+        Dictionary(uniqueKeysWithValues: board.prey.map { ([$0.cell, $0.owner], $0.distance) })
+    }
+
+    /// Whatever the oaths, every level plays legal moves until somebody has won.
+    @Test(arguments: Field.Place.allCases, [ComputerPlayer.Level.easy, .hard, .master])
+    @concurrent func everyLevelPlaysAFieldToTheEnd(place: Field.Place, level: ComputerPlayer.Level) async throws {
+        var random = SeededRandom(seed: 5)
+        var options = MatchOptions(
+            target: 12, first: .red, skills: [.clone, .wall, .suicide], redSkills: [.double, .bounty, .ghost])
+        options.field = place
+        options.oaths = [.ivaun, .obrem, .maurn, .answeringBell]
+        options.redOaths = [.kesht, .ostrel, .ulvenne, .lastStand]
+        if place == .hill { options.encounter = .giant }
+        var board = options.board
+        while !board.isFinished {
+            let player = board.current
+            if !board.placedThisTurn,
+               let use = ComputerPlayer.bestSkill(on: board, level: level, patience: .milliseconds(20)) {
+                let used = board.use(use.skill, at: use.target)
+                #expect(used)
+                if board.isFinished { break }
+            }
+            let choice = try #require(ComputerPlayer.choose(
+                on: board, level: level, seed: random.next(), patience: .milliseconds(20)))
+            let placed = board.place(at: choice.point, by: player)
+            try #require(placed)
+        }
+    }
+
     @Test func sameSeedSameMove() throws {
         var board = Board(target: 20)
         for (column, row) in [(0, 0), (1, 0), (1, 1), (0, 1), (2, 1), (-1, 0), (0, -1), (2, 0)] {

@@ -21,6 +21,14 @@ constexpr sampler surfaceSampler(filter::linear, mip_filter::linear, address::re
     texture2d<float> normalMap [[texture(5)]], \
     texture2d<float> ormMap [[texture(6)]]
 
+#define GROUND_BINDINGS \
+    SURFACE_BINDINGS, \
+    texture2d<float> mudColor [[texture(7)]], \
+    texture2d<float> mudNormal [[texture(8)]], \
+    texture2d<float> mudOrm [[texture(9)]], \
+    texture2d<float> linkMap [[texture(11)]], \
+    texture2d<float> markMap [[texture(12)]]
+
 /// One bad pixel would spread through the bloom, and a very bright one would undo the
 /// smoothing of edges.
 static float3 safe(float3 color) {
@@ -105,6 +113,16 @@ vertex UnitStage propVertex(
 {
     UnitInstance unit = units[id];
     UnitPoint p = placeProp(
+        in.position, in.normal, in.tangent, in.uv, unit.place, unit.pose, unit.state, unit.look, WORLD_PASS);
+    return packed(p, p.clip);
+}
+
+vertex UnitStage slabVertex(
+    UnitVertex in [[stage_in]], uint id [[instance_id]], WORLD_BINDINGS,
+    const device UnitInstance *units [[buffer(2)]])
+{
+    UnitInstance unit = units[id];
+    UnitPoint p = placeSlab(
         in.position, in.normal, in.tangent, in.uv, unit.place, unit.pose, unit.state, unit.look, WORLD_PASS);
     return packed(p, p.clip);
 }
@@ -233,17 +251,28 @@ vertex GroundStage groundVertex(uint id [[vertex_id]], WORLD_BINDINGS) {
     return out;
 }
 
-fragment float4 groundFragment(
-    GroundStage in [[stage_in]], SURFACE_BINDINGS,
-    texture2d<float> mudColor [[texture(7)]],
-    texture2d<float> mudNormal [[texture(8)]],
-    texture2d<float> mudOrm [[texture(9)]],
-    texture2d<float> linkMap [[texture(11)]])
-{
+/// The walls below the edges are further away than the floor that is drawn, never closer.
+struct GroundColor {
+    float4 color [[color(0)]];
+    float depth [[depth(greater)]];
+};
+
+fragment GroundColor groundFragment(GroundStage in [[stage_in]], GROUND_BINDINGS) {
     GroundPoint p;
     p.clip = in.position;
     p.world = in.world;
-    return float4(safe(shadeGround(p, GROUND_PASS)), 1.0);
+    GroundColor out;
+    float4 color = shadeGround(p, out.depth, GROUND_PASS);
+    if (color.a < 0.0) { discard_fragment(); }
+    out.color = float4(safe(color.rgb), clamp(color.a, 0.0, 1.0));
+    return out;
+}
+
+/// A piece of the ground that has broken loose.
+fragment float4 slabFragment(UnitStage in [[stage_in]], GROUND_BINDINGS) {
+    float4 color = shadeSlab(unpacked(in), GROUND_PASS);
+    if (color.a < 0.5) { discard_fragment(); }
+    return float4(safe(color.rgb), 1.0);
 }
 
 struct FrameVertex {

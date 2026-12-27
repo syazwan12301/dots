@@ -60,3 +60,30 @@ struct GainView: View {
         }
     }
 }
+
+/// What the square under the finger would win, above the finger.
+struct PressPreview: View {
+    let model: GameModel
+    let stage: BoardStage
+
+    var body: some View {
+        ZStack {
+            if let square = stage.pressedSquare, model.selectedSkill == nil, !model.isComputerTurn,
+                let points = model.board.preview(at: square)?.points, points > 0,
+                let spot = stage.screenPoint(of: square) {
+                Text("+\(points)")
+                    .font(.display(40, relativeTo: .largeTitle))
+                    .foregroundStyle(Heat.lit(Theme.color(for: model.board.current)))
+                    .shadow(color: Theme.void, radius: 8)
+                    .shadow(color: Theme.void.opacity(0.6), radius: 2)
+                    .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                    .position(x: spot.x, y: max(90, spot.y - 92))
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.1), value: stage.pressedSquare)
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}

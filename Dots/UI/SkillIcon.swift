@@ -19,13 +19,13 @@ extension Skill {
         switch self {
         case .clone: "Raise a fighter on each of the four corners around your last one."
         case .devour: "Turn one free enemy into your own."
-        case .ghost: "Let one captured fighter hold rings again. It still counts as captured."
+        case .ghost: "Wake your captured fighters in one ring. They hold rings again, but still count as captured."
         case .double: "Send two fighters this turn."
         case .bomb: "Clear every fighter and wall from a 3×3 box, yours too."
-        case .wall: "Close one empty square to both players. Rings go around it."
+        case .wall: "Close one empty square to both sides. Rings go around it."
         case .twist: "Turn everything in a 3×3 box a quarter turn clockwise."
         case .bounty: "Make one free enemy worth 3 points once captured."
-        case .suicide: "Give up one captured fighter. It no longer scores for your enemy."
+        case .suicide: "Give up one captured fighter. The enemies on his four sides go with him."
         }
     }
 
@@ -34,7 +34,7 @@ extension Skill {
         switch self {
         case .clone, .double: ""
         case .devour: "Choose an enemy to turn"
-        case .ghost: "Choose a captured fighter to wake"
+        case .ghost: "Choose a captured fighter. All in his ring wake"
         case .bomb: "Choose the middle of a box to clear"
         case .twist: "Choose the middle of a box to turn"
         case .wall: "Choose an empty square to close"

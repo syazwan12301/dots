@@ -37,11 +37,15 @@ nonisolated struct Track: Equatable, Sendable {
     mutating func settle() { duration = 0 }
 }
 
-/// A fighter or a wall as it is drawn.
+/// Whoever or whatever stands on a square, as it is drawn.
 nonisolated struct Piece: Equatable, Sendable {
     enum Kind: Equatable, Sendable {
         case fighter(Player)
         case wall
+        /// A stone soldier who has stood here since long before the match.
+        case fallen
+        /// The giant on his nine squares. He is at home in the middle one.
+        case giant
 
         /// What the maps call it.
         var code: Float {
@@ -49,8 +53,13 @@ nonisolated struct Piece: Equatable, Sendable {
             case .fighter(.black): 1
             case .fighter(.red): 2
             case .wall: 3
+            case .fallen: 5
+            // His squares are his own body. No sign lies on them.
+            case .giant: 0
             }
         }
+
+        var isFighter: Bool { if case .fighter = self { true } else { false } }
     }
 
     private(set) var kind: Kind
@@ -63,6 +72,9 @@ nonisolated struct Piece: Equatable, Sendable {
     private(set) var presence = Track(1)
     private(set) var turn: Track
     private var linked = Track(0)
+    /// Whether it stands in a ring, or raises its guard because it could be captured next.
+    private(set) var isInRing = false
+    private(set) var isThreatened = false
     private var captured = Track(0)
     private var ghost = Track(0)
     private var bounty = Track(0)
@@ -97,9 +109,12 @@ nonisolated struct Piece: Equatable, Sendable {
     private static let cracking = 0.25
     /// How long a blow leaves a body white-hot.
     private static let glow = 0.12
+    /// At this size the giant fills his nine squares.
+    private static let giantScale = 2.85
 
     static func == (a: Piece, b: Piece) -> Bool {
         a.kind == b.kind && a.model == b.model && a.seed == b.seed && a.isLeaving == b.isLeaving && a.motion == b.motion
+            && a.isInRing == b.isInRing && a.isThreatened == b.isThreatened
             && a.presence == b.presence && a.turn == b.turn && a.linked == b.linked && a.captured == b.captured
             && a.ghost == b.ghost && a.bounty == b.bounty && a.sunk == b.sunk && a.crumbled == b.crumbled && a.impact == b.impact && a.struck == b.struck && a.waking == b.waking && a.claim == b.claim
             && a.source?.time == b.source?.time && a.next?.time == b.next?.time
@@ -111,7 +126,9 @@ nonisolated struct Piece: Equatable, Sendable {
         self.model = model
         self.seed = seed
         self.turn = Track(turn)
-        motion = Motion(seed: seed)
+        motion = kind == .giant ? Motion(seed: seed, home: .hill, stone: .hillFall) : Motion(seed: seed)
+        // They fell with their guard up.
+        if kind == .fallen { motion.setLinked(true, at: -10) }
     }
 
     var finalKind: Kind { next?.kind ?? kind }
@@ -203,14 +220,26 @@ nonisolated struct Piece: Equatable, Sendable {
             motion.thaw(at: time, clips: clips)
         } else {
             captured.go(to: 0, at: time, over: 0.4)
-             motion.thaw(at: time, clips: clips)
+            motion.thaw(at: time, clips: clips)
         }
     }
 
     /// Part of a ring from some time on.
     mutating func setLinked(_ isLinked: Bool, at time: Double) {
+        isInRing = isLinked
         linked.go(to: isLinked ? 1 : 0, at: time, over: 0.3)
-        motion.setLinked(isLinked, at: time)
+        motion.setLinked(isInRing || isThreatened, at: time)
+    }
+
+    /// Raises its guard, or lowers it.
+    mutating func setThreatened(_ isThreatened: Bool, at time: Double) {
+        self.isThreatened = isThreatened
+        motion.setLinked(isInRing || isThreatened, at: time)
+    }
+
+    /// Whether one of the players holds a fallen soldier. The gold in his stone then glows.
+    mutating func setHeld(_ isHeld: Bool, at time: Double) {
+        captured.go(to: isHeld ? 1 : 0, at: time, over: 0.7)
     }
 
     mutating func play(_ clip: UnitClip.Name, at time: Double, blend: Double = 0.2) {
@@ -312,7 +341,9 @@ nonisolated struct Piece: Equatable, Sendable {
     // MARK: Drawing
 
     func cellA(at time: Double) -> SIMD4<Float> {
-        SIMD4(
+        if kind == .fallen { return SIMD4(kind.code, Float(shown(at: time)), 1, Float(captured.value(at: time))) }
+        if kind == .giant { return .zero }
+        return SIMD4(
             kind.code, Float(shown(at: time) * claim.value(at: time)), Float(captured.value(at: time)),
             Float(ghost.value(at: time)))
     }
@@ -348,6 +379,13 @@ nonisolated struct Piece: Equatable, Sendable {
                 height = -Self.wallDepth * (1 - shown)
                 opacity = 1
             }
+        case .fallen:
+            let row = Float(clips[.brace].row(at: .infinity, loops: false))
+            instance.pose = SIMD4(row, row, 1, 1.12)
+            instance.look.x = 1
+        case .giant:
+            instance.pose = SIMD4(motion.pose(at: time, clips: clips, isStill: isStill), Float(Self.giantScale))
+            instance.look.x = 2
         }
         var spot = spot
         var spectre = ghost.value(at: time)
@@ -359,6 +397,11 @@ nonisolated struct Piece: Equatable, Sendable {
         instance.place = SIMD4(Float(spot.x), Float(height), Float(spot.y), Float(turn.value(at: time)))
         instance.state = SIMD4(
             Float(captured.value(at: time)), Float(spectre), Float(bounty.value(at: time)), Float(opacity))
+        if kind == .fallen {
+            // Stone all through, with a thread of gold that glows once he is held.
+            instance.state.x = 1
+            instance.state.z = 2 + Float(captured.value(at: time))
+        }
         return PlacedUnit(model: model, instance: instance)
     }
 }

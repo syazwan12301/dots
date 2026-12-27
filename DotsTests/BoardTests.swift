@@ -418,7 +418,7 @@ struct SkillTests {
         board.place(at: at(1, 1))
         #expect(board.current == .red)
         #expect(!board.placedThisTurn)
-        #expect(board.cooldown(of: .double, for: .black) == 9)
+        #expect(board.cooldown(of: .double, for: .black) == Skill.double.cooldown - 1)
     }
 
     @Test func passingEndsADouble() {
@@ -572,16 +572,17 @@ struct SkillTests {
     }
 
     @Test func suicideLeavesOtherPrisonersCaptured() {
-        var board = Board(target: 100, skills: [.suicide])
-        // Red goes first, because a closed loop takes no more dots.
-        for point in [at(2, 2), at(3, 2)] { board.place(at: point, by: .red) }
-        for point in [at(2, 1), at(3, 1), at(1, 2), at(4, 2), at(2, 3), at(3, 3)] {
-            board.place(at: point, by: .black)
-        }
+        var board = board(
+            ".BBB.",
+            "B...B",
+            "B.R.B",
+            "B..RB",
+            ".BB..", skills: [.suicide])
+        board.place(at: at(3, 4), by: .black)
         #expect(board.score(for: .black) == 2)
         board.use(.suicide, at: at(2, 2))
         #expect(board.score(for: .black) == 1)
-        #expect(board.isCaptured(at(3, 2)))
+        #expect(board.isCaptured(at(3, 3)))
         #expect(!board.isLegal(at(2, 2)), "the area is still closed")
     }
 
@@ -602,7 +603,7 @@ struct SkillTests {
         #expect(board.current == .black)
         #expect(board.dots == dots)
         #expect(board.status(of: .devour) == .ready, "black hasn't used a skill")
-        #expect(board.cooldown(of: .devour, for: .red) == 8)
+        #expect(board.cooldown(of: .devour, for: .red) == Skill.devour.cooldown)
     }
 
     @Test func oneSkillPerTurnAndOnlyEquippedOnes() {

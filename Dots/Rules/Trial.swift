@@ -12,6 +12,7 @@ nonisolated struct Trial: Identifiable, Equatable, Sendable {
     /// Everything the Keeper brings, signature first.
     let keeperSkills: [Skill]
     let level: ComputerPlayer.Level
+    let field: Field.Place
     let target: Int
     let first: Player
     var turnLimit: Duration? = nil
@@ -25,14 +26,14 @@ nonisolated struct Trial: Identifiable, Equatable, Sendable {
             id: 1, keeper: "Ivaun", epithet: "the Fourfold",
             line: "I sent one. Count again.",
             skill: .clone, keeperSkills: [.clone],
-            level: .easy, target: 3, first: .black,
+            level: .easy, field: .span, target: 3, first: .black,
             style: .balanced, mood: .standard),
         // Ground can be denied, so leave yourself two ways round. A dry, pale noon.
         Trial(
             id: 2, keeper: "Obrem", epithet: "the Mason",
             line: "Walk round it. Everyone does.",
             skill: .wall, keeperSkills: [.wall],
-            level: .hard, target: 4, first: .black,
+            level: .hard, field: .nave, target: 4, first: .black,
             style: .patient,
             mood: StageMood(
                 sky: SIMD3(0.52, 0.54, 0.58), sun: SIMD3(1, 0.90, 0.76),
@@ -42,7 +43,7 @@ nonisolated struct Trial: Identifiable, Equatable, Sendable {
             id: 3, keeper: "Skaiv", epithet: "the Unfed",
             line: "That one was yours. I liked him.",
             skill: .devour, keeperSkills: [.devour],
-            level: .hard, target: 4, first: .black,
+            level: .hard, field: .lake, target: 4, first: .black,
             style: .aggressive,
             mood: StageMood(
                 sky: SIMD3(0.40, 0.44, 0.52), sun: SIMD3(1, 0.66, 0.40),
@@ -52,7 +53,7 @@ nonisolated struct Trial: Identifiable, Equatable, Sendable {
             id: 4, keeper: "Ostrel", epithet: "the Appraiser",
             line: "Every one of yours has a price. I set it.",
             skill: .bounty, keeperSkills: [.bounty, .devour],
-            level: .hard, target: 6, first: .black,
+            level: .hard, field: .crown, target: 6, first: .black,
             style: .aggressive,
             mood: StageMood(
                 sky: SIMD3(0.46, 0.50, 0.56), sun: SIMD3(1, 0.82, 0.48),
@@ -62,7 +63,7 @@ nonisolated struct Trial: Identifiable, Equatable, Sendable {
             id: 5, keeper: "Kesht", epithet: "the Restless",
             line: "You were thinking. I was moving.",
             skill: .double, keeperSkills: [.double, .clone],
-            level: .hard, target: 4, first: .black, turnLimit: .seconds(2),
+            level: .hard, field: .span, target: 4, first: .black, turnLimit: .seconds(2),
             style: .aggressive,
             mood: StageMood(
                 sky: SIMD3(0.44, 0.56, 0.70), sun: SIMD3(1, 0.86, 0.70),
@@ -72,7 +73,7 @@ nonisolated struct Trial: Identifiable, Equatable, Sendable {
             id: 6, keeper: "Maurn", epithet: "the Unburdened",
             line: "You can't hold what I've let go of.",
             skill: .suicide, keeperSkills: [.suicide, .devour],
-            level: .hard, target: 5, first: .red,
+            level: .hard, field: .causeway, target: 5, first: .red,
             style: .balanced,
             mood: StageMood(
                 sky: SIMD3(0.50, 0.57, 0.62), sun: SIMD3(0.92, 0.88, 0.80),
@@ -82,7 +83,7 @@ nonisolated struct Trial: Identifiable, Equatable, Sendable {
             id: 7, keeper: "Cavorn", epithet: "the Leveller",
             line: "It was a fine line. I remember it.",
             skill: .bomb, keeperSkills: [.bomb, .devour],
-            level: .master, target: 5, first: .black,
+            level: .master, field: .pyre, target: 5, first: .black,
             style: .aggressive,
             mood: StageMood(
                 sky: SIMD3(0.44, 0.40, 0.40), sun: SIMD3(1, 0.58, 0.34),
@@ -92,7 +93,7 @@ nonisolated struct Trial: Identifiable, Equatable, Sendable {
             id: 8, keeper: "Veshrin", epithet: "of the Quarter Turn",
             line: "You were right. From where you stood.",
             skill: .twist, keeperSkills: [.twist, .devour, .clone],
-            level: .master, target: 6, first: .black,
+            level: .master, field: .nave, target: 6, first: .black,
             style: .territorial,
             mood: StageMood(
                 sky: SIMD3(0.44, 0.54, 0.56), sun: SIMD3(1, 0.84, 0.64),
@@ -102,7 +103,7 @@ nonisolated struct Trial: Identifiable, Equatable, Sendable {
             id: 9, keeper: "Ulvenne", epithet: "the Remaining",
             line: "Turn them to stone. They still hear me.",
             skill: .ghost, keeperSkills: [.ghost, .devour, .clone],
-            level: .master, target: 7, first: .red,
+            level: .master, field: .hill, target: 7, first: .red,
             style: .balanced,
             mood: StageMood(
                 sky: SIMD3(0.34, 0.43, 0.56), sun: SIMD3(0.94, 0.86, 0.74),

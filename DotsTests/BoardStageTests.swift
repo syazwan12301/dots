@@ -1730,7 +1730,7 @@ struct BoardStageTests {
     }
 
     @Test func uniformsMatchTheLayoutOfTheShader() {
-        #expect(MemoryLayout<BoardUniforms>.stride == 37 * 16)
+        #expect(MemoryLayout<BoardUniforms>.stride == 43 * 16)
         #expect(MemoryLayout<BoardUniforms>.offset(of: \.lens) == 64)
         #expect(MemoryLayout<BoardUniforms>.offset(of: \.viewProjection) == 80)
         #expect(MemoryLayout<BoardUniforms>.offset(of: \.time) == 208)

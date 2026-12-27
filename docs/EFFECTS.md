@@ -208,3 +208,19 @@ Every fighter has, besides `idle arrive brace strike cheer`:
 | `fidget` | 2–3 s | something this fighter does when bored; starts and ends in idle |
 
 The giant and the lords have `idle` and `roar`. Missing clips fall back: `strike2` to `strike`, the rest to `idle`.
+
+**The giant** (`brood/giant.py`) has more, for the Black Lake and the Last Hill. He has eyelids, so his eyes open without any help from the light.
+
+| Clip | Length | Beats |
+|---|---|---|
+| `iceSleep` | 8 s, loop | on his back under the ice, eyes shut, one breath. Height 0 is the ice; his head is to the far side |
+| `iceWake` | 3.2 s, from `iceSleep` into `iceWatch` | match point: a shiver at 0.3, eyes open by 1.3, the head has turned to the player at 2.15, his other palm meets the ice at 2.4. Backwards, he falls asleep again |
+| `iceWatch` | 6 s, loop | he looks to one side and the other; a claw scrapes |
+| `iceBreak` | 2.8 s, from `iceWatch`, holds | the Brood wins: fists and brow hit the ice at **0.80**, horns and one arm come through at **1.60** |
+| `climb` | 4.6 s, ends in `hill` | claws on the far edge at 0.34 and 0.66, he looks at the field from 1.42 to 1.86, knees over it at 2.3, home at 4.2. The edge is 1.55 behind his middle |
+| `hill` | 6 s, loop | crouched on his palms; his head goes round the ring |
+| `hillRoar` | 2.8 s, in and out of `hill` | the voice breaks out at 0.80 |
+| `hillFlinch`, `hillFlinchRight` | 0.9 s, in and out of `hill` | a link closed: bitten from his left or his right at 0, glares back at 0.56 |
+| `hillFall` | 3.2 s, from `hill`, holds | he rears at 0.22, reaches up until 1.35, sinks by 2.05 and is still at 2.40: stone climbs from 0.6 to 2.4, the raised hand last |
+
+At 2.85 times his size he fills 3 × 3 squares on the hill; at 6.6 he lies under the whole lake. Lengths above are in his own size.

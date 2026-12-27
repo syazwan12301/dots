@@ -8,7 +8,7 @@ VOICE, SECONDS = .8, 2.8
 LATE = {'chest': .02, 'neck': .05, 'head': .07, 'clavicle.L': .05, 'clavicle.R': .06, 'upper_arm.L': .06, 'upper_arm.R': .08, 'forearm.L': .11, 'forearm.R': .13, 'hand.L': .15, 'hand.R': .17, 'fingers.L': .18, 'fingers.R': .20}
 
 
-def great(rig, arm, stance, feet, gather, rear, cry, turn, spent, open=30, shiver=1.0, idle=None, lasts=1.10, late=1.0):
+def great(rig, arm, stance, feet, gather, rear, cry, turn, spent, open=30, shiver=1.0, idle=None, lasts=1.10, late=1.0, name='roar'):
     """Every pose is added to `stance`. `turn`: what the body does while the voice lasts, after `cry`."""
     names = set(stance).union(*map(set, (gather, rear, cry, turn, spent)))
     add = lambda *more: {**{n: tuple(sum(np.array(m.get(n, (0, 0, 0)), 'f8') for m in (stance, *more))) for n in names}, **feet}
@@ -22,4 +22,4 @@ def great(rig, arm, stance, feet, gather, rear, cry, turn, spent, open=30, shive
     limbs = {'spine': .4, 'chest': .8, 'clavicle.L': 1, 'clavicle.R': 1, 'upper_arm.L': 1.1, 'upper_arm.R': 1.1, 'forearm.L': 1.5, 'forearm.R': 1.5, 'fingers.L': 3, 'fingers.R': 3}
     layer = rig.layers(rig.voice(VOICE, end, open=open, head=1.5, chest=1.1, hertz=7.5), rig.tremble(VOICE, end, .8 * shiver, limbs, hertz=7), rig.tremble(.45, .72, .35 * shiver, limbs, hertz=6), ribs)
     delay = {n: d * late for n, d in LATE.items() if n in names}
-    return rig.clip(arm, 'roar', SECONDS, keys, layer=layer, delay=delay, begin=idle, end=idle, blend=.3)
+    return rig.clip(arm, name, SECONDS, keys, layer=layer, delay=delay, begin=idle, end=idle, blend=.3)

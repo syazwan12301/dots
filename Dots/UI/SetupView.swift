@@ -1,42 +1,34 @@
 import SwiftUI
 
-/// The terms of a duel or a practice match. It starts with the score to win.
+/// The terms of a duel, against a friend or the computer. It starts with the field.
 struct SetupView: View {
     let layout: MenuLayout
-    let opponent: MatchOptions.Opponent
-    @Binding var first: Player
+    /// The fields to choose from.
+    var fields = Field.Place.allCases.filter { $0 != .hill }
     let onSkills: (Player) -> Void
     let onBegin: (MatchOptions) -> Void
     let onBack: () -> Void
 
+    @AppStorage(StorageKey.opponent) private var opponent = MatchOptions.Opponent.computer
+    @AppStorage(StorageKey.field) private var field = Field.Place.span
     @AppStorage(StorageKey.target) private var target = 5
     @AppStorage(StorageKey.level) private var level = ComputerPlayer.Level.easy
     @AppStorage(StorageKey.frenzy) private var isFrenzy = false
     @AppStorage(StorageKey.skills) private var blackLoadout = Loadout.standard
     @AppStorage(StorageKey.redSkills) private var redLoadout = Loadout.standard
+    @State private var first = Player.black
 
-    private let presets = [3, 5, 10, 20]
-    private let range = 1...50
+    private var place: Field.Place { fields.contains(field) ? field : .span }
 
     var body: some View {
-        MenuScreen(
-            title: opponent == .computer ? "Practice" : "Duel", layout: layout, onBack: onBack
-        ) {
+        MenuScreen(title: "Duel", layout: layout, onBack: onBack) {
             EmptyView()
         } top: {
             EmptyView()
         } words: {
-            VStack(spacing: 14) {
-                // On a short screen the score is one of the rows, to leave the scene in sight.
-                if !layout.isShort {
-                    VStack(spacing: 0) {
-                        score
-                        HStack(spacing: 8) {
-                            ForEach(presets, id: \.self) { preset($0) }
-                        }
-                    }
-                }
-                sides
+            VStack(spacing: layout.isShort ? 6 : 12) {
+                if layout.isWide { heading } else { picture.overlay(alignment: .bottom) { heading } }
+                shapes
                 terms
             }
         } action: {
@@ -44,187 +36,135 @@ struct SetupView: View {
                 .buttonStyle(BronzeButtonStyle())
                 .keyboardShortcut(.defaultAction)
         }
-    }
-
-    // MARK: - Score
-
-    private var score: some View {
-        HStack(spacing: layout.isWide || layout.isRoomy ? 28 : 20) {
-            step("Lower", systemImage: "minus", by: -1)
-            adjustable(scoreWords(isStacked: layout.isWide || layout.isRoomy))
-            step("Higher", systemImage: "plus", by: 1)
+        .background { AbyssBackdrop() }
+        .onAppear {
+            // Older versions let any score be chosen.
+            target = MatchOptions.targets.min { abs($0 - target) < abs($1 - target) } ?? 5
         }
+        .background(alignment: .leading) { if layout.isWide { picture.frame(width: layout.size.width * 0.54) } }
     }
 
-    /// One line on an upright phone, or the words would reach the soldier's boots.
-    private func scoreWords(isStacked: Bool) -> some View {
-        let arrangement = isStacked
-            ? AnyLayout(VStackLayout(spacing: 0))
-            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
-        return arrangement {
-            Text("First to")
-                .font(isStacked ? .ui(.subheadline) : .display(23, relativeTo: .title2))
-                .foregroundStyle(Theme.bone.opacity(isStacked ? 0.78 : 0.85))
-                .fixedSize()
-            number(size: (isStacked ? 72 : 60) * layout.scale)
-                .frame(minWidth: isStacked ? 96 : nil)
-        }
+    // MARK: - Field
+
+    private var square: CGFloat {
+        if layout.isWide { return min(layout.size.width * 0.05, layout.size.height * 0.07) }
+        // Low screens keep a line free for its name.
+        return layout.isShort ? 12.5 : 22 * layout.scale
     }
 
-    private var scoreRow: some View {
-        HStack(spacing: 0) {
-            Text("First to")
-                .font(.ui(.callout))
+    /// The chosen field, large.
+    private var picture: some View {
+        FieldPicture(place: place, square: square, isChosen: true)
+            .id(place)
+            .transition(.opacity)
+            .animation(.easeOut(duration: 0.3), value: place)
+            .frame(maxWidth: .infinity, minHeight: layout.isShort ? 90 : 130, maxHeight: layout.isWide ? .infinity : 260 * layout.scale)
+    }
+
+    private var heading: some View {
+        VStack(spacing: 0) {
+            Text(place.title)
+                .font(.display(30 * layout.scale, relativeTo: .title))
                 .foregroundStyle(Theme.bone)
-                .accessibilityHidden(true)
-            Spacer(minLength: 8)
-            step("Lower", systemImage: "minus", by: -1)
-            adjustable(number(size: 30).frame(minWidth: 48))
-            step("Higher", systemImage: "plus", by: 1)
+                .accessibilityAddTraits(.isHeader)
+            if !layout.isShort {
+                Text(place.line)
+                    .font(.display(16, relativeTo: .subheadline))
+                    .foregroundStyle(Theme.bone.opacity(0.8))
+            }
         }
-        .frame(minHeight: rowHeight)
-        .overlay(alignment: .top) { Hairline() }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .shadow(color: Theme.void, radius: 8)
+        .id(place)
+        .transition(.smoke(leaving: 0.14, coming: 0.28))
+        .animation(.easeOut(duration: 0.28), value: place)
     }
 
-    private func number(size: CGFloat) -> some View {
-        Text(target, format: .number)
-            .font(.engraved(size))
-            .foregroundStyle(Theme.bone)
-            .contentTransition(.numericText(value: Double(target)))
-            .animation(.easeOut(duration: 0.25), value: target)
-    }
-
-    private func adjustable(_ score: some View) -> some View {
-        score
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Score to win")
-            .accessibilityValue(Text(target, format: .number))
-            .accessibilityAdjustableAction { direction in
-                switch direction {
-                case .increment: change(by: 1)
-                case .decrement: change(by: -1)
-                @unknown default: break
+    private var shapes: some View {
+        HStack(spacing: 0) {
+            ForEach(fields) { option in
+                let isChosen = option == place
+                Button {
+                    guard !isChosen else { return }
+                    field = option
+                    Feedback.shared.play(.tap)
+                } label: {
+                    FieldPicture(place: option, square: 5.4 * layout.controlScale, isChosen: isChosen)
+                        .frame(height: 46 * layout.controlScale)
+                        .overlay(alignment: .bottom) { ChosenLine(isChosen: isChosen).frame(width: 26) }
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .contentShape(.rect)
                 }
-            }
-    }
-
-    private func step(_ title: LocalizedStringKey, systemImage: String, by amount: Int) -> some View {
-        IconButton(title: title, systemImage: systemImage) { change(by: amount) }
-            .buttonRepeatBehavior(.enabled)
-            .disabled(!range.contains(target + amount))
-    }
-
-    private func preset(_ value: Int) -> some View {
-        Button {
-            guard value != target else { return }
-            target = value
-            Feedback.shared.play(.tap)
-        } label: {
-            Text(value, format: .number)
-                .font(.engraved(18 * layout.controlScale))
-                .foregroundStyle(value == target ? Theme.corona : Theme.bone.opacity(0.75))
-                .shadow(color: Theme.void, radius: 5)
-                .overlay(alignment: .bottom) {
-                    ChosenLine(isChosen: value == target)
-                        .offset(y: 2)
-                }
-                .frame(width: 46 * layout.controlScale, height: 46 * layout.controlScale)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text("First to \(value)"))
-        .accessibilityAddTraits(value == target ? .isSelected : [])
-    }
-
-    private func change(by amount: Int) {
-        guard range.contains(target + amount) else { return }
-        target += amount
-        Feedback.shared.play(.tap)
-    }
-
-    // MARK: - Sides
-
-    private var blackName: LocalizedStringKey { opponent == .computer ? "You" : "Vigil" }
-    private var redName: LocalizedStringKey { opponent == .computer ? "Computer" : "Brood" }
-
-    private var sides: some View {
-        HStack(alignment: .top, spacing: 0) {
-            editableSide(blackName, player: .black, loadout: blackLoadout)
-            LinearGradient(
-                colors: [Theme.bronze.opacity(0), Theme.bronze.opacity(0.7), Theme.bronze.opacity(0)],
-                startPoint: .top, endPoint: .bottom)
-                .frame(width: 1, height: 72)
-                .accessibilityHidden(true)
-            if opponent == .friend {
-                editableSide(redName, player: .red, loadout: redLoadout)
-            } else {
-                side(redName, player: .red) {
-                    Text("Skills by chance")
-                        .font(.ui(.footnote))
-                        .foregroundStyle(Theme.bone.opacity(0.75))
-                }
-                .accessibilityElement(children: .combine)
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(option.title))
+                .accessibilityHint(Text(option.line))
+                .accessibilityAddTraits(isChosen ? .isSelected : [])
             }
         }
-    }
-
-    private func editableSide(_ name: LocalizedStringKey, player: Player, loadout: Loadout) -> some View {
-        Button { onSkills(player) } label: {
-            side(name, player: player) {
-                LoadoutIcons(loadout: loadout, color: Theme.color(for: player))
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("\(Text(name)), skills"))
-        .accessibilityValue(loadout.skills.reduce(Text(verbatim: "")) { Text("\($0) \(Text($1.title))") })
-        .accessibilityHint("Choose skills")
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { onSkills(player) }
-    }
-
-    private func side(
-        _ name: LocalizedStringKey, player: Player, @ViewBuilder skills: () -> some View
-    ) -> some View {
-        VStack(spacing: 4) {
-            HStack(spacing: 9) {
-                ForceMark(player: player, size: 30 * layout.controlScale)
-                Text(name)
-                    .font(.display(23, relativeTo: .title2))
-                    .foregroundStyle(Theme.bone)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-            }
-            skills().frame(minHeight: 40)
-        }
-        .frame(maxWidth: .infinity)
-        .contentShape(.rect)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Field")
     }
 
     // MARK: - Terms
 
-    private var rowHeight: CGFloat { layout.isShort ? 52 : 54 }
+    private var rowHeight: CGFloat { layout.isShort ? 46 : 52 }
 
     private var terms: some View {
         VStack(spacing: 0) {
-            if layout.isShort { scoreRow }
             ChoiceRow(
-                title: "First move",
-                options: [.init(value: .black, title: blackName), .init(value: .red, title: redName)],
-                minHeight: rowHeight, selection: $first)
+                title: "Against",
+                options: [.init(value: .computer, title: "The computer"), .init(value: .friend, title: "A friend")],
+                minHeight: rowHeight, selection: $opponent)
             if opponent == .computer {
                 ChoiceRow(
-                    title: "Level", detail: levelDetail,
+                    title: "Level", detail: layout.isShort ? nil : levelDetail,
                     options: ComputerPlayer.Level.allCases.map {
                         ChoiceRow<ComputerPlayer.Level>.Option(value: $0, title: $0.title)
                     },
                     minHeight: rowHeight, selection: $level)
             }
             ChoiceRow(
-                title: "Pace", detail: isFrenzy ? "2 seconds a move" : "No clock",
+                title: "Score", detail: layout.isShort ? nil : "First to \(target)",
+                options: [.init(value: 3, title: "Short"), .init(value: 5, title: "Standard"), .init(value: 7, title: "Long")],
+                minHeight: rowHeight, selection: $target)
+            ChoiceRow(
+                title: "Pace", detail: layout.isShort ? nil : isFrenzy ? "2 seconds a move" : "No clock",
                 options: [.init(value: false, title: "Calm"), .init(value: true, title: "Frenzy")],
                 minHeight: rowHeight, selection: $isFrenzy)
+            ChoiceRow(
+                title: "First move",
+                options: [.init(value: .black, title: blackName), .init(value: .red, title: redName)],
+                minHeight: rowHeight, selection: $first)
+            skills(opponent == .computer ? "Your skills" : "The Vigil’s skills", player: .black, loadout: blackLoadout)
+            if opponent == .friend { skills("The Brood’s skills", player: .red, loadout: redLoadout) }
         }
+        .animation(.easeOut(duration: 0.25), value: opponent)
+    }
+
+    private var blackName: LocalizedStringKey { opponent == .computer ? "You" : "Vigil" }
+    private var redName: LocalizedStringKey { opponent == .computer ? "Computer" : "Brood" }
+
+    private func skills(_ title: LocalizedStringKey, player: Player, loadout: Loadout) -> some View {
+        Button { onSkills(player) } label: {
+            HStack(spacing: 8) {
+                Text(title)
+                    .font(.ui(.callout))
+                    .foregroundStyle(Theme.bone)
+                Spacer(minLength: 8)
+                LoadoutIcons(loadout: loadout, color: Theme.color(for: player))
+            }
+            .frame(minHeight: rowHeight)
+            .overlay(alignment: .top) { Hairline() }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(title))
+        .accessibilityValue(loadout.skills.reduce(Text(verbatim: "")) { Text("\($0) \(Text($1.title))") })
+        .accessibilityHint("Choose skills")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { onSkills(player) }
     }
 
     private var levelDetail: LocalizedStringKey {
@@ -239,19 +179,18 @@ struct SetupView: View {
         // The computer gets as many skills as the player brings.
         let redSkills = opponent == .friend
             ? redLoadout.skills : Loadout.random(count: blackLoadout.skills.count).skills
-        onBegin(MatchOptions(
+        var options = MatchOptions(
             opponent: opponent, level: level, target: target, first: first,
             skills: blackLoadout.skills, redSkills: redSkills,
-            turnLimit: isFrenzy ? MatchOptions.frenzyLimit : nil))
+            turnLimit: isFrenzy ? MatchOptions.frenzyLimit : nil)
+        options.field = place
+        onBegin(options)
     }
 }
 
 #Preview {
-    @Previewable @State var first = Player.black
     GeometryReader { proxy in
-        SetupView(
-            layout: MenuLayout(size: proxy.size), opponent: .computer, first: $first,
-            onSkills: { _ in }, onBegin: { _ in }, onBack: {})
+        SetupView(layout: MenuLayout(size: proxy.size), onSkills: { _ in }, onBegin: { _ in }, onBack: {})
     }
     .background(Theme.basalt)
 }

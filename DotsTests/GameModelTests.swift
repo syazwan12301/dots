@@ -6,10 +6,10 @@ struct GameModelTests {
         let model = GameModel(options: MatchOptions(opponent: .friend, target: 2))
         var events: [GameModel.Event] = []
         model.onEvent = { events.append($0) }
-        // Black surrounds a red dot at (0, 0), then one at (10, 0).
+        // Black surrounds a red dot at (0, 0), then one at (0, -3).
         let moves = [
-            (0, -1), (0, 0), (0, 1), (10, 0), (1, 0), (20, 20), (-1, 0), (30, 30),
-            (10, -1), (40, 40), (10, 1), (50, 50), (11, 0), (60, 60), (9, 0),
+            (0, -1), (0, 0), (0, 1), (0, -3), (1, 0), (3, 2), (-1, 0), (-3, 2),
+            (0, -4), (3, -4), (0, -2), (-3, -4), (1, -3), (1, 4), (-1, -3),
         ]
         for (column, row) in moves { model.place(at: Point(column: column, row: row)) }
 
@@ -27,7 +27,7 @@ struct GameModelTests {
         model.place(at: Point(column: 0, row: 0))
         #expect(model.isUnderway)
         model.restart()
-        #expect(model.board == Board(target: 7, first: .red))
+        #expect(model.board == options.board)
     }
 
     @Test func computerOpensWhenItGoesFirstAndReplies() async throws {
@@ -38,31 +38,31 @@ struct GameModelTests {
         #expect(model.board.dots.count == 1)
 
         // Ignored while the computer is thinking.
-        model.place(at: Point(column: 5, row: 5))
-        model.place(at: Point(column: 6, row: 6))
+        model.place(at: Point(column: 3, row: 2))
+        model.place(at: Point(column: -3, row: 2))
         #expect(model.board.dots.count == 2)
         try await waitForPlayer(model)
         #expect(model.board.dots.count == 3)
     }
 
     @Test func skillKeepsTheTurnAndIsReported() {
-        let model = GameModel(options: MatchOptions(opponent: .friend, skills: [.clone]))
+        let model = GameModel(options: MatchOptions(opponent: .friend, skills: [.clone], cooldowns: [:]))
         var events: [GameModel.Event] = []
         model.onEvent = { events.append($0) }
         model.place(at: Point(column: 0, row: 0))
-        model.place(at: Point(column: 9, row: 9))
+        model.place(at: Point(column: 3, row: 2))
         model.use(.clone)
         #expect(events.last == .usedSkill(.clone, at: nil))
         #expect(model.recentSkill == .clone)
         #expect(model.board.current == .black)
         #expect(model.board.dots.count == 6)
-        model.place(at: Point(column: 0, row: 5))
+        model.place(at: Point(column: 0, row: 3))
         #expect(model.recentSkill == nil)
     }
 
     @Test func pickingATargetUsesTheSelectedSkill() {
-        let model = GameModel(options: MatchOptions(opponent: .friend, skills: Skill.allCases))
-        let red = Point(column: 9, row: 9)
+        let model = GameModel(options: MatchOptions(opponent: .friend, skills: Skill.allCases, cooldowns: [:]))
+        let red = Point(column: 3, row: 2)
         model.place(at: Point(column: 0, row: 0))
         model.place(at: red)
 
@@ -79,7 +79,7 @@ struct GameModelTests {
     }
 
     @Test func doubleGivesTwoDotsThenTheTurnPasses() {
-        let model = GameModel(options: MatchOptions(opponent: .friend, skills: [.double], redSkills: []))
+        let model = GameModel(options: MatchOptions(opponent: .friend, skills: [.double], redSkills: [], cooldowns: [:]))
         model.use(.double)
         model.place(at: Point(column: 0, row: 0))
         #expect(model.board.current == .black)
@@ -97,8 +97,8 @@ struct GameModelTests {
         var usedDouble = false
         model.onEvent = { if case .usedSkill(.double, _) = $0 { usedDouble = true } }
         // The player never links up, so the computer can close in on each dot.
-        for column in 0..<20 where !usedDouble {
-            model.place(at: Point(column: column * 5, row: 0))
+        while !usedDouble, let point = model.board.field?.squares.filter(model.board.isLegal).min() {
+            model.place(at: point)
             try await waitForPlayer(model)
         }
         #expect(usedDouble)
@@ -108,26 +108,26 @@ struct GameModelTests {
     // MARK: - Captures
 
     @Test func impactTellsWhatALoopTook() throws {
-        let model = GameModel(options: MatchOptions(opponent: .friend, target: 4, skills: [.bounty]))
+        let model = GameModel(options: MatchOptions(opponent: .friend, target: 4, skills: [.bounty], cooldowns: [:]))
         defer { model.stop() }
         var events: [GameModel.Event] = []
         model.onEvent = { events.append($0) }
         // Red takes one first, then black closes a loop round three points' worth.
-        play([(10, 9), (0, 0), (20, 0), (9, 10), (10, 10), (11, 10)], on: model)
-        // (10, 9) and (10, 10) are black; red needs the ring round both.
-        play([(0, -1), (9, 9), (-1, 0), (11, 9), (1, 0), (10, 8), (30, 30), (10, 11)], on: model)
+        play([(1, -4), (-1, 1), (3, 2), (0, -3), (1, -3), (2, -3)], on: model)
+        // (1, -4) and (1, -3) are black; red needs the ring round both.
+        play([(-1, 0), (0, -4), (-2, 1), (2, -4), (0, 1), (1, -5), (-3, 3), (1, -2)], on: model)
         let first = try #require(model.lastImpact)
         #expect(events.last == .captured(by: .red))
         #expect(first.player == .red)
         #expect(first.stones == 2 && first.points == 2 && first.freed == 0)
-        #expect(first.region == [Point(column: 10, row: 9), Point(column: 10, row: 10)])
-        #expect(first.origin == Point(column: 10, row: 11))
+        #expect(first.region == [Point(column: 1, row: -4), Point(column: 1, row: -3)])
+        #expect(first.origin == Point(column: 1, row: -2))
         #expect(!first.isComeback && !first.isMatchPoint)
         #expect(model.isHolding)
 
-        model.use(.bounty, at: Point(column: 0, row: 0))
+        model.use(.bounty, at: Point(column: -1, row: 1))
         #expect(model.lastImpact == nil, "a skill that takes nothing clears it")
-        model.place(at: Point(column: 0, row: 1))
+        model.place(at: Point(column: -1, row: 2))
         let second = try #require(model.lastImpact)
         #expect(second.stones == 1 && second.points == 3)
         #expect(second.isComeback && second.isMatchPoint)
@@ -135,22 +135,22 @@ struct GameModelTests {
     }
 
     @Test func reportsDotsSetFree() {
-        let model = GameModel(options: MatchOptions(opponent: .friend, target: 9, skills: [.devour]))
+        let model = GameModel(options: MatchOptions(opponent: .friend, target: 9, first: .red, skills: [.devour], cooldowns: [:]))
         defer { model.stop() }
         var events: [GameModel.Event] = []
         model.onEvent = { events.append($0) }
-        play([(0, -1), (0, 0), (-1, 0), (9, 9), (1, 0), (8, 8), (0, 1)], on: model)
-        #expect(events.last == .captured(by: .black))
+        play([(0, -1), (0, 0), (-1, 0), (3, -4), (1, 0), (3, 2), (0, 1)], on: model)
+        #expect(events.last == .captured(by: .red))
         let target = Point(column: 0, row: 1)
         model.use(.devour, at: target)
-        #expect(events.suffix(2) == [.usedSkill(.devour, at: target), .freed(.red, dots: 1)])
+        #expect(events.suffix(2) == [.usedSkill(.devour, at: target), .freed(.black, dots: 1)])
         #expect(!model.isHolding)
     }
 
     @Test func computerWaitsWhileACaptureIsShown() async throws {
         // Black is one dot from closing a loop, whatever the computer would have played.
         var record = MatchRecord(options: MatchOptions(opponent: .computer, level: .easy, target: 9))
-        record.actions = [(0, -1), (0, 0), (-1, 0), (9, 9), (1, 0), (8, 8)].map {
+        record.actions = [(0, -1), (0, 0), (-1, 0), (3, -4), (1, 0), (3, 2)].map {
             .place(Point(column: $0.0, row: $0.1))
         }
         let model = try #require(GameModel(record: record))
@@ -169,7 +169,7 @@ struct GameModelTests {
     @Test func clockStartsAfterACaptureIsShown() async throws {
         let model = GameModel(options: MatchOptions(opponent: .friend, target: 9, turnLimit: .seconds(60)))
         defer { model.stop() }
-        play([(0, -1), (0, 0), (-1, 0), (9, 9), (1, 0), (8, 8), (0, 1)], on: model)
+        play([(0, -1), (0, 0), (-1, 0), (3, -4), (1, 0), (3, 2), (0, 1)], on: model)
         #expect(model.isHolding)
         #expect(model.clock?.timeLeft == .seconds(60))
         #expect(model.clock?.end == nil)
@@ -223,14 +223,14 @@ struct GameModelTests {
     // MARK: - Undo
 
     @Test func undoTakesBackATurnAndTheAnswer() async throws {
-        let model = GameModel(options: MatchOptions(opponent: .computer, level: .easy, skills: [.clone], redSkills: []))
+        let model = GameModel(options: MatchOptions(opponent: .computer, level: .easy, skills: [.clone], redSkills: [], cooldowns: [:]))
         defer { model.stop() }
         #expect(!model.canUndo)
         model.place(at: Point(column: 0, row: 0))
         try await waitForPlayer(model)
         let before = model.board
         model.use(.clone)
-        model.place(at: Point(column: 5, row: 5))
+        model.place(at: Point(column: 3, row: 2))
         // Also while the computer is thinking.
         #expect(model.isComputerTurn && model.canUndo)
         var events: [GameModel.Event] = []
@@ -243,7 +243,7 @@ struct GameModelTests {
         try await Task.sleep(for: .milliseconds(1_600))
         #expect(model.board == before, "the computer's answer was called off")
 
-        model.place(at: Point(column: 5, row: 5))
+        model.place(at: Point(column: 3, row: 2))
         try await waitForPlayer(model)
         model.undo()
         model.undo()
@@ -273,29 +273,29 @@ struct GameModelTests {
     // MARK: - Frenzy
 
     @Test func runningOutOfTimePassesTheTurn() async throws {
-        let model = frenzy(.friend, skills: [.devour])
+        let model = frenzy(.friend, first: .red, skills: [.devour])
         defer { model.stop() }
         var events: [GameModel.Event] = []
         model.onEvent = { event in
             events.append(event)
             // A tap just after time runs out must not play for the other player.
-            if case .missedTurn = event { model.place(at: Point(column: 5, row: 5)) }
+            if case .missedTurn = event { model.place(at: Point(column: 3, row: 2)) }
         }
         model.place(at: Point(column: 0, row: 0))
         #expect(model.clock != nil)
         model.select(.devour)
         #expect(model.selectedSkill == .devour)
 
-        try await wait { model.board.current == .black }
-        #expect(events == [.placed(.black), .missedTurn(.red)])
+        try await wait { model.board.current == .red }
+        #expect(events == [.placed(.red), .missedTurn(.black)])
         #expect(model.board.dots.count == 1)
         #expect(model.selectedSkill == nil)
         #expect(model.lastTurnWasMissed)
 
-        // Then black is on the clock.
+        // Then red is on the clock.
         try await wait { model.clock != nil }
-        try await wait { model.board.current == .red }
-        #expect(events.last == .missedTurn(.black))
+        try await wait { model.board.current == .black }
+        #expect(events.last == .missedTurn(.red))
     }
 
     @Test func computerPlaysWhenThePlayerIsTooSlow() async throws {
@@ -331,16 +331,16 @@ struct GameModelTests {
         try await wait { model.isPaused }
         #expect(model.clock?.timeLeft == .milliseconds(300))
         model.isPaused = false
-        model.place(at: Point(column: 3, row: 3))
-        #expect(model.board.dot(at: Point(column: 3, row: 3)) == .black)
+        model.place(at: Point(column: 3, row: 2))
+        #expect(model.board.dot(at: Point(column: 3, row: 2)) == .black)
     }
 
     @Test func skillRestartsTheClock() async throws {
         let model = GameModel(options: MatchOptions(
-            opponent: .friend, skills: [.clone], turnLimit: .seconds(60)))
+            opponent: .friend, skills: [.clone], turnLimit: .seconds(60), cooldowns: [:]))
         defer { model.stop() }
         model.place(at: Point(column: 0, row: 0))
-        model.place(at: Point(column: 9, row: 9))
+        model.place(at: Point(column: 3, row: 2))
         let end = try #require(model.clock?.end)
         try await Task.sleep(for: .milliseconds(20))
         model.use(.clone)
@@ -361,7 +361,7 @@ struct GameModelTests {
     }
 
     @Test func bombingTheWholeBoardKeepsTheClock() throws {
-        let model = GameModel(options: MatchOptions(opponent: .friend, skills: [.bomb], turnLimit: .seconds(60)))
+        let model = GameModel(options: MatchOptions(opponent: .friend, skills: [.bomb], turnLimit: .seconds(60), cooldowns: [:]))
         defer { model.stop() }
         // Black's turn again once red has answered, with both dots in one box.
         play([(0, 0), (1, 0)], on: model)
@@ -378,7 +378,7 @@ struct GameModelTests {
 
     @Test func winningStopsTheClock() {
         let model = GameModel(options: MatchOptions(opponent: .friend, target: 1, turnLimit: .seconds(60)))
-        for (column, row) in [(0, -1), (0, 0), (-1, 0), (9, 9), (1, 0), (8, 8), (0, 1)] {
+        for (column, row) in [(0, -1), (0, 0), (-1, 0), (3, -4), (1, 0), (3, 2), (0, 1)] {
             model.place(at: Point(column: column, row: row))
         }
         #expect(model.board.winner == .black)
@@ -391,9 +391,9 @@ struct GameModelTests {
         #expect(model.clock == nil)
     }
 
-    private func frenzy(_ opponent: MatchOptions.Opponent, skills: [Skill] = []) -> GameModel {
+    private func frenzy(_ opponent: MatchOptions.Opponent, first: Player = .black, skills: [Skill] = []) -> GameModel {
         GameModel(options: MatchOptions(
-            opponent: opponent, level: .easy, skills: skills, turnLimit: .milliseconds(300)))
+            opponent: opponent, level: .easy, first: first, skills: skills, turnLimit: .milliseconds(300), cooldowns: [:]))
     }
 
     private func wait(until isDone: () -> Bool) async throws {

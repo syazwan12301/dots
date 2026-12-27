@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Who won, over the last ring turning slowly in the upper half of the screen.
+/// Who won, over the last ring in the upper half of the screen.
 struct ResultView: View {
     let model: GameModel
     let winner: Player
@@ -15,8 +15,10 @@ struct ResultView: View {
     let onExit: () -> Void
 
     @State private var start: Date?
-    /// How much has come in: the line, the scores, the buttons.
+    /// How much has come in: the scores, the line, the buttons.
     @State private var step = 0
+    /// Whether the buttons have been there long enough not to be hit by chance.
+    @State private var takesTouches = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
     @Environment(\.colorSchemeContrast) private var contrast
@@ -43,15 +45,21 @@ struct ResultView: View {
             }
         }
         .task { await enter() }
+        .task(id: step) {
+            guard step == 3 else { return }
+            try? await Task.sleep(for: .seconds(ResultBeat.guarded))
+            if !Task.isCancelled { takesTouches = true }
+        }
     }
 
-    /// The words are cut one by one, then the line, the scores and the buttons follow.
+    /// The words are cut one by one. The scores, the line and the buttons don't wait for them.
     private func enter() async {
         guard performs, !isVoiceOverOn else { return finish() }
         start = .now
-        for next in 1...3 {
-            let time = [lineTime, countTime, buttonTime][next - 1]
-            try? await Task.sleep(for: .seconds(time - (next == 1 ? 0 : [lineTime, countTime][next - 2])))
+        var passed = 0.0
+        for (next, time) in zip(1...3, [ResultBeat.scores, ResultBeat.line, ResultBeat.buttons]) {
+            try? await Task.sleep(for: .seconds(time - passed))
+            passed = time
             guard !Task.isCancelled, step < next else { return }
             withAnimation(.easeOut(duration: 0.25)) { step = next }
         }
@@ -64,9 +72,8 @@ struct ResultView: View {
     }
 
     private var words: [String] { title.split(separator: " ").map(String.init) }
-    private var lineTime: Double { Beat.cutGap * Double(words.count - 1) + 0.2 }
-    private var countTime: Double { lineTime + 0.2 }
-    private var buttonTime: Double { countTime + Beat.count.end }
+    /// When the scores have counted up.
+    private var countEnd: Double { ResultBeat.scores + Beat.count.end }
 
     private var column: some View {
         VStack(spacing: 0) {
@@ -79,7 +86,7 @@ struct ResultView: View {
                 .boneText(0.85)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 2)
-                .opacity(step >= 1 ? 1 : 0)
+                .opacity(step >= 2 ? 1 : 0)
             HStack(spacing: 14) {
                 score(for: .black)
                 Rectangle()
@@ -89,11 +96,11 @@ struct ResultView: View {
                 score(for: .red)
             }
             .padding(.vertical, isShort ? 8 : 18)
-            .opacity(step >= 2 ? 1 : 0)
+            .opacity(step >= 1 ? 1 : 0)
             buttons
                 .opacity(step >= 3 ? 1 : 0)
                 .offset(y: step >= 3 || reduceMotion ? 0 : 10)
-                .allowsHitTesting(step >= 3)
+                .allowsHitTesting(takesTouches)
         }
         .foregroundStyle(Theme.bone)
         .multilineTextAlignment(.center)
@@ -136,11 +143,11 @@ struct ResultView: View {
         let isWinner = player == winner
         return HStack(spacing: 14) {
             ForceMark(player: player, size: isShort ? 28 : 34, isLit: isWinner)
-            Performed(start: start, length: buttonTime + Beat.hitLight.end) { time in
+            Performed(start: start, length: countEnd + Beat.hitLight.end) { time in
                 let score = model.board.score(for: player)
-                let share = time.map { Beat.count($0 - countTime) } ?? 1
+                let share = time.map { Beat.count($0 - ResultBeat.scores) } ?? 1
                 // The winner's number is struck once it is whole.
-                let hit = isWinner ? time.map { $0 - buttonTime + 0.06 }.flatMap { $0 > 0 ? $0 : nil } : nil
+                let hit = isWinner ? time.map { $0 - countEnd + 0.06 }.flatMap { $0 > 0 ? $0 : nil } : nil
                 let heat = hit.map(Beat.hitLight.callAsFunction) ?? 0
                 Text(Int((Double(score) * share).rounded(.down)), format: .number)
                     .font(.display((isWinner ? 58 : 44) * (isShort ? 0.75 : 1), relativeTo: .largeTitle))
@@ -161,7 +168,11 @@ struct ResultView: View {
 
     private var buttons: some View {
         VStack(spacing: 10) {
-            if let nextTrial, let onNextTrial {
+            if isNight {
+                // The gifts, the road or the end of the night follow.
+                Button("Go on", action: onExit)
+                    .buttonStyle(BronzeButtonStyle())
+            } else if let nextTrial, let onNextTrial {
                 Button("Next: \(nextTrial.keeper)", action: onNextTrial)
                     .buttonStyle(BronzeButtonStyle())
             } else {
@@ -184,20 +195,31 @@ struct ResultView: View {
             Button(action: onReplay) { Text("Replay").fixedSize().frame(maxWidth: .infinity) }
                 .accessibilityHint("Shows how the last ring was built")
         }
-        Button(action: onExit) { Text("Leave").fixedSize().frame(maxWidth: .infinity) }
+        if !isNight {
+            Button(action: onExit) { Text("Leave").fixedSize().frame(maxWidth: .infinity) }
+        }
     }
+
+    private var isNight: Bool { model.options.night }
 
     private var isLoss: Bool { model.options.opponent == .computer && winner == .red }
 
     private var nextTrial: Trial? {
-        guard model.hasBeatenTrial, let trial = model.options.trial else { return nil }
+        guard !isNight, model.hasBeatenTrial, let trial = model.options.trial else { return nil }
         return Trial.all.first { $0.id == trial.id + 1 }
     }
 
     private var title: String {
         if model.options.opponent == .friend { return String(localized: "The \(model.name(of: winner)) wins") }
-        if winner == .black { return String(localized: "The ring holds") }
-        guard let trial = model.options.trial else { return String(localized: "The computer wins") }
+        if winner == .black {
+            if !model.board.colossus.isEmpty { return String(localized: "The giant falls") }
+            // The last word goes to whoever filled the field, not to a ring.
+            if case .fullField = ending { return String(localized: "The field is yours") }
+            return String(localized: "The ring holds")
+        }
+        guard let trial = model.options.trial else {
+            return isNight ? String(localized: "The Brood wins") : String(localized: "The computer wins")
+        }
         return String(localized: "\(trial.keeper) wins")
     }
 
@@ -205,7 +227,12 @@ struct ResultView: View {
 
     /// What happened, in a line. The scores right below have the numbers.
     @ViewBuilder private var subtitle: some View {
-        if model.hasBeatenTrial, let trial = model.options.trial {
+        if isNight {
+            VStack(spacing: 4) {
+                Text(battle)
+                Text(aftermath).foregroundStyle(Theme.corona)
+            }
+        } else if model.hasBeatenTrial, let trial = model.options.trial {
             ViewThatFits(in: .horizontal) {
                 Text("\(trial.keeper), \(trial.epithet), has fallen.")
                 Text("\(trial.keeper) has fallen.")
@@ -215,8 +242,46 @@ struct ResultView: View {
         }
     }
 
+    /// How this battle of the Night went.
+    private var battle: LocalizedStringKey {
+        if case .fullField(let isLevel) = ending { return fullField(isLevel: isLevel) }
+        if winner == .red {
+            return model.board.score(for: .black) == model.options.target - 1
+                ? "You were one fighter short." : "The field is lost."
+        }
+        if !model.board.colossus.isEmpty { return "The night is over." }
+        if let trial = model.options.trial { return "\(trial.keeper) has fallen." }
+        return "The way is open."
+    }
+
+    /// What it means for the banners and the fallen.
+    private var aftermath: LocalizedStringKey {
+        let banners = model.options.banners
+        guard winner == .black else {
+            switch banners - 1 {
+            case ...0: return "The last banner falls."
+            case 1: return "A banner falls. One still stands."
+            case let left: return "A banner falls. \(left) still stand."
+            }
+        }
+        switch model.board.heldFallen(by: .black).count {
+        case 0: return "The fallen stay where they are."
+        case 1: return "One of the fallen comes home."
+        default: return banners < model.options.mostBanners ? "Both fallen come home. A banner rises." : "Both fallen come home."
+        }
+    }
+
+    private func fullField(isLevel: Bool) -> LocalizedStringKey {
+        guard isLevel else { return "No square is left. The higher score wins." }
+        // Whoever moved second wins a level match.
+        return winner == .black ? "Level, and you moved second." : "Level, and the enemy moved second."
+    }
+
     private var victory: LocalizedStringKey {
         switch ending {
+        case .fullField(let isLevel):
+            if isLevel, model.options.opponent == .friend { return "Level, and the \(model.name(of: winner)) moved second." }
+            return fullField(isLevel: isLevel)
         case .firstRing: return "One ring closed. It was enough."
         case .close: return "It came down to the last ring."
         case .clear:
@@ -228,6 +293,7 @@ struct ResultView: View {
 
     private var loss: LocalizedStringKey {
         if ending == .firstRing { return "One ring closed. It was enough." }
+        if case .fullField(let isLevel) = ending { return fullField(isLevel: isLevel) }
         if model.board.score(for: .black) == model.options.target - 1 {
             return "You were one fighter short."
         }

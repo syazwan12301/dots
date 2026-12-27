@@ -17,10 +17,10 @@ final class BoardRenderer: NSObject, MTKViewDelegate {
     private let queue: any MTLCommandQueue
     private let stage: BoardStage
     private var resources: BoardResources?
-    /// The lord being loaded.
-    private var lordOnTheWay: Int?
-    /// One that couldn't be loaded. No use trying in every frame.
-    private var damagedLord: Int?
+    /// The lords being loaded.
+    private var lordsOnTheWay: Set<Int> = []
+    /// Those that couldn't be loaded. No use trying in every frame.
+    private var damagedLords: Set<Int> = []
     /// For the last few resolutions, the current one last. Making them takes long enough
     /// to drop a frame.
     private var textures: [FrameTextures] = []
@@ -71,28 +71,34 @@ final class BoardRenderer: NSObject, MTKViewDelegate {
         stage.effects = resources.effects.library
     }
 
-    /// Keeps the model of the lord on stage, and of nobody else.
-    private func prepareLord() {
-        let wanted = stage.lordToLoad
-        guard let library = resources?.library, library.lord != wanted else { return }
-        if library.lord != nil { setLord(nil) }
-        guard let wanted, wanted != lordOnTheWay, wanted != damagedLord else { return }
-        lordOnTheWay = wanted
-        Task { [weak self] in
-            do {
-                let model = try await UnitLibrary.LordModel.load(wanted)
-                // By now it may be someone else's turn.
-                if let self, stage.lordToLoad == wanted { setLord(model) }
-            } catch {
-                Self.logger.error("Lord \(wanted) can't be drawn: \(error)")
-                self?.damagedLord = wanted
+    /// Keeps the models of the lords on stage, and of nobody else.
+    private func prepareLords() {
+        let wanted = stage.lordsToLoad
+        guard let library = resources?.library else { return }
+        if !library.lords.isSubset(of: wanted) {
+            resources?.library.keepLords(wanted)
+            catalogChanged()
+        }
+        for id in wanted.subtracting(library.lords).subtracting(lordsOnTheWay).subtracting(damagedLords) {
+            lordsOnTheWay.insert(id)
+            Task { [weak self] in
+                do {
+                    let model = try await UnitLibrary.LordModel.load(id)
+                    // By now it may be someone else's turn.
+                    if let self, stage.lordsToLoad.contains(id) {
+                        resources?.library.add(model)
+                        catalogChanged()
+                    }
+                } catch {
+                    Self.logger.error("Lord \(id) can't be drawn: \(error)")
+                    self?.damagedLords.insert(id)
+                }
+                self?.lordsOnTheWay.remove(id)
             }
-            if self?.lordOnTheWay == wanted { self?.lordOnTheWay = nil }
         }
     }
 
-    private func setLord(_ model: UnitLibrary.LordModel?) {
-        resources?.library.setLord(model)
+    private func catalogChanged() {
         if let resources { stage.catalog = resources.library.catalog }
     }
 
@@ -135,7 +141,7 @@ final class BoardRenderer: NSObject, MTKViewDelegate {
             usesTileMemory = false
             textures = []
         }
-        prepareLord()
+        prepareLords()
         guard let resources, width > 0, height > 0,
               let textures = textures(width: width, height: height, scale: governor.level.scale),
               // Skip a frame rather than hold up the interface when the GPU is behind.
@@ -197,10 +203,12 @@ final class BoardRenderer: NSObject, MTKViewDelegate {
         let device = try need(MTLCreateSystemDefaultDevice(), "a Metal device")
         var resources = try BoardResources.shared ?? BoardResources(device: device)
         stage.catalog = resources.library.catalog
-        if let lord = stage.lordToLoad, lord != resources.library.lord {
-            resources.library.setLord(try UnitLibrary.LordModel(lord, device: device))
-            stage.catalog = resources.library.catalog
+        let lords = stage.lordsToLoad
+        resources.library.keepLords(lords)
+        for lord in lords.subtracting(resources.library.lords) {
+            resources.library.add(try UnitLibrary.LordModel(lord, device: device))
         }
+        stage.catalog = resources.library.catalog
         BoardResources.shared = resources
         stage.effects = resources.effects.library
         let commands = try need(device.makeCommandQueue()?.makeCommandBuffer(), "a command buffer")
@@ -352,6 +360,7 @@ nonisolated struct BoardPipelines {
     let wholeShadow: Pair
     let fadingShadow: Pair
     let ground: any MTLRenderPipelineState
+    let slab: any MTLRenderPipelineState
     let sky: any MTLRenderPipelineState
     let spectre: any MTLRenderPipelineState
     let spark: any MTLRenderPipelineState
@@ -445,7 +454,9 @@ nonisolated struct BoardPipelines {
         fadingShadow = Pair(
             fighter: try shadow("fadingUnitShadowVertex", "fadingShadowFragment"),
             prop: try shadow("fadingPropShadowVertex", "fadingShadowFragment"))
-        ground = try scene("groundVertex", "groundFragment")
+        // Ice and chipped edges let through what is below.
+        ground = try scene("groundVertex", "groundFragment", blending: .over)
+        slab = try scene("slabVertex", "slabFragment", vertices: Self.vertices)
         sky = try scene("frameVertex", "skyFragment")
         spectre = try scene("unitVertex", "spectreFragment", blending: .over, vertices: Self.vertices)
         spark = try scene("sparkVertex", "sparkFragment", blending: .over)
@@ -586,6 +597,7 @@ private final class MapTextures {
     let cellB: any MTLTexture
     let ground: any MTLTexture
     let links: any MTLTexture
+    let marks: any MTLTexture
     /// The state of the maps this holds.
     private var revision = 0
 
@@ -597,11 +609,13 @@ private final class MapTextures {
         guard let cellA = device.makeTexture(descriptor: descriptor),
               let cellB = device.makeTexture(descriptor: descriptor),
               let ground = device.makeTexture(descriptor: descriptor),
-              let links = device.makeTexture(descriptor: descriptor) else { return nil }
+              let links = device.makeTexture(descriptor: descriptor),
+              let marks = device.makeTexture(descriptor: descriptor) else { return nil }
         self.cellA = cellA
         self.cellB = cellB
         self.ground = ground
         self.links = links
+        self.marks = marks
     }
 
     /// Copies the rows that changed since this was last updated.
@@ -611,6 +625,7 @@ private final class MapTextures {
         copy(maps.cellB, to: cellB, rows: maps.cellRows)
         copy(maps.ground, to: ground, rows: maps.groundRows)
         copy(maps.links, to: links, rows: maps.linkRows)
+        copy(maps.marks, to: marks, rows: maps.markRows)
         revision = maps.revision
     }
 
@@ -858,21 +873,32 @@ private struct FrameWork {
         encoder.label = "Field"
         bindWorld(to: encoder, shadow: shadow)
 
-        // Near things first, then the ground they hide, then the sky.
+        // Near things first. The sky comes before the ground, which is blended over it at its
+        // edges, and wherever it is ice.
         encoder.setDepthStencilState(pipelines.solid)
         encoder.setFrontFacing(.counterClockwise)
         encoder.setCullMode(.back)
         draw(list.whole, with: pipelines.whole, encoder, showsSurface: true)
         draw(list.fading, with: pipelines.fading, encoder, showsSurface: true)
-        encoder.setCullMode(.none)
-        encoder.setRenderPipelineState(pipelines.ground)
+        if !list.mirrored.isEmpty {
+            encoder.setFrontFacing(.clockwise)
+            draw(list.mirrored, with: pipelines.whole, encoder, showsSurface: true)
+            encoder.setFrontFacing(.counterClockwise)
+        }
+        // Everything made of ground reads the same pictures.
         bind(library.ground, to: encoder, at: 4)
         bind(library.mud, to: encoder, at: 7)
         encoder.setFragmentTexture(maps.links, index: 11)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+        encoder.setFragmentTexture(maps.marks, index: 12)
+        draw(list.slabs, with: BoardPipelines.Pair(fighter: pipelines.slab, prop: pipelines.slab), encoder)
+        encoder.setCullMode(.none)
         encoder.setDepthStencilState(pipelines.seeThrough)
         encoder.setRenderPipelineState(pipelines.sky)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.setDepthStencilState(pipelines.solid)
+        encoder.setRenderPipelineState(pipelines.ground)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+        encoder.setDepthStencilState(pipelines.seeThrough)
 
         // Light on top of it all. Spectres are as deep as the stone they stand in.
         encoder.setDepthBias(-1, slopeScale: -1, clamp: 0)

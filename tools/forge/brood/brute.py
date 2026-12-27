@@ -323,7 +323,7 @@ SOCKETS = {'core': ('chest', tuple(crouch((0, -.13, .69)))), 'mouth': ('head', t
 FOCUS = [(crouch((0, -.25, .87)), .27, .6), (JOINTS['knuckle.L'] - (0, 0, .04), .13, .35), (JOINTS['knuckle.R'] - (0, 0, .04), .13, .35)]     # face and fists get more triangles
 
 
-def skeleton(rig):
+def skeleton(rig, extra=None):
     q = JOINTS; at = lambda *p: tuple(crouch(p))
     def side(k):
         g = 1 if k == '.L' else -1
@@ -335,7 +335,7 @@ def skeleton(rig):
     mid = {'hips': (q['pelvis'], q['spine']), 'spine': (q['spine'], q['chest']), 'chest': (q['chest'], q['neck']), 'neck': (q['neck'], q['head']),
            'head': (q['head'], at(0, -.33, .90)), 'jaw': (at(0, -.195, .85), at(0, -.36, .755))}
     tup = lambda m, e='': {k + e: (tuple(map(float, a)), tuple(map(float, b))) for k, (a, b) in m.items()}
-    arm = rig.skeleton(rig.HUMANOID, move={**tup(mid), **tup(side('.L'), '.L')}, leave_out=('prop.L', 'prop.R'))
+    arm = rig.skeleton(rig.HUMANOID, move={**tup(mid), **tup(side('.L'), '.L')}, extra=extra, leave_out=('prop.L', 'prop.R'))
     return arm, tup(side('.R'), '.R'), {HEAD: 'head', JAW: 'jaw'}
 
 

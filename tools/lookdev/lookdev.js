@@ -22,6 +22,77 @@ function atMoment(value, moment) {
   return Object.fromEntries(Object.entries(value).map(([name, v]) => [name, atMoment(v, moment)]));
 }
 
+// MARK: Places
+
+const SURFACES = ['stone', 'ice', 'wet'], ABYSSES = ['fog', 'water', 'cloud', 'ember', 'sea'], AIRS = ['ash', 'snow', 'rain'];
+const swift = new Map();
+const readSwift = async (path) => {
+  if (!swift.has(path)) swift.set(path, await (await fetch(path, { cache: 'no-store' })).text());
+  return swift.get(path);
+};
+
+/// What the app's own tables say of a place: the plan of its field, its light and what lies below.
+async function readPlace(name) {
+  const [fields, moods, looks] = await Promise.all(['Rules/Field', 'Rules/StageMood', 'Render/PlaceLook'].map((file) => readSwift(`/Dots/${file}.swift`)));
+  const plan = fields.match(new RegExp(`case \\.${name}: (\\[[^\\]]*\\])`));
+  const mood = moods.match(new RegExp(`case \\.${name}: StageMood\\(([\\s\\S]*?)\\)\\n\\s*(?://|case|\\})`));
+  const look = looks.match(new RegExp(`case \\.${name}: PlaceLook\\((.*)\\)`));
+  if (!plan || !mood || !look) throw new Error(`no place "${name}": Field.swift, StageMood.swift and PlaceLook.swift must each have it`);
+  const three = (text, key) => text.match(new RegExp(`${key}: SIMD3\\(([^)]*)\\)`))[1].split(',').map(Number);
+  const one = (text, key, other) => Number(text.match(new RegExp(`${key}: ([-0-9.]+)`))?.[1] ?? other);
+  const word = (text, key, words) => words.indexOf(text.match(new RegExp(`${key}: \\.(\\w+)`))?.[1] ?? words[0]);
+  const rows = JSON.parse(plan[1]);
+  const wide = Math.max(...rows.map((row) => row.length));
+  return {
+    rows, origin: [-Math.floor(wide / 2), -Math.floor(rows.length / 2)],
+    mood: [...three(mood[1], 'sun'), one(mood[1], 'fog', 1)], mood2: [...three(mood[1], 'sky'), one(mood[1], 'embers', 0)],
+    sun: [...three(mood[1], 'sunDirection'), 3 * one(mood[1], 'sunStrength', 1)],
+    place: [...three(look[1], 'fog'), one(look[1], 'depth')],
+    place2: [word(mood[1], 'surface', SURFACES), word(mood[1], 'abyss', ABYSSES), one(mood[1], 'underlight', 0), one(look[1], 'thickness')],
+    place4: [...three(look[1], 'below'), 0], place5: [...three(look[1], 'smoke'), word(look[1], 'air', AIRS)],
+  };
+}
+
+/// `field` is the name of a place, or `{place, rows, origin}` for ground of its own. What the state sets itself wins.
+async function settle(state) {
+  if (!state.field) return state;
+  const own = typeof state.field === 'string' ? { place: state.field } : state.field;
+  const { rows, origin, ...light } = await readPlace(own.place);
+  const field = { rows: own.rows ?? rows, origin: own.origin ?? (own.rows ? [0, 0] : origin) };
+  const wide = Math.max(...field.rows.map((row) => row.length));
+  const half = [wide / 2, field.rows.length / 2];
+  const middle = [0, 1].map((k) => field.origin[k] + half[k] - 0.5);
+  const turn = state.turn?.[3] === 2;
+  const [near, far] = state.rim ?? (turn ? [0, 1] : [1, 0]);
+  const settled = { ...light, place3: [near, far, 1, state.matchPoint ?? 0], place6: [...middle, ...half], ...state, field };
+  settled.place4 = [...settled.place4.slice(0, 3), state.lightning ?? settled.place4[3]];
+  settled.camera = fit(settled, middle, half);
+  return settled;
+}
+
+/// The camera that shows the whole field between the scores and the skills, unless the state has its own.
+/// `camera.span` is where its far and near edge come to lie, from 1 at the top of the picture to -1.
+function fit(state, middle, half) {
+  const camera = { tilt: 28, tangent: 0.24, yaw: 0, span: [0.44, -0.76], margin: 0.22, ...state.camera };
+  if (camera.distance) return camera;
+  const [width, height] = state.crop?.whole ?? state.size ?? [590, 1278];
+  const across = camera.tangent * (width / height), tilt = (camera.tilt * Math.PI) / 180;
+  const up = (z, distance) => (-z * Math.cos(tilt)) / (distance - z * Math.sin(tilt)) / camera.tangent;
+  let shift = 0, distance = 0;
+  for (let i = 0; i < 30; i++) {
+    const near = half[1] - shift;
+    distance = near * Math.sin(tilt) + (half[0] + camera.margin) / across;
+    while (up(-half[1] - shift, distance) - up(near, distance) > camera.span[0] - camera.span[1]) distance *= 1.01;
+    const off = (camera.span[0] + camera.span[1] - up(-half[1] - shift, distance) - up(near, distance)) / 2;
+    shift += (off * distance * camera.tangent) / Math.cos(tilt);
+  }
+  const points = width / 393, scale = height / 2 / camera.tangent / points;
+  const far = -half[1] - shift;
+  const deep = (up(far, distance) - up(far + 1, distance)) * (height / 2) / points;
+  camera.report = `tilt ${camera.tilt} tangent ${camera.tangent}: distance ${distance.toFixed(1)}, middle ${shift.toFixed(2)} below the field's, near row ${(scale / (distance - (half[1] - shift) * Math.sin(tilt))).toFixed(1)} pt wide, far row ${(scale / (distance - far * Math.sin(tilt))).toFixed(1)} wide and ${deep.toFixed(1)} deep`;
+  return { ...camera, distance, center: [middle[0], middle[1] + shift] };
+}
+
 // MARK: Board
 
 const KINDS = { o: [1], x: [2], w: [3], O: [1, 'ghost'], X: [2, 'ghost'], q: [1, 'bounty'], k: [2, 'bounty'] };
@@ -110,6 +181,18 @@ function buildMaps(state) {
   const cellB = new Float32Array(MAP * MAP * 4);
   const ground = new Float32Array(MAP * MAP * 4);
 
+  const mark = new Float32Array(MAP * MAP * 4);
+  const fallen = [];
+  if (state.field) {
+    const [left, top] = state.field.origin;
+    for (let i = 0; i < cellA.length; i += 4) cellA[i] = 4;
+    state.field.rows.forEach((line, y) => [...line].forEach((letter, x) => {
+      const at = wrap(left + x, top + y);
+      if (letter === 'o') cellA[at + 1] = 1;
+      if (letter === '.' || letter === 'f' || letter === '#') cellA[at] = 0;
+      if (letter === 'f') fallen.push([left + x, top + y]);
+    }));
+  }
   // A position from a real match, as the rules print it.
   for (const [x, y, kind, dead, ghost, bounty] of state.dots ?? []) {
     cellA.set([kind, 1, dead || ghost ? 1 : 0, ghost ? 1 : 0], wrap(x, y));
@@ -132,6 +215,15 @@ function buildMaps(state) {
   }
   captures.forEach((capture) => outline(capture, ground));
 
+  for (const spot of fallen) if (!stones.has(String(spot))) cellA.set([5, 1, 1, 0], wrap(...spot));
+  for (const spot of state.broken ?? []) cellA.set([4, 0, 0, 0], wrap(...spot));
+  if (state.field) {
+    const AROUND = [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [-1, -1], [1, -1]];
+    for (let y = 0; y < MAP; y++) for (let x = 0; x < MAP; x++) {
+      mark[wrap(x, y)] = AROUND.reduce((bits, [i, j], k) => bits | (cellA[wrap(x + i, y + j)] === 4 ? 1 << k : 0), 0);
+    }
+  }
+
   // The newest capture spreads out from the last stone.
   if (state.reveal) {
     const { from, age } = state.reveal;
@@ -148,11 +240,15 @@ function buildMaps(state) {
     const at = wrap(...spot.split(',').map(Number));
     for (const [name, value] of Object.entries(values)) {
       const slot = { kind: 0, presence: 1, captured: 2, ghost: 3 }[name];
+      const sign = { crack: 1, notch: 2, refused: 3 }[name];
       if (slot !== undefined) cellA[at + slot] = value;
+      else if (sign !== undefined) mark[at + sign] = value;
       else cellB[at + { bounty: 0, flash: 1, mark: 2, press: 3 }[name]] = value;
     }
   }
-  return { cellA, cellB, ground, links: linkUp(cellA, ground), stones };
+  const links = linkUp(cellA, ground);
+  for (const [x, y, slot, value] of state.wishes ?? []) links[wrap(x, y) + ['e', 's', 'se', 'sw'].indexOf(slot)] = value;
+  return { cellA, cellB, ground, links, mark, stones };
 }
 
 /// The box around every fighter, as its middle and half its size: where the battle is lit.
@@ -261,6 +357,7 @@ function buildUniforms(state, width, height, fx) {
     ...Object.fromEntries([0, 1, 2, 3, 4, 5].flatMap((i) => [
       [`lamp${i}`, fx.lamps[i]?.place ?? [0, 0, 0, 0]], [`tint${i}`, fx.lamps[i]?.tint ?? [0, 0, 0, 0]],
     ])),
+    ...Object.fromEntries(['place', 'place2', 'place3', 'place4', 'place5', 'place6'].map((name) => [name, state[name] ?? [0, 0, 0, 0]])),
   };
 }
 
@@ -294,7 +391,7 @@ function uploadTexture(gl, image, isColor, blank) {
 }
 
 // Small props share one set of textures, and so do the far arches.
-const sharedSurface = (name) => (name.startsWith('prop-') ? 'props' : name.startsWith('debris-') ? 'debris' : name.startsWith('arch-') ? 'arch' : name);
+const sharedSurface = (name) => (name.startsWith('prop-') ? 'props' : name.startsWith('debris-') ? 'debris' : name.startsWith('arch-') ? 'arch' : name.startsWith('slab') ? 'ground' : name);
 
 const surfaces = new Map();
 async function surface(gl, name) {
@@ -384,6 +481,8 @@ const chance = (x, y, salt) => {
   return v - Math.floor(v);
 };
 
+const uniformDepth = (state) => state.place?.[3] ?? 0;
+
 /// The instances of each model, 16 floats each, as `UnitInstance` in the app.
 async function placeUnits(gl, state, maps, fx) {
   const groups = new Map();
@@ -408,7 +507,7 @@ async function placeUnits(gl, state, maps, fx) {
   const fighters = [];
   for (let r = 0; r < MAP; r++) for (let c = 0; c < MAP; c++) {
     const at = (r * MAP + c) * 4;
-    if (!maps.cellA[at]) continue;
+    if (!maps.cellA[at] || maps.cellA[at] === 4) continue;
     const middle = state.camera?.center ?? [0, 0];
     const near = (v, m) => v + Math.round((m - v) / MAP) * MAP;
     fighters.push({ x: near(c, middle[0]), y: near(r, middle[1]), a: maps.cellA.slice(at, at + 4), b: maps.cellB.slice(at, at + 4) });
@@ -421,6 +520,14 @@ async function placeUnits(gl, state, maps, fx) {
       continue;
     }
     const extra = state.units?.[`${f.x},${f.y}`] ?? {};
+    if (f.a[0] === 5) {
+      // One of the fallen: a soldier in stone with gold in his cracks.
+      const name = extra.model ?? (f.y < 0 ? 'halberdier' : 'shieldbearer');
+      const { about } = await model(gl, name);
+      const pose = row(about, about.clips[extra.clip] ? extra.clip : 'idle', extra.at ?? 0.4);
+      add(name, [f.x, 0, f.y, ((extra.turn ?? (f.y < 0 ? 20 : 200)) * Math.PI) / 180, pose, pose, 1, 1.12, 1, 0, 2 + f.a[3], f.a[1], 1, seed, 0, 0]);
+      continue;
+    }
     let look = extra.model ?? LOOKS[f.a[0]][Math.floor(chance(f.x, f.y, 2) * 3)];
     let made = await model(gl, look);
     for (const other of LOOKS[f.a[0]]) if (!made) { look = other; made = await model(gl, other); }
@@ -454,20 +561,27 @@ async function placeUnits(gl, state, maps, fx) {
   for (const [i, name] of (state.scatter ?? []).entries()) {
     const [cx, cy] = (state.camera?.center ?? [0, 0]).map(Math.round);
     for (let y = cy - 14; y < cy + 12; y++) for (let x = cx - 9; x < cx + 9; x++) {
-      if (chance(x, y, 11) > 0.30 || Math.floor(chance(x, y, 12) * state.scatter.length) !== i) continue;
+      if (chance(x, y, 11) > 0.30 || [[0, 0], [1, 0], [0, 1], [1, 1]].some(([i, j]) => maps.cellA[wrap(x + i, y + j)] === 4) || Math.floor(chance(x, y, 12) * state.scatter.length) !== i) continue;
       const at = [x + 0.38 + 0.24 * chance(x, y, 13), y + 0.38 + 0.24 * chance(x, y, 14)];
       add(name, [at[0], 0, at[1], chance(x, y, 15) * 6.283, 0, 0, 1, 0.8 + 0.4 * chance(x, y, 16), 0, 0, 0, 1, 0, chance(x, y, 17), 0, 0]);
     }
   }
   for (const p of state.props ?? []) {
     add(p.name, [p.at[0], p.at[2] ?? 0, p.at[1], ((p.turn ?? 0) * Math.PI) / 180, 0, 0, 1, p.scale ?? 1, 0, 0, 0, 1, p.force ?? 0, p.seed ?? 0.3, 0, 0]);
+    if (p.mirror) add(`${p.name} mirror`, [p.at[0], -2 * uniformDepth(state) - (p.at[2] ?? 0), p.at[1], ((p.turn ?? 0) * Math.PI) / 180 + Math.PI, 0, 0, 1, -(p.scale ?? 1), 0, 0, 0, 1, 0, p.seed ?? 0.3, 0, 0]);
+  }
+  // Squares on their way down: [the square, how far it has fallen, turn, tumble, presence].
+  for (const s of state.slabs ?? []) {
+    const shape = ['slab', 'slab-b', 'slab-c'][Math.floor(chance(s.of[0], s.of[1], 21) * 3)];
+    const [x, z] = s.at ?? s.of;
+    add(shape, [x, -(s.fall ?? 0), z, ((s.turn ?? 0) * Math.PI) / 180, ...(s.tumble ?? [0, 0]), 1, 1, s.of[0], 0, s.of[1], s.presence ?? 1, 4, chance(s.of[0], s.of[1], 22), 0, 0]);
   }
   for (const u of state.giants ?? []) {
     const made = await model(gl, u.name);
     if (!made) continue;
     const pose = row(made.about, u.clip ?? 'idle', u.time ?? 1);
     const held = u.held ? row(made.about, u.held.clip, u.held.time) : pose;
-    add(u.name, [u.at[0], u.at[2] ?? 0, u.at[1], ((u.turn ?? 0) * Math.PI) / 180, pose, held, 1 - (u.held?.weight ?? 0), u.scale ?? 1, u.stone ?? 0, u.ghost ?? 0, u.bounty ?? 0, u.presence ?? 1, u.force, u.seed ?? 0.4, 0, u.linked ?? 0]);
+    add(u.name, [u.at[0], u.at[2] ?? 0, u.at[1], ((u.turn ?? 0) * Math.PI) / 180, pose, held, 1 - (u.held?.weight ?? 0), u.scale ?? 1, u.stone ?? 0, u.ghost ?? 0, u.bounty ?? 0, u.presence ?? 1, u.lies ? 5 : u.force, u.seed ?? 0.4, 0, u.linked ?? 0]);
   }
   for (const p of fx.pieces) {
     const other = `debris-${p.model}-b`;
@@ -478,9 +592,10 @@ async function placeUnits(gl, state, maps, fx) {
     add(name, [...p.place, ...p.spin, 1, p.size / wide, 0, 0, 0, 1, 0, p.seed, 0, p.heat]);
   }
   const out = [];
-  for (const [name, values] of groups) {
+  for (const [key, values] of groups) {
+    const [name, isMirror] = key.split(' ');
     const made = await model(gl, name);
-    if (made) out.push({ made, values: new Float32Array(values), surface: await surface(gl, sharedSurface(name)) });
+    if (made) out.push({ made, isSlab: name.startsWith('slab'), hasShadow: !isMirror && !name.startsWith('slab') && values[12] !== 5, values: new Float32Array(values), surface: await surface(gl, sharedSurface(name)) });
   }
   return out;
 }
@@ -491,7 +606,7 @@ const VARYINGS = (way) => `
 ${way} vec3 vWorld; ${way} vec3 vNormal; ${way} vec4 vTangent; ${way} vec2 vUV; ${way} vec3 vLocal; ${way} vec3 vGlow;
 flat ${way} vec4 vState; flat ${way} vec4 vLook;`;
 const TO_METAL_DEPTH = 'gl_Position.z = 2.0 * gl_Position.z - gl_Position.w;';
-const UNIT_VERTEX = (isShadow) => `
+const UNIT_VERTEX = (isShadow, isSlab) => `
 layout(location = 0) in vec3 aPosition; layout(location = 1) in vec2 aNormal; layout(location = 2) in vec2 aTangent;
 layout(location = 3) in vec2 aUV; layout(location = 4) in uvec4 aBones; layout(location = 5) in vec4 aWeights;
 layout(location = 6) in vec4 aPlace; layout(location = 7) in vec4 aPose; layout(location = 8) in vec4 aState; layout(location = 9) in vec4 aLook;
@@ -500,7 +615,7 @@ ${VARYINGS('out')}
 void main() {
   UnitPoint p;
   if (isSkinned) p = skinUnit(aPosition, aNormal, aTangent, aUV, ivec4(aBones), aWeights, aPlace, aPose, aState, aLook, SKIN_PASS);
-  else p = placeProp(aPosition, aNormal, aTangent, aUV, aPlace, aPose, aState, aLook, WORLD_PASS);
+  else p = ${isSlab ? 'placeSlab' : 'placeProp'}(aPosition, aNormal, aTangent, aUV, aPlace, aPose, aState, aLook, WORLD_PASS);
   vWorld = p.world; vNormal = p.normal; vTangent = p.tangent; vUV = p.uv; vLocal = p.local; vGlow = p.glow; vState = p.state; vLook = p.look;
   gl_Position = ${isShadow ? 'shadowPoint(p.world, WORLD_PASS)' : 'p.clip'};
   ${isShadow ? 'gl_Position.y = -gl_Position.y;' : ''}
@@ -517,6 +632,15 @@ void main() {${UNIT_POINT}
   if (color.a < 0.5) discard;
   color = vec4(clamp(color.rgb, 0.0, 1000.0), 1.0);
 }`;
+const SLAB_FRAGMENT = `
+${VARYINGS('in')}
+out vec4 color;
+void main() {${UNIT_POINT}
+  p.clip = gl_FragCoord;
+  color = shadeSlab(p, GROUND_PASS);
+  if (color.a < 0.5) discard;
+  color = vec4(clamp(color.rgb, 0.0, 1000.0), 1.0);
+}`;
 const SHADOW_FRAGMENT = `
 ${VARYINGS('in')}
 void main() {${UNIT_POINT} if (p.state.w < 0.999 && unitCoverage(p) < 0.5) discard; }`;
@@ -530,12 +654,18 @@ void main() { GroundPoint p = placeGround(gl_VertexID, WORLD_PASS); vWorld = p.w
 const GROUND_FRAGMENT = `
 in vec3 vWorld;
 out vec4 color;
-void main() { GroundPoint p; p.world = vWorld; color = vec4(clamp(shadeGround(p, GROUND_PASS), 0.0, 1000.0), 1.0); }`;
+void main() {
+  GroundPoint p; p.world = vWorld; p.clip = gl_FragCoord;
+  color = shadeGround(p, gl_FragDepth, GROUND_PASS);
+  if (color.a < 0.0) discard;
+  color = clamp(color, 0.0, 1000.0);
+}`;
 const SCREEN_VERTEX = `
 void main() { gl_Position = vec4(vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)) * 2.0 - 1.0, 1.0, 1.0); }`;
 const SKY_FRAGMENT = `
+uniform vec2 corner;
 out vec4 color;
-void main() { color = vec4(shadeSky(vec2(gl_FragCoord.x, U.lens.w - gl_FragCoord.y), WORLD_PASS), 1.0); }`;
+void main() { vec2 at = gl_FragCoord.xy - corner; color = vec4(shadeSky(vec2(at.x, U.lens.w - at.y), WORLD_PASS), 1.0); }`;
 const SPARK_VERTEX = `
 out vec2 vCorner; flat out vec4 vColor; flat out vec4 vKind;
 void main() { SparkPoint p = placeSpark(gl_VertexID, gl_InstanceID, WORLD_PASS); vCorner = p.corner; vColor = p.color; vKind = p.kind; gl_Position = p.clip; ${TO_METAL_DEPTH} }`;
@@ -640,10 +770,10 @@ function setUp(gl, source, width, height) {
     source, width, height, samples, shadow, shadowFrame, empty: gl.createVertexArray(),
     blank: uploadTexture(gl, null, false, [0, 0, 0, 0]),
     shadowUnit: program(UNIT_VERTEX(true), SHADOW_FRAGMENT), unit: program(UNIT_VERTEX(false), UNIT_FRAGMENT),
-    spectre: program(UNIT_VERTEX(false), SPECTRE_FRAGMENT), ground: program(GROUND_VERTEX, GROUND_FRAGMENT),
+    spectre: program(UNIT_VERTEX(false), SPECTRE_FRAGMENT), ground: program(GROUND_VERTEX, GROUND_FRAGMENT), slab: program(UNIT_VERTEX(false, true), SLAB_FRAGMENT),
     sky: program(SCREEN_VERTEX, SKY_FRAGMENT), spark: program(SPARK_VERTEX, SPARK_FRAGMENT),
     fx: program(FX_VERTEX, FX_FRAGMENT('min(shadeFx(p, layer, dFdx(vUV), dFdy(vUV), FX_PASS), vec4(1000.0))')), count: program(FX_VERTEX, FX_FRAGMENT('vec4(1.0, 0.0, 0.0, 0.0)')),
-    cells: [0, 1, 2, 3].map(() => plainTexture(gl, MAP, MAP, new Float32Array(MAP * MAP * 4))),
+    cells: [0, 1, 2, 3, 4].map(() => plainTexture(gl, MAP, MAP, new Float32Array(MAP * MAP * 4))),
     prefilter: program(SCREEN_VERTEX, FILTER('bloomPrefilter')), down: program(SCREEN_VERTEX, FILTER('bloomDown')),
     up: program(SCREEN_VERTEX, FILTER('bloomUp')), finish: program(SCREEN_VERTEX, FINISH),
     hdr: target(width, height),
@@ -655,7 +785,8 @@ function setUp(gl, source, width, height) {
 
 /// Draws a state. With `state.cost` it only counts how often effects paint each pixel, and says so.
 export async function render(canvas, given, source) {
-  const state = { ...atMoment({ ...given, effects: undefined }, given.moment ?? 0), effects: given.effects };
+  const state = await settle({ ...atMoment({ ...given, effects: undefined }, given.moment ?? 0), effects: given.effects });
+  if (state.camera?.report && state.tell) console.warn(state.camera.report);
   const fx = await playEffects(state);
   const [width, height] = state.size ?? [590, 1278];
   if (canvas.width !== width || canvas.height !== height) [canvas.width, canvas.height] = [width, height];
@@ -665,7 +796,7 @@ export async function render(canvas, given, source) {
 
   const maps = buildMaps(state);
   const cells = kit.cells;
-  [maps.cellA, maps.cellB, maps.ground, maps.links].forEach((data, i) => {
+  [maps.cellA, maps.cellB, maps.ground, maps.links, maps.mark].forEach((data, i) => {
     gl.bindTexture(gl.TEXTURE_2D, cells[i]);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, MAP, MAP, gl.RGBA, gl.FLOAT, data);
   });
@@ -694,9 +825,9 @@ export async function render(canvas, given, source) {
     for (const [name, value] of Object.entries(flags)) gl.uniform1i(gl.getUniformLocation(program, name), value ? 1 : 0);
   };
   const maps3 = (s) => ({ colorMap: s.color, normalMap: s.normal, ormMap: s.orm });
-  const drawUnits = (program, lit, filter = () => true) => {
+  const drawUnits = (program, lit, filter = () => true, more = {}) => {
     for (const { made, values, surface: skin } of groups.filter(filter)) {
-      use(program, { ...(lit ? { shadowMap: kit.shadow, ...maps3(skin) } : {}), skinMap: made.skin ?? kit.blank }, { isSkinned: !!made.skin });
+      use(program, { ...(lit ? { shadowMap: kit.shadow, ...maps3(skin) } : {}), skinMap: made.skin ?? kit.blank, ...more }, { isSkinned: !!made.skin });
       gl.bindVertexArray(made.array);
       gl.bindBuffer(gl.ARRAY_BUFFER, made.instances);
       gl.bufferData(gl.ARRAY_BUFFER, values, gl.DYNAMIC_DRAW);
@@ -712,26 +843,33 @@ export async function render(canvas, given, source) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, kit.shadowFrame);
   gl.viewport(0, 0, SHADOW, SHADOW);
   gl.clear(gl.DEPTH_BUFFER_BIT);
-  drawUnits(kit.shadowUnit, false);
+  drawUnits(kit.shadowUnit, false, (group) => group.hasShadow);
 
   gl.bindFramebuffer(gl.FRAMEBUFFER, kit.samples);
   const at = state.crop?.at ?? [0, 0];
   gl.viewport(-at[0], height + at[1] - whole[1], whole[0], whole[1]);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  drawUnits(kit.unit, true);
-  use(kit.ground, { shadowMap: kit.shadow, ...maps3(ground), mudColor: mud.color, mudNormal: mud.normal, mudOrm: mud.orm, linkMap: cells[3] });
-  gl.enable(gl.SCISSOR_TEST);
+  const floor = { ...maps3(ground), mudColor: mud.color, mudNormal: mud.normal, mudOrm: mud.orm, linkMap: cells[3], markMap: cells[4] };
+  drawUnits(kit.unit, true, (group) => !group.isSlab);
+  drawUnits(kit.slab, true, (group) => group.isSlab, floor);
   // In bands, so that a slow software renderer never looks like a hung one.
-  for (let y = 0; y < height; y += 256) {
-    gl.scissor(0, y, width, 256);
-    gl.drawArrays(gl.TRIANGLES, 0, 6);
-    gl.finish();
-  }
-  gl.disable(gl.SCISSOR_TEST);
+  const inBands = (vertices) => {
+    gl.enable(gl.SCISSOR_TEST);
+    for (let y = 0; y < height; y += 256) {
+      gl.scissor(0, y, width, 256);
+      gl.drawArrays(gl.TRIANGLES, 0, vertices);
+      gl.finish();
+    }
+    gl.disable(gl.SCISSOR_TEST);
+  };
+  // The sky comes first: the edge of the field and clear ice are blended over it.
   use(kit.sky, {});
-  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.uniform2f(gl.getUniformLocation(kit.sky, 'corner'), -at[0], height + at[1] - whole[1]);
+  inBands(3);
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  use(kit.ground, { shadowMap: kit.shadow, ...floor });
+  inBands(6);
   gl.depthMask(false);
   drawUnits(kit.spectre, false, ({ values }) => values.some((v, i) => i % 16 === 9 && v > 0));
   use(kit.spark, {});

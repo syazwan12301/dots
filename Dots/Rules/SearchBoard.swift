@@ -1,7 +1,7 @@
 /// A compact copy of the board for reading ahead, many times faster than `Board`.
 ///
 /// It covers 64 × 64 squares, one bit each, and follows the same rules for placing
-/// dots. Skills are left out: apply those to a `Board` first.
+/// dots, but for Last Stand. Skills are left out: apply those to a `Board` first.
 nonisolated struct SearchBoard: Sendable {
     static var size: Int { 64 }
     /// Dots closer to the edge than this could need squares that aren't there.
@@ -9,7 +9,8 @@ nonisolated struct SearchBoard: Sendable {
 
     typealias Rows = [UInt64]
 
-    /// What is known about one free dot: the loop its opponent could finish soonest.
+    /// What is known about one free dot: the loop its opponent could finish soonest. The fallen
+    /// are there once for each player who doesn't hold them, and the giant is one of red's.
     struct Prey: Sendable {
         let cell: Int
         let owner: Int
@@ -33,13 +34,15 @@ nonisolated struct SearchBoard: Sendable {
 
     /// The square at the top left.
     let origin: Point
-    let target: Int
+    /// The points each player needs. Nobody has as many as black needs against the giant, who
+    /// is worth just that.
+    let targets: [Int]
     /// Players are 0 for black and 1 for red.
     private(set) var current: Int
     private(set) var dotsLeft: Int
     private(set) var scores: [Int]
     /// Points held outside the window, which stay as they are.
-    private let outside: [Int]
+    private var outside = [0, 0]
     private(set) var winner: Int?
     private(set) var prey: [Prey] = []
     private(set) var lastMove: Int?
@@ -48,7 +51,20 @@ nonisolated struct SearchBoard: Sendable {
     private var dots: [Rows]
     private var land: [Rows]
     private(set) var active: [Rows]
-    private var walls: Rows
+    /// Where nobody can ever stand: walls, the fallen, the giant, and beyond the edge.
+    private var closed: Rows
+    /// Walls that hold a player's loops like dots of theirs.
+    private var barriers: [Rows]
+    private let field: Ground?
+    private var fallen: Rows
+    /// What each player can take besides dots.
+    private var prizes: [Rows]
+    private let giant: Int?
+    private let extraForThree: [Bool]
+    /// Whether the player's first captured dot will be a ghost.
+    private var isSworn: [Bool]
+    /// Who wins if the field fills up on level scores.
+    private let last: Int
     /// Empty squares that are in play.
     private(set) var open: Rows
     private var ghosts: Rows
@@ -63,22 +79,39 @@ nonisolated struct SearchBoard: Sendable {
         let region: Rows
     }
 
+    /// A field, as bits.
+    private struct Ground: Sendable {
+        let squares: Rows
+        /// The squares on the left, right, top and bottom side.
+        let sides: [Rows]
+        /// Squares that touch the edge, if only at a corner.
+        let edge: Rows
+        /// For each corner of the field, the squares beyond the edge that a loop may use.
+        let leans: [Rows]
+    }
+
+    static let giantWorth = 1_000
+
     /// Returns nil if the dots don't fit. Then `focus` says what to keep in the middle.
     init?(_ board: Board, focus: Point? = nil) {
-        guard let bounds = board.bounds else { return nil }
         let room = Self.size - 2 * Self.margin
         let middle: Point
-        if let focus {
+        if board.field != nil {
+            middle = Point(column: 0, row: 0)
+        } else if let focus {
             middle = focus
         } else {
-            guard bounds.columns.count <= room, bounds.rows.count <= room else { return nil }
+            guard let bounds = board.bounds, bounds.columns.count <= room, bounds.rows.count <= room else { return nil }
             middle = Point(
                 column: bounds.columns.lowerBound + bounds.columns.count / 2,
                 row: bounds.rows.lowerBound + bounds.rows.count / 2)
         }
         let origin = Point(column: middle.column - Self.size / 2, row: middle.row - Self.size / 2)
         self.origin = origin
-        target = board.target
+        targets = [board.colossus.isEmpty ? board.target : Self.giantWorth, board.target]
+        last = board.first == .black ? 1 : 0
+        extraForThree = [board.hasOath(.greatCircle, .black), board.hasOath(.greatCircle, .red)]
+        isSworn = [board.isSworn(.black), board.isSworn(.red)]
         current = board.current == .black ? 0 : 1
         dotsLeft = board.dotsLeft
 
@@ -104,13 +137,48 @@ nonisolated struct SearchBoard: Sendable {
             columns |= 1 << UInt64(cell % Self.size)
             (top, bottom) = (min(top, cell / Self.size), max(bottom, cell / Self.size))
         }
-        guard top <= bottom else { return nil }
-        var walls = empty
-        for wall in board.walls {
-            guard let cell = cell(wall, margin: 0) else { continue }
-            walls.insert(cell)
-            open.remove(cell)
+        /// The bits of points that are never too close to the edge.
+        func bits(_ points: some Sequence<Point>) -> Rows {
+            points.reduce(into: empty) { rows, point in
+                if let cell = cell(point, margin: 0) { rows.insert(cell) }
+            }
         }
+        var closed = bits(board.walls)
+        var barriers = [empty, empty]
+        for (player, owner) in [Player.black, .red].enumerated() where board.hasOath(.obrem, owner) {
+            barriers[player] = closed
+            active[player].formUnion(bits(board.walls.filter { board.isBarrier($0, for: owner) }))
+        }
+        let (fallen, colossus) = (bits(board.fallen), bits(board.colossus))
+        prizes = [fallen, fallen]
+        prizes[0].formUnion(colossus)
+        giant = board.giant.flatMap { cell($0) }
+        self.fallen = fallen
+        closed.formUnion(prizes[0])
+        if let field = board.field {
+            let squares = bits(field.squares)
+            for row in Self.rowRange { closed[row] |= ~squares[row] }
+            let around = Set(field.ground.flatMap(\.sideNeighbors)).subtracting(field.ground)
+            self.field = Ground(
+                squares: bits(field.ground),
+                sides: [Field.Sides.left, .right, .top, .bottom].map { side in
+                    bits(field.ground.filter { field.sides(of: $0).contains(side) })
+                },
+                edge: bits(field.ground.filter(field.touchesEdge)),
+                leans: Field.Sides.corners.map { corner in
+                    bits(around.filter { point in
+                        point.sideNeighbors.allSatisfy { corner.isSuperset(of: field.sides(of: $0)) }
+                    })
+                })
+            for (row, squares) in bits(field.ground).enumerated() where squares != 0 {
+                (top, bottom) = (min(top, row), max(bottom, row))
+                columns |= squares
+            }
+        } else {
+            self.field = nil
+        }
+        guard top <= bottom else { return nil }
+        for row in Self.rowRange { open[row] &= ~closed[row] }
         for capture in board.captures {
             var region = empty
             for point in capture.region {
@@ -123,12 +191,12 @@ nonisolated struct SearchBoard: Sendable {
             areas.append(Area(player: player, region: region))
         }
         (self.dots, self.land, self.active) = (dots, land, active)
-        (self.open, self.ghosts, self.bounties, self.walls) = (open, ghosts, bounties, walls)
+        (self.open, self.ghosts, self.bounties) = (open, ghosts, bounties)
+        (self.closed, self.barriers) = (closed, barriers)
         (rows, self.columns) = (top...bottom, columns.filled)
-        let scores = [board.score(for: .black), board.score(for: .red)]
-        self.scores = scores
-        outside = (0..<2).map { scores[$0] - Self.points(of: $0, dots: dots, land: land, bounties: bounties) }
+        scores = [board.score(for: .black), board.score(for: .red)]
         winner = board.winner.map { $0 == .black ? 0 : 1 }
+        outside = (0..<2).map { scores[$0] - points(of: $0) }
         findPrey()
     }
 
@@ -160,7 +228,7 @@ nonisolated struct SearchBoard: Sendable {
         columns = (columns | 1 << UInt64(cell % Self.size)).filled
 
         var captured = false
-        if Self.runs[active[player].ring(around: cell)] >= 2 {
+        if canClose(at: cell, for: player) {
             for step in [-Self.size, Self.size, -1, 1] where capture(from: cell + step, by: player) {
                 captured = true
             }
@@ -168,19 +236,32 @@ nonisolated struct SearchBoard: Sendable {
         if capture(from: cell, by: rival) { captured = true }
 
         if captured {
-            if releaseBrokenAreas() { settle(favoring: player) }
+            if releaseBrokenAreas() || wakeSworn() { settle(favoring: player) }
             countScores()
             findPrey()
         } else {
             update(after: cell, by: player)
         }
-        winner = scores[player] >= target ? player : scores[rival] >= target ? rival : nil
+        winner = hasWon(player) ? player : hasWon(rival) ? rival : nil
+        if winner == nil, field != nil, !rows.contains(where: { open[$0] != 0 }) {
+            winner = giant != nil ? 1 : scores[0] == scores[1] ? last : scores[0] > scores[1] ? 0 : 1
+        }
         if dotsLeft > 1 { dotsLeft -= 1 } else { current = rival }
+    }
+
+    private func hasWon(_ player: Int) -> Bool {
+        if player == 0, let giant { return land[0].contains(giant) }
+        return scores[player] >= targets[player]
+    }
+
+    /// See `Board.canClose(at:for:)`.
+    private func canClose(at cell: Int, for player: Int) -> Bool {
+        Self.runs[active[player].ring(around: cell)] >= 2 || field?.edge.contains(cell) ?? false
     }
 
     /// Whether a dot here would capture something for the player.
     func closesLoop(at cell: Int, for player: Int) -> Bool {
-        guard Self.runs[active[player].ring(around: cell)] >= 2 else { return false }
+        guard canClose(at: cell, for: player) else { return false }
         var after = self
         after.current = player
         after.dots[player].insert(cell)
@@ -201,7 +282,7 @@ nonisolated struct SearchBoard: Sendable {
         guard let enclosed = enclosedRegion(from: start, by: player) else { return false }
         let rival = 1 - player
         var region = enclosed
-        guard Self.rowRange.contains(where: { region[$0] & dots[rival][$0] & ~land[player][$0] != 0 })
+        guard Self.rowRange.contains(where: { region[$0] & prey(of: player, in: $0) & ~land[player][$0] != 0 })
         else { return false }
 
         var kept: [Area] = []
@@ -224,6 +305,22 @@ nonisolated struct SearchBoard: Sendable {
         return true
     }
 
+    /// The dots, fallen and giant that the player can take, in one row.
+    private func prey(of player: Int, in row: Int) -> UInt64 { dots[1 - player][row] | prizes[player][row] }
+
+    /// See `Board.wakeSworn()`.
+    private mutating func wakeSworn() -> Bool {
+        var woke = false
+        for player in 0..<2 where isSworn[player] {
+            guard let row = Self.rowRange.first(where: { dots[player][$0] & land[1 - player][$0] != 0 }) else { continue }
+            ghosts.insert(row * Self.size + (dots[player][row] & land[1 - player][row]).trailingZeroBitCount)
+            isSworn[player] = false
+            refresh(row)
+            woke = true
+        }
+        return woke
+    }
+
     private mutating func release(_ area: Area, except kept: Rows? = nil) {
         for row in Self.rowRange {
             let freed = area.region[row] & ~(kept?[row] ?? 0) & land[area.player][row]
@@ -240,9 +337,9 @@ nonisolated struct SearchBoard: Sendable {
     private mutating func refresh(_ row: Int) {
         for player in 0..<2 {
             active[player][row] = dots[player][row] & (~land[1 - player][row] | ghosts[row])
+                | barriers[player][row] & ~land[1 - player][row]
         }
-        // Walls never sit in `land` alone, so what was closed by land may open again.
-        let taken = dots[0][row] | dots[1][row] | land[0][row] | land[1][row] | walls[row]
+        let taken = dots[0][row] | dots[1][row] | land[0][row] | land[1][row] | closed[row]
         open[row] = ~taken
     }
 
@@ -252,8 +349,8 @@ nonisolated struct SearchBoard: Sendable {
             var hasPrisoner = false
             for row in 1..<(Self.size - 1) {
                 let edge = (region[row - 1] | region[row + 1] | region[row] << 1 | region[row] >> 1) & ~region[row]
-                if edge & ~active[player][row] != 0 { return true }
-                if region[row] & dots[1 - player][row] != 0 { hasPrisoner = true }
+                if edge & ~active[player][row] & (field?.squares[row] ?? .max) != 0 { return true }
+                if region[row] & prey(of: player, in: row) != 0 { hasPrisoner = true }
             }
             return !hasPrisoner
         }
@@ -267,7 +364,7 @@ nonisolated struct SearchBoard: Sendable {
             var changed = false
             for captor in [player, 1 - player] {
                 for row in rows {
-                    var rest = dots[1 - captor][row] & ~land[captor][row]
+                    var rest = prey(of: captor, in: row) & ~land[captor][row]
                     while rest != 0 {
                         let cell = row * Self.size + rest.trailingZeroBitCount
                         if capture(from: cell, by: captor) { changed = true }
@@ -276,28 +373,68 @@ nonisolated struct SearchBoard: Sendable {
                     }
                 }
             }
+            if wakeSworn() { changed = true }
             if !changed { return }
         }
     }
 
     private mutating func countScores() {
         for player in 0..<2 {
-            scores[player] = outside[player]
-                + Self.points(of: player, dots: dots, land: land, bounties: bounties)
+            scores[player] = outside[player] + points(of: player)
         }
     }
 
-    private static func points(of player: Int, dots: [Rows], land: [Rows], bounties: Rows) -> Int {
-        rowRange.reduce(0) { score, row in
+    private func points(of player: Int) -> Int {
+        let held = Self.rowRange.reduce(0) { score, row in
             let held = dots[1 - player][row] & land[player][row]
             return score + held.nonzeroBitCount
                 + (held & bounties[row]).nonzeroBitCount * (Board.bountyValue - 1)
+                + (fallen[row] & land[player][row]).nonzeroBitCount * Board.fallenValue
         }
+        guard extraForThree[player] else { return held }
+        return held + areas.count { area in
+            area.player == player && Self.rowRange.reduce(0) {
+                $0 + (area.region[$1] & (dots[1 - player][$1] | fallen[$1])).nonzeroBitCount
+            } >= 3
+        }
+    }
+
+    private func enclosedRegion(from start: Int, by player: Int) -> Rows? {
+        guard let field else { return endlessRegion(from: start, by: player) }
+        guard field.squares.contains(start), !active[player].contains(start) else { return nil }
+        var region = Rows(repeating: 0, count: Self.size)
+        region.insert(start)
+        var isDone = false
+        while !isDone {
+            isDone = true
+            for goesDown in [true, false] {
+                for step in 0..<rows.count {
+                    let row = goesDown ? rows.lowerBound + step : rows.upperBound - step
+                    let free = field.squares[row] & ~active[player][row]
+                    let before = region[row]
+                    var filled = before | (region[row - 1] | region[row + 1]) & free
+                    guard filled != 0 else { continue }
+                    while true {
+                        let wider = filled | (filled << 1 | filled >> 1) & free
+                        if wider == filled { break }
+                        filled = wider
+                    }
+                    if filled != before {
+                        region[row] = filled
+                        isDone = false
+                    }
+                }
+            }
+        }
+        // No loop reaches across the field.
+        for (one, other) in [(0, 1), (2, 3)]
+        where region.intersects(field.sides[one]) && region.intersects(field.sides[other]) { return nil }
+        return region
     }
 
     /// Spreads out sideways from `start` until the player's dots stop it, or returns nil
     /// if it gets past every dot.
-    private func enclosedRegion(from start: Int, by player: Int) -> Rows? {
+    private func endlessRegion(from start: Int, by player: Int) -> Rows? {
         let (startRow, startBit) = (start / Self.size, UInt64(1) << UInt64(start % Self.size))
         guard rows.contains(startRow), columns & startBit != 0, active[player][startRow] & startBit == 0
         else { return nil }
@@ -348,21 +485,56 @@ nonisolated struct SearchBoard: Sendable {
                     prey.append(study(row * Self.size + rest.trailingZeroBitCount, owner: player))
                     rest &= rest - 1
                 }
+                rest = fallen[row] & ~land[1 - player][row]
+                while rest != 0 {
+                    prey.append(study(row * Self.size + rest.trailingZeroBitCount, owner: player))
+                    rest &= rest - 1
+                }
             }
         }
+        if let giant { prey.append(study(giant, owner: 1)) }
+    }
+
+    private func worth(_ cell: Int) -> Int {
+        if cell == giant { return Self.giantWorth }
+        if fallen.contains(cell) { return Board.fallenValue }
+        return bounties.contains(cell) ? Board.bountyValue : 1
     }
 
     private func study(_ cell: Int, owner: Int) -> Prey {
-        var window = Window(around: cell, own: active[1 - owner], open: open)
-        let loop = window.shortestLoop()
+        var windows = windows(around: cell, for: 1 - owner)
+        /// The shortest loop in any of them.
+        func shortestLoop(limit: Int) -> UInt128? {
+            var (best, limit): (UInt128?, Int) = (nil, limit)
+            for window in windows where limit >= 0 {
+                guard let loop = window.shortestLoop(limit: limit) else { continue }
+                best = loop
+                limit = loop.nonzeroBitCount - 1
+            }
+            return best
+        }
+        let loop = shortestLoop(limit: Window.limit)
         var prey = Prey(
-            cell: cell, owner: owner, worth: bounties.contains(cell) ? Board.bountyValue : 1,
+            cell: cell, owner: owner, worth: worth(cell),
             distance: loop?.nonzeroBitCount ?? Window.limit + 1, missing: loop ?? 0)
         if prey.distance == 1 {
-            window.close(prey.missing)
-            prey.hasSpare = window.shortestLoop(limit: 1) != nil
+            for index in windows.indices { windows[index].close(prey.missing) }
+            prey.hasSpare = shortestLoop(limit: 1) != nil
         }
         return prey
+    }
+
+    /// What is around a cell for a player who wants a loop round it. A loop can lean on two
+    /// sides that meet, so there is one window for each corner that is close enough.
+    private func windows(around cell: Int, for hunter: Int) -> [Window] {
+        let plain = Window(around: cell, own: active[hunter], open: open)
+        guard let field else { return [plain] }
+        var windows: [Window] = []
+        for lean in field.leans {
+            let window = plain.leaning(on: lean, around: cell)
+            if !windows.contains(window) { windows.append(window) }
+        }
+        return windows
     }
 
     /// Brings the loops around nearby dots up to date after a dot that captured nothing.
@@ -384,8 +556,9 @@ nonisolated struct SearchBoard: Sendable {
                 }
             } else if !old.hasSpare {
                 // Only a loop through the new dot can be shorter than before.
-                let window = Window(around: old.cell, own: active[player], open: open)
-                guard let loop = window.loop(through: bit, limit: max(1, old.distance - 1)) else { continue }
+                let limit = max(1, old.distance - 1)
+                let loops = windows(around: old.cell, for: player).compactMap { $0.loop(through: bit, limit: limit) }
+                guard let loop = loops.min(by: { $0.nonzeroBitCount < $1.nonzeroBitCount }) else { continue }
                 let distance = loop.nonzeroBitCount
                 if distance == 1, old.distance > 1 {
                     prey[index] = study(old.cell, owner: old.owner)
@@ -447,7 +620,7 @@ nonisolated extension UInt64 {
 /// The idea is the same as in `LoopFinder`: a path goes around the dot exactly when it
 /// crosses a line drawn from it an odd number of times. Here a whole set of squares
 /// moves one step at a time, as the bits of one number.
-nonisolated struct Window: Sendable {
+nonisolated struct Window: Equatable, Sendable {
     /// How far from the dot a loop may reach.
     static var reach: Int { 5 }
     static var width: Int { 11 }
@@ -455,7 +628,7 @@ nonisolated struct Window: Sendable {
     static var limit: Int { 4 }
 
     /// Squares the player holds, and ones they could still take.
-    private let own: UInt128
+    private var own: UInt128
     private var open: UInt128
 
     init(around cell: Int, own: SearchBoard.Rows, open: SearchBoard.Rows) {
@@ -469,6 +642,13 @@ nonisolated struct Window: Sendable {
         }
         self.own = mine
         self.open = free
+    }
+
+    /// The same window, with more squares that count as the player's own.
+    func leaning(on squares: SearchBoard.Rows, around cell: Int) -> Window {
+        var window = self
+        window.own |= Window(around: cell, own: squares, open: squares).own
+        return window
     }
 
     mutating func close(_ bits: UInt128) { open &= ~bits }

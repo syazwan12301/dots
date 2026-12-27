@@ -130,7 +130,7 @@ nonisolated struct MasterSearch {
                 // One player's loops are attack to them and defense to the other.
                 let lean = hunter == me ? style.attack : style.defense
                 let room = prey.distance > 2 ? style.territory : 1
-                potential[hunter] += weight * lean * room * (1 + Double(prey.worth - 1) / 2)
+                potential[hunter] += weight * lean * room * (1 + Double(Self.weight(prey) - 1) / 2)
             }
         }
 
@@ -148,8 +148,8 @@ nonisolated struct MasterSearch {
             }
             gains[hunter] = max(gains[hunter], threat.worth)
         }
-        if board.scores[mover] + gains[mover] >= board.target { return Self.win / 2 - 1 }
-        let left = board.target - board.scores[rival]
+        if board.scores[mover] + gains[mover] >= board.targets[mover] { return Self.win / 2 - 1 }
+        let left = board.targets[rival] - board.scores[rival]
         if second >= left { return 1 - Self.win / 2 }
 
         let answer = gains[rival] >= left ? Self.win / 4 : gains[rival] * 85
@@ -161,8 +161,11 @@ nonisolated struct MasterSearch {
         return lead + nerve + max(capture, block) + Int(potential[mover] * 1.15 - potential[rival])
     }
 
+    /// The giant's worth is out of all proportion, as it stands for the whole match.
+    private static func weight(_ prey: SearchBoard.Prey) -> Int { min(prey.worth, 6) }
+
     private func closeness(_ board: SearchBoard, _ player: Int) -> Int {
-        board.scores[player] * board.scores[player] * 60 / (board.target * board.target)
+        board.scores[player] * board.scores[player] * 60 / (board.targets[player] * board.targets[player])
     }
 
     // MARK: - Moves
@@ -188,7 +191,7 @@ nonisolated struct MasterSearch {
             case 3: isMine ? 34 : 40
             default: isMine ? 10 : 12
             }
-            prey.forEachMissing { add($0, value * prey.worth) }
+            prey.forEachMissing { add($0, value * Self.weight(prey)) }
             // Running out of a closing loop can work where blocking doesn't.
             if isMine, prey.distance <= 2 {
                 for step in [-SearchBoard.size, -1, 1, SearchBoard.size] { add(prey.cell + step, 45) }

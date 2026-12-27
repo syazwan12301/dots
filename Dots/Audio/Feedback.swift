@@ -18,6 +18,10 @@ enum StorageKey {
     static let wins = "wins"
     static let trials = "trials"
     static let seenRules = "seenRules"
+    static let showThreats = "showThreats"
+    static let battleSpeed = "battleSpeed"
+    static let field = "field"
+    static let opponent = "opponent"
 }
 
 extension UserDefaults {
@@ -78,12 +82,49 @@ final class Feedback {
         case rallyRed = "rally-red"
         /// Stone climbing one body.
         case petrify
+        // The field and its edge.
+        /// The finger moving on to another square.
+        case aim
+        /// The light of a closing ring that leans on the edge. It runs along the rim, and seats at 0.6 s.
+        case rim
+        /// One of the fallen held by a ring: a breath, a low bell at 0.15 s, armour waking at 0.7 s.
+        case fallenHeld = "fallen-held"
+        /// His ring opened, and the stone has him back by 0.6 s.
+        case fallenLost = "fallen-lost"
+        /// The winning ring's ground: it cracks at once, gives way at 0.45 s, and falls out of hearing.
+        case breakOut = "break-out"
+        /// Nobody has a square left.
+        case fullField = "full-field"
+        // The Night.
+        case dusk
+        /// The road is chosen: a drum, and the column sets off.
+        case march
+        case gift
+        /// A blade drawn, and grounded on stone at 0.5 s.
+        case oath
+        /// The pole cracks at 0.35 s and lies at 0.9 s.
+        case bannerFall = "banner-fall"
+        /// Cloth takes the wind, and the pole is planted at 0.45 s.
+        case bannerRise = "banner-rise"
+        case broughtHome = "brought-home"
+        /// The watchman's bell, twice: at once, and at 1.2 s.
+        case watchPassed = "watch-passed"
+        /// The light breaks at 1.5 s.
+        case dawn
+        case nightLost = "night-lost"
+        // The giant.
+        /// Under the ice. One eye at once, the other at 0.45 s.
+        case giantEyes = "giant-eyes"
+        /// One hand on the hill at 0.5 s, the other at 1.5 s, and he stands and roars at 2.6 s.
+        case giantClimb = "giant-climb"
+        /// He is ringed, and hits the ground at 2 s.
+        case giantFall = "giant-fall"
 
         /// Sounds heard often have several takes, so they don't grow tiresome.
         var files: [String] {
             let takes = switch self {
             case .roarBlack: 6
-            case .placeBlack, .placeRed, .deathBlack, .deathRed, .growlRed, .effortBlack: 4
+            case .placeBlack, .placeRed, .deathBlack, .deathRed, .growlRed, .effortBlack, .aim: 4
             case .lock, .snarl, .hurtBlack, .hurtRed, .roarLord, .petrify: 3
             case .stirBlack, .stirRed, .roarRavener, .roarBrute, .roarMaw: 2
             case .wakeBlack, .wakeRed, .growlBlack, .rallyBlack, .rallyRed: 2
@@ -96,7 +137,7 @@ final class Feedback {
         /// Buttons sound close to the ear. Everything else happens out on the field.
         var isInterface: Bool {
             switch self {
-            case .tap, .confirm, .back, .denied: true
+            case .tap, .confirm, .back, .denied, .aim: true
             default: false
             }
         }
@@ -116,6 +157,17 @@ final class Feedback {
             case .win: [Duck(to: -10, from: 0, until: 3.2)]
             case .lose: [Duck(to: -14, from: 0, until: 3.6)]
             case .keeper: [Duck(to: -6, from: 0, until: 2.4)]
+            case .fallenHeld: [Duck(to: -6, from: 0, until: 1.6)]
+            case .breakOut: [Duck(to: -9, from: 0, until: 1.6)]
+            case .fullField: [Duck(to: -12, from: 0, until: 3)]
+            case .dusk, .watchPassed: [Duck(to: -8, from: 0, until: 3)]
+            case .oath, .bannerFall, .bannerRise, .broughtHome: [Duck(to: -6, from: 0, until: 1.6)]
+            // The reward stands alone, and the music comes back under its end.
+            case .dawn: [Duck(to: -18, from: 0, until: 6)]
+            case .nightLost: [Duck(to: -18, from: 0, until: 4)]
+            case .giantEyes: [Duck(to: -12, from: 0, until: 2.4)]
+            case .giantClimb: [Duck(to: -10, from: 0, until: 4)]
+            case .giantFall: [Duck(to: -14, from: 0, until: 4)]
             case .roarGiant, .roarLord: [Duck(to: -8, from: 0.3, until: 1.8)]
             case .roarBlack, .roarRavener, .roarBrute, .roarMaw: [Duck(to: -4, from: 0.35, until: 1)]
             default: []
@@ -126,6 +178,7 @@ final class Feedback {
         var rumbles: Bool {
             switch self {
             case .roarBlack, .roarRavener, .roarBrute, .roarMaw, .roarGiant, .roarLord, .bomb, .lose: true
+            case .breakOut, .giantClimb, .giantFall: true
             default: false
             }
         }
@@ -133,8 +186,18 @@ final class Feedback {
         /// No two fighters sound quite alike. Sounds with a pitch of their own stay in tune.
         var varies: Bool {
             switch self {
-            case .tap, .stirBlack, .stirRed, .placeBlack, .placeRed, .lock, .snarl, .petrify, .fallBlack, .fallRed: true
+            case .tap, .aim, .stirBlack, .stirRed, .placeBlack, .placeRed, .lock, .snarl, .petrify, .fallBlack, .fallRed: true
             default: voiceRank != nil
+            }
+        }
+
+        /// How many of it may be heard at once. When play is swift, the end of the last one makes way for
+        /// the next. Nil if they belong together, like the blows of a closing ring.
+        var mostAtOnce: Int? {
+            switch self {
+            case .lock, .snarl, .petrify: nil
+            case .stirBlack, .stirRed, .placeBlack, .placeRed: 2
+            default: voiceRank == nil ? 1 : nil
             }
         }
 
@@ -179,12 +242,18 @@ final class Feedback {
         }
     }
 
+    /// The field fought on, which picks what is heard around it. Set it before `place`.
+    var field = Field.Place.span {
+        didSet { sounds?.bed = field.ambience }
+    }
+
     /// Ends once every sound can be played. For tests.
     private(set) var loading: Task<Void, Never>?
 
     private var sounds: SoundEngine?
     private let haptics = Haptics()
     private var lastCast: ContinuousClock.Instant?
+    private var lastAim: ContinuousClock.Instant?
     private var isActive = false
     private var observers: Set<AnyCancellable> = []
 
@@ -211,16 +280,22 @@ final class Feedback {
         }
     }
 
-    func play(_ sound: Sound) {
+    /// - Parameter delay: For what belongs to something that happens later on the board.
+    func play(_ sound: Sound, after delay: TimeInterval = 0) {
         switch sound {
+        case .aim:
+            // A quick finger crosses many squares, and shouldn't sound like a ratchet.
+            guard lastAim.map({ .now - $0 > .milliseconds(55) }) ?? true else { return }
+            lastAim = .now
+            start(sound, after: delay)
         case .placeBlack, .placeRed:
-            play(sound == .placeBlack ? .stirBlack : .stirRed, after: 0)
-            play(sound, after: BoardTiming.fall)
+            start(sound == .placeBlack ? .stirBlack : .stirRed, after: delay)
+            start(sound, after: delay + BoardTiming.fall)
         case .freed:
             // A skill that frees someone has to strike first.
             let isBySkill = lastCast.map { .now - $0 < .milliseconds(100) } ?? false
-            play(sound, after: isBySkill ? BoardTiming.cast : 0)
-        default: play(sound, after: 0)
+            start(sound, after: delay + (isBySkill ? BoardTiming.cast : 0))
+        default: start(sound, after: delay)
         }
     }
 
@@ -236,15 +311,15 @@ final class Feedback {
         let distance = min(max(distance, 0), 1)
         // A smaller body's roar runs faster and would break out too early.
         let delay = voice == .roar ? max(0, BoardTiming.cast * Double(1 - 1 / rate)) : 0
-        guard play(sound, after: delay, rate: rate, pan: pan, distance: distance) else { return }
+        guard start(sound, after: delay, rate: rate, pan: pan, distance: distance) else { return }
         if let (sound, delay) = model.flatMap(voice.body) {
-            play(sound, after: delay, pan: pan, distance: distance)
+            start(sound, after: delay, pan: pan, distance: distance)
         }
     }
 
     /// Returns false for a voice that greater ones left no room for. Then the hand doesn't feel it either.
     @discardableResult
-    private func play(
+    private func start(
         _ sound: Sound, after delay: TimeInterval, rate: Float = 1, pan: Float = 0, distance: Float = 0
     ) -> Bool {
         if sound.endsTurnClock { stop(.hurry) }
@@ -288,9 +363,12 @@ final class Feedback {
     }
 
     /// The winning capture, and then the result.
-    func playEnd(_ impact: Impact?, isLoss: Bool, isPlaced: Bool) {
+    /// - Parameter isFullField: Nobody has a square left. The horn says so before the result does.
+    func playEnd(_ impact: Impact?, isLoss: Bool, isPlaced: Bool, isFullField: Bool = false) {
         let hit = impact.map { playCapture($0, isLoss: false, isPlaced: isPlaced) }
-        play(isLoss ? .lose : .win, after: hit.map { $0 + 0.9 } ?? 0)
+        let result = hit.map { $0 + 0.9 } ?? 0
+        if isFullField { play(.fullField, after: result) }
+        play(isLoss ? .lose : .win, after: result + (isFullField ? 2.5 : 0))
     }
 
     /// Returns when the ground changes hands.
@@ -346,7 +424,7 @@ final class Feedback {
     }
 
     private func build() {
-        guard let sounds = SoundEngine(place: place) else { return }
+        guard let sounds = SoundEngine(place: place, bed: field.ambience) else { return }
         self.sounds = sounds
         loading?.cancel()
         loading = Task {
@@ -393,6 +471,21 @@ final class Feedback {
             guard let self else { return }
             updateSession()
             build()
+        }
+    }
+}
+
+extension Field.Place {
+    /// What is heard around the field when nobody moves.
+    var ambience: String {
+        switch self {
+        case .span: "ambience-fog"
+        case .lake: "ambience-lake"
+        case .nave: "ambience-nave"
+        case .crown: "ambience-storm"
+        case .causeway: "ambience-sea"
+        case .pyre: "ambience-match"
+        case .hill: "ambience-menu"
         }
     }
 }

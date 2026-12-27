@@ -13,17 +13,19 @@ struct GameView: View {
     let onExit: () -> Void
 
     private enum Cover {
-        case pause, rules
+        case pause, rules, night
     }
 
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.interfaceScale) private var scale
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(StorageKey.showThreats) private var showsThreats = true
+    @AppStorage(StorageKey.battleSpeed) private var speed = BattleSpeed.full
     @AppStorage(StorageKey.matches) private var matches = 0
     @AppStorage(StorageKey.wins) private var wins = 0
     @State private var cover: Cover?
     @State private var hasBegun = false
+    @State private var hasAnnounced = false
     @State private var showsResult = false
     @State private var replay: MatchReplay?
     @State private var ending: MatchEnding?
@@ -39,38 +41,21 @@ struct GameView: View {
     @State private var explained: Skill?
     /// Whether the computer has been at it long enough to say so.
     @State private var isThinkingLong = false
+    /// Whether the player has tapped the winning moment away.
+    @State private var isSkipping = false
+    /// The screen, and what the interface covers of it: its edges, in points of the window.
+    @State private var screen = CGRect.zero
+    @State private var free = Edges()
+
+    private struct Edges: Equatable {
+        var top = 0.0, left = 0.0, bottom = 0.0, right = 0.0
+    }
 
     var body: some View {
-        layers
+        connected
             .onAppear(perform: appear)
             .onDisappear(perform: disappear)
-            // Room for the scores above and the seals below.
-            .onChange(of: isShort ? 140 : 190 * max(1, scale), initial: true) { _, height in
-                stage.controlsHeight = height
-            }
-            .onChange(of: isCovered, initial: true) {
-                model.isPaused = isCovered
-                if isCovered { Feedback.shared.stop(.hurry) }
-            }
-            .onChange(of: hidesBoard, initial: true) { stage.isCovered = hidesBoard }
-            .onChange(of: rests, initial: true) { stage.isResting = rests }
-            // The menus share the stage, and must find it awake.
-            .onDisappear { if stage.isHero { stage.isResting = false } }
-            .onChange(of: cover) { AccessibilityNotification.ScreenChanged().post() }
-            .onChange(of: showsResult) { AccessibilityNotification.ScreenChanged().post() }
-            .onChange(of: model.board, initial: true) {
-                notice = nil
-                explained = nil
-                stage.show(model.board, acceptsMoves: !model.isComputerTurn && !model.board.isFinished)
-            }
-            .onChange(of: model.selectedSkill) {
-                let skill = model.selectedSkill
-                stage.selectedSkill = skill
-                stage.showTargets(
-                    skill.map(model.board.targets) ?? [],
-                    small: skill?.affectsBox == true || skill == .wall)
-            }
-            .task(id: model.board.isFinished) { await presentResult() }
+            .task(id: Finish(isOver: model.board.isFinished, isSkipped: isSkipping)) { await presentResult() }
             .task(id: isReplaying) { await playReplay() }
             .task(id: model.clock?.end) { await hurry() }
             .task(id: model.isComputerTurn) {
@@ -86,13 +71,55 @@ struct GameView: View {
             }
             .task(id: notice) {
                 guard notice != nil else { return }
-                try? await Task.sleep(for: .seconds(3))
+                try? await Task.sleep(for: .seconds(2.2))
                 if !Task.isCancelled { notice = nil }
             }
             .task(id: explained) {
                 guard explained != nil else { return }
                 try? await Task.sleep(for: .seconds(4))
                 if !Task.isCancelled { explained = nil }
+            }
+    }
+
+    /// Tells the stage and the model what they need to know.
+    private var connected: some View {
+        layers
+            .background {
+                Color.clear.ignoresSafeArea()
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { screen = $0 }
+            }
+            // The whole field fits between the scores and the seals.
+            .onChange(of: insets) { if let insets { stage.insets = insets } }
+            .onChange(of: showsThreats, initial: true) { stage.showsThreats = showsThreats }
+            .onChange(of: speed, initial: true) {
+                stage.isSwift = speed == .swift
+                model.isSwift = speed == .swift
+            }
+            .onChange(of: isCovered, initial: true) {
+                model.isPaused = isCovered
+                if isCovered { Feedback.shared.stop(.hurry) }
+            }
+            .onChange(of: hidesBoard, initial: true) { stage.isCovered = hidesBoard }
+            .onChange(of: rests, initial: true) { stage.isResting = rests }
+            // The menus share the stage, and must find it awake.
+            .onDisappear { if stage.isHero { stage.isResting = false } }
+            .onChange(of: cover) { AccessibilityNotification.ScreenChanged().post() }
+            .onChange(of: showsResult) { AccessibilityNotification.ScreenChanged().post() }
+            .onChange(of: model.board, initial: true) { old, new in
+                soundFallen(from: old, to: new)
+                notice = nil
+                explained = nil
+                stage.show(model.board, acceptsMoves: !model.isComputerTurn && !model.board.isFinished)
+            }
+            .onChange(of: model.selectedSkill) {
+                let skill = model.selectedSkill
+                stage.selectedSkill = skill
+                stage.showTargets(
+                    skill.map(model.board.targets) ?? [],
+                    small: skill?.affectsBox == true || skill == .wall)
+            }
+            .onChange(of: stage.pressedSquare) {
+                if stage.pressedSquare != nil { Feedback.shared.play(.aim) }
             }
     }
 
@@ -103,7 +130,7 @@ struct GameView: View {
         ZStack {
             if !showsResult {
                 hud
-                    .opacity(isIntroducing ? 0 : 1)
+                    .opacity(isIntroducing || isAnnouncing ? 0 : 1)
                     .accessibilityHidden(hidesBoard)
                     .transition(.opacity)
             }
@@ -111,8 +138,21 @@ struct GameView: View {
                 GainView(gain: gain, stage: stage) { self.gain = nil }
                     .id(gain.id)
             }
+            if !model.board.isFinished {
+                PressPreview(model: model, stage: stage)
+            } else if !showsResult, !isReplaying {
+                // Nobody has to wait for the result.
+                Color.clear.contentShape(.rect).ignoresSafeArea()
+                    .onTapGesture { isSkipping = true }
+                    .accessibilityHidden(true)
+            }
             if isIntroducing {
                 MatchIntroView(model: model, onEnd: begin)
+                    .transition(.opacity)
+            } else if isAnnouncing {
+                // The board is already there and takes touches, so the words only pass by.
+                MatchIntroView(model: model, onEnd: { hasAnnounced = true })
+                    .allowsHitTesting(false)
                     .transition(.opacity)
             }
             if isReplaying {
@@ -123,7 +163,7 @@ struct GameView: View {
                     .transition(.opacity)
             } else if showsResult, let winner = model.board.winner, let ending {
                 ResultView(
-                    model: model, winner: winner, ending: ending, performs: !hasPresented,
+                    model: model, winner: winner, ending: ending, performs: !hasPresented && !isSkipping,
                     onReplay: replay == nil ? nil : { isReplaying = true },
                     onNextTrial: onNextTrial == nil ? nil : { openNextTrial() },
                     onRematch: rematch, onExit: leave)
@@ -132,15 +172,19 @@ struct GameView: View {
             covers
         }
         .animation(.easeOut(duration: 0.4), value: isIntroducing)
+        .animation(.easeOut(duration: 0.3), value: isAnnouncing)
         .animation(.easeOut(duration: 0.4), value: showsResult)
         .animation(.easeOut(duration: 0.3), value: isReplaying)
         .animation(.easeOut(duration: 0.25), value: cover)
         .animation(.easeOut(duration: 0.25), value: model.isWaitingToResume)
     }
 
-    private var isShort: Bool { verticalSizeClass == .compact }
     private var isFrenzy: Bool { model.options.turnLimit != nil }
-    private var isIntroducing: Bool { !hasBegun && model.board.dots.isEmpty }
+    private var isIntroducing: Bool { !hasBegun && isFresh && !model.options.night }
+    /// In the Night the camera has just come down from the road, and nobody faces off first.
+    private var isAnnouncing: Bool { model.options.night && isFresh && !hasAnnounced }
+    /// Whether nobody has been sent yet. Some may stand there from the start.
+    private var isFresh: Bool { model.record.actions.isEmpty }
     private var isCovered: Bool { isPaused || cover != nil }
     /// Whether the board lies still and dim behind a few words.
     private var rests: Bool { cover != nil || model.isWaitingToResume }
@@ -150,29 +194,10 @@ struct GameView: View {
     }
 
     private var hud: some View {
-        VStack(spacing: 0) {
-            ScoreView(
-                target: model.options.target,
-                scores: [.black: model.board.score(for: .black), .red: model.board.score(for: .red)],
-                names: [.black: model.name(of: .black), .red: model.name(of: .red)],
-                current: model.board.isFinished ? nil : model.board.current,
-                clock: model.clock, limit: model.options.turnLimit, delay: impactDelay,
-                souls: model.lastImpact?.stones ?? 1,
-                missed: model.lastTurnWasMissed ? model.board.current.opponent : nil)
-                .padding(.horizontal, 24)
-                .allowsHitTesting(false)
-            Spacer(minLength: 0)
-            if !model.board.isFinished {
-                controls.transition(.opacity)
-            }
+        GeometryReader { proxy in
+            let layout = MenuLayout(size: proxy.size)
+            if layout.isWide { besideField } else { aroundField }
         }
-        .padding(.top, 6)
-        .padding(.bottom, isShort ? 4 : 12)
-        .frame(maxWidth: 640 * max(1, scale))
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // The field's own haze lies behind the scores, unless the player wants solid ground there.
-        .scrim(.top, height: reduceTransparency ? (isShort ? 150 : 230 * max(1, scale)) : 0)
-        .scrim(.bottom, height: isShort ? 170 : (explained == nil ? 270 : 500) * max(1, scale))
         .background { MatchPointEdge(players: pressed, delay: lastSoul) }
         .background {
             if isFrenzy {
@@ -184,51 +209,159 @@ struct GameView: View {
         .animation(.easeOut(duration: 0.25), value: model.board.isFinished)
     }
 
-    private var controls: some View {
-        VStack(spacing: 18) {
-            ZStack {
-                if let explained {
-                    SkillNote(skill: explained).transition(.opacity)
-                } else if let casting, notice == nil {
-                    SkillPlate(casting: casting).id(casting.start)
-                } else {
-                    StatusLine(text: status).transition(.opacity)
+    /// The scores above the field and everything for the thumbs below it.
+    private var aroundField: some View {
+        VStack(spacing: 0) {
+            scores(only: nil)
+                .padding(.horizontal, 20)
+                .onGeometryChange(for: Double.self) { $0.frame(in: .global).maxY } action: {
+                    free = Edges(top: $0, left: screen.minX, bottom: free.bottom, right: screen.maxX)
                 }
-            }
-            // Clear of the button for taking a move back.
-            .padding(.horizontal, 64)
-            .frame(maxWidth: .infinity, minHeight: 48, alignment: .bottom)
-            .overlay(alignment: .bottomTrailing) {
-                if canEverUndo {
-                    IconButton(title: "Take back your last turn", systemImage: "arrow.uturn.backward") {
-                        model.undo()
-                        withAnimation(.easeOut(duration: 0.4)) { undone += 1 }
+            Spacer(minLength: 0)
+            if !model.board.isFinished {
+                VStack(spacing: 6) {
+                    words
+                        // Longer words grow upwards, over the field.
+                        .frame(height: 40, alignment: .bottom)
+                        .padding(.horizontal, hasNight ? 72 : 20)
+                        .frame(maxWidth: .infinity)
+                        .overlay(alignment: .bottomLeading) { nightButton }
+                    HStack(alignment: .top, spacing: 0) {
+                        pauseButton.padding(.top, (sealSize - 48) / 2)
+                        seals(isUpright: false).frame(maxWidth: .infinity)
+                        // Keeps the seals in the middle where nothing can be taken back.
+                        undoButton.frame(minWidth: 48).padding(.top, (sealSize - 48) / 2)
                     }
-                    .rotationEffect(.degrees(reduceMotion ? 0 : -360 * Double(undone)))
-                    .disabled(!model.canUndo)
-                    .padding(.trailing, 14)
                 }
+                .padding(.horizontal, 14)
+                .onGeometryChange(for: Double.self) { $0.frame(in: .global).minY } action: { free.bottom = $0 }
+                .transition(.opacity)
             }
-            HStack(alignment: .top, spacing: 0) {
-                IconButton(title: "Pause", systemImage: "pause") {
-                    Feedback.shared.play(.tap)
-                    cover = .pause
-                }
-                .padding(.top, (sealSize - 48) / 2)
-                SkillBar(
-                    board: model.board,
-                    player: model.options.opponent == .computer ? .black : model.board.current,
-                    isEnabled: !model.isComputerTurn && !model.board.isFinished,
-                    selected: model.selectedSkill,
-                    size: sealSize,
-                    onTap: tap,
-                    onHold: { explained = $0 })
-                    .frame(maxWidth: .infinity)
-                IconButton(title: "Show the whole field", systemImage: "viewfinder") { stage.showAllDots() }
-                    .padding(.top, (sealSize - 48) / 2)
-            }
-            .padding(.horizontal, 14)
         }
+        .padding(.vertical, 2)
+        .frame(maxWidth: 640 * max(1, scale))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // The field's own haze lies behind the scores, unless the player wants solid ground there.
+        .scrim(.top, height: reduceTransparency ? 150 * max(1, scale) : 0)
+        .scrim(.bottom, height: (explained == nil ? 200 : 460) * max(1, scale))
+    }
+
+    /// On a wide screen height is scarce, so everything stands left and right of the field.
+    private var besideField: some View {
+        HStack(alignment: .top, spacing: 0) {
+            VStack(alignment: .leading, spacing: 20) {
+                scores(only: .black)
+                Spacer(minLength: 0)
+                if !model.board.isFinished {
+                    words.frame(maxWidth: .infinity)
+                    HStack(spacing: 8) {
+                        pauseButton
+                        undoButton
+                        nightButton
+                    }
+                }
+            }
+            .frame(width: 180 * scale)
+            .onGeometryChange(for: Double.self) { $0.frame(in: .global).maxX } action: { left in
+                free = Edges(top: screen.minY + 12, left: left, bottom: screen.maxY - 12, right: free.right)
+            }
+            Spacer(minLength: 0)
+            VStack(alignment: .trailing, spacing: 20) {
+                scores(only: .red)
+                Spacer(minLength: 0)
+                if !model.board.isFinished { seals(isUpright: true) }
+            }
+            .frame(width: 180 * scale, alignment: .trailing)
+            .onGeometryChange(for: Double.self) { $0.frame(in: .global).minX } action: { free.right = $0 }
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 16)
+        .environment(\.layoutDirection, .leftToRight)
+    }
+
+    private func scores(only player: Player?) -> some View {
+        ScoreView(
+            target: model.options.target,
+            scores: [.black: model.board.score(for: .black), .red: model.board.score(for: .red)],
+            names: [.black: model.name(of: .black), .red: model.name(of: .red)],
+            current: model.board.isFinished ? nil : model.board.current,
+            clock: model.clock, limit: model.options.turnLimit, delay: impactDelay,
+            souls: model.lastImpact?.stones ?? 1,
+            missed: model.lastTurnWasMissed ? model.board.current.opponent : nil,
+            held: [.black: model.board.heldFallen(by: .black).count, .red: model.board.heldFallen(by: .red).count],
+            racing: model.board.colossus.isEmpty ? [.black, .red] : [.red],
+            only: player)
+            .allowsHitTesting(false)
+    }
+
+    private var words: some View {
+        ZStack(alignment: .bottom) {
+            if let explained {
+                SkillNote(skill: explained, oath: model.board.oaths[seatedPlayer]?.first { $0.skill == explained })
+                    .transition(.opacity)
+            } else if let casting, notice == nil {
+                SkillPlate(casting: casting).id(casting.start)
+            } else {
+                StatusLine(text: status)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    private var pauseButton: some View {
+        IconButton(title: "Pause", systemImage: "pause") {
+            Feedback.shared.play(.tap)
+            cover = .pause
+        }
+    }
+
+    @ViewBuilder private var undoButton: some View {
+        if model.offersUndo {
+            IconButton(title: "Take back", systemImage: "arrow.uturn.backward") {
+                model.undo()
+                withAnimation(.easeOut(duration: 0.4)) { undone += 1 }
+            }
+            .rotationEffect(.degrees(reduceMotion ? 0 : -360 * Double(undone)))
+            .disabled(!model.canUndo)
+            .accessibilityHint(model.options.night ? "Once in a battle" : "Your skill, or your last turn")
+        }
+    }
+
+    /// The banners still standing. It opens the oaths of both sides.
+    @ViewBuilder private var nightButton: some View {
+        if hasNight {
+            Button {
+                Feedback.shared.play(.tap)
+                cover = .night
+            } label: {
+                Group {
+                    if model.options.night {
+                        BannerRow(standing: model.options.banners, height: 19 * scale)
+                    } else {
+                        Image(systemName: "link").foregroundStyle(Theme.corona)
+                    }
+                }
+                .frame(minWidth: 48, minHeight: 44)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(model.options.night ? "The Night" : "Oaths")
+            .accessibilityValue(model.options.night ? Text("^[\(model.options.banners) banner](inflect: true) standing") : Text(verbatim: ""))
+            .accessibilityHint("Shows the oaths of this battle")
+        }
+    }
+
+    private func seals(isUpright: Bool) -> some View {
+        SkillBar(
+            board: model.board,
+            player: seatedPlayer,
+            isEnabled: !model.isComputerTurn && !model.board.isFinished,
+            selected: model.selectedSkill,
+            size: sealSize,
+            isUpright: isUpright,
+            onTap: tap,
+            onHold: { explained = $0 })
     }
 
     @ViewBuilder private var covers: some View {
@@ -253,6 +386,12 @@ struct GameView: View {
             })
             .background { Theme.void.opacity(reduceTransparency ? 1 : 0.94).ignoresSafeArea() }
             .transition(.opacity)
+        case .night:
+            NightNote(model: model) {
+                Feedback.shared.play(.back)
+                cover = nil
+            }
+            .transition(.opacity)
         case nil:
             if model.isWaitingToResume {
                 ReturnView(
@@ -266,17 +405,29 @@ struct GameView: View {
         }
     }
 
-    private var sealSize: CGFloat { (isShort ? 54 : 68) * scale }
+    private var sealSize: CGFloat { 68 * scale }
 
-    /// Taking a move back is for Practice only.
-    private var canEverUndo: Bool {
-        model.options.opponent == .computer && model.options.trial == nil && !isFrenzy
+    /// Whose skills lie at hand.
+    private var seatedPlayer: Player { model.options.opponent == .computer ? .black : model.board.current }
+
+    /// Whether there are banners or oaths to read about.
+    private var hasNight: Bool { model.options.night || model.board.oaths.values.contains { !$0.isEmpty } }
+
+    /// What the interface covers, once all of it has been laid out.
+    private var insets: ScreenInsets? {
+        guard free.bottom > free.top, free.right > free.left, screen.width > 0 else { return nil }
+        return ScreenInsets(
+            top: free.top - screen.minY, left: free.left - screen.minX,
+            bottom: screen.maxY - free.bottom, right: screen.maxX - free.right)
     }
 
     /// Nil when the board and the scores already say it all.
     private var status: LocalizedStringKey? {
-        if let selectedSkill = model.selectedSkill { return selectedSkill.prompt }
         if let notice { return "\(Text(notice))" }
+        if let selectedSkill = model.selectedSkill {
+            // Only an oath lets the player choose for Clone.
+            return selectedSkill == .clone ? "Choose one of your free fighters" : selectedSkill.prompt
+        }
         if model.lastTurnWasMissed {
             if model.options.opponent == .computer, model.board.current == .black {
                 return "Time ran out. Your move"
@@ -288,10 +439,10 @@ struct GameView: View {
             if let skill = model.recentSkill { return "\(name) used \(Text(skill.title))" }
             return isThinkingLong ? "\(name) is thinking…" : nil
         }
-        if model.board.dotsLeft > 1 { return "Send 2 fighters" }
+        if model.board.dotsLeft > 1 { return "Send \(model.board.dotsLeft) fighters" }
         if model.board.placedThisTurn { return "1 more fighter" }
         if model.recentSkill != nil { return "Now send your fighter" }
-        if model.board.dots.isEmpty {
+        if isFresh {
             if model.options.opponent == .computer { return "Tap a square to begin" }
             return "The \(model.name(of: model.board.current)) begins. Tap a square"
         }
@@ -303,10 +454,11 @@ struct GameView: View {
     private func appear() {
         // Those who are about to fight are on stage until the match begins.
         stage.isHero = isIntroducing
-        stage.mood = model.options.trial?.mood ?? .standard
+        stage.mood = model.options.mood
         stage.onPlace = { model.place(at: $0) }
         stage.onTarget = { model.useSelectedSkill(at: $0) }
         stage.onSkill = { model.use($0, at: $1) }
+        stage.onMiss = miss
         stage.names = BoardNames(
             black: model.name(of: .black), red: model.name(of: .red),
             viewer: model.options.opponent == .computer ? .black : nil)
@@ -318,6 +470,7 @@ struct GameView: View {
 
     private func disappear() {
         model.stop()
+        stage.onMiss = nil
         // The stage outlives the match. When the next Trial follows, its view is already
         // here and has set this for itself.
         if stage.isHero { stage.isCovered = false }
@@ -326,7 +479,8 @@ struct GameView: View {
     private func begin() {
         guard !hasBegun else { return }
         hasBegun = true
-        model.start(after: .seconds(stage.open()))
+        // The other side waits until its name has been read.
+        model.start(after: .seconds(max(stage.open(), isAnnouncing ? MatchIntroView.length : 0)))
     }
 
     private func rematch() {
@@ -334,6 +488,7 @@ struct GameView: View {
         gain = nil
         casting = nil
         hasPresented = false
+        isSkipping = false
         model.restart()
     }
 
@@ -357,7 +512,7 @@ struct GameView: View {
             return
         }
         switch model.board.status(of: skill) {
-        case .ready where skill.needsTarget:
+        case .ready where model.board.needsTarget(skill):
             model.select(skill)
             Feedback.shared.play(.tap)
         case .ready: model.use(skill)
@@ -365,6 +520,19 @@ struct GameView: View {
         case .usedThisTurn: refuse("1 skill per turn. Send your fighter")
         case .noTarget: refuse(skill.noTargetReason)
         }
+    }
+
+    /// Says why a tap sent nobody.
+    private func miss(_ point: Point?) {
+        let miss = MissedTap(
+            at: point, on: model.board, isWaiting: model.isComputerTurn, isChoosingTarget: model.selectedSkill != nil)
+        if let miss { refuse(miss.words(opponent: opponent)) }
+    }
+
+    /// The one who isn't at the screen, in the middle of a sentence.
+    private var opponent: String {
+        model.options.trial?.keeper
+            ?? (model.options.night ? String(localized: "the Brood") : String(localized: "the computer"))
     }
 
     private func refuse(_ reason: LocalizedStringResource) {
@@ -395,15 +563,21 @@ struct GameView: View {
             ?? (model.recentSkill == nil ? 0 : BoardTiming.cast)
     }
 
-    /// Gives the winning capture its moment before the result covers it.
+    private struct Finish: Equatable {
+        let isOver: Bool
+        let isSkipped: Bool
+    }
+
+    /// Gives the winning capture its moment before the result comes in below it.
     private func presentResult() async {
         guard model.board.isFinished else {
             showsResult = false
             replay = nil
             return
         }
-        if !showsResult {
-            try? await Task.sleep(for: .seconds(1.6 + (model.recentSkill == nil ? 0 : BoardTiming.cast)))
+        if !showsResult, !isSkipping {
+            let pause = model.lastImpact == nil ? ResultBeat.quietPause : ResultBeat.pause
+            try? await Task.sleep(for: .seconds(impactDelay + pause))
             guard !Task.isCancelled else { return }
         }
         replay = MatchReplay(winningLoopOf: model.record)
@@ -438,6 +612,17 @@ struct GameView: View {
         if !Task.isCancelled { Feedback.shared.play(.hurry) }
     }
 
+    /// A ring round one of the fallen wakes him as the ground gives way.
+    private func soundFallen(from old: Board, to new: Board) {
+        let held = { (board: Board) in Set([Player.black, .red].flatMap(board.heldFallen)) }
+        let (before, after) = (held(old), held(new))
+        if !after.subtracting(before).isEmpty {
+            Feedback.shared.play(.fallenHeld, after: impactDelay)
+        } else if !before.subtracting(after).isEmpty {
+            Feedback.shared.play(.fallenLost, after: impactDelay)
+        }
+    }
+
     private func isLoss(for winner: Player) -> Bool {
         model.options.opponent == .computer && winner == .red
     }
@@ -462,8 +647,13 @@ struct GameView: View {
                 gain = Gain(impact, delay: impactDelay)
             }
         case .won(let player):
+            let isFull = model.board.ending == .fullField
+            // Without a capture, only the last fighter's landing is left to hear.
+            if model.lastImpact == nil, isFull, let mover = model.board.lastMove.flatMap(model.board.dot) {
+                feedback.play(mover == .black ? .placeBlack : .placeRed)
+            }
             feedback.playEnd(
-                model.lastImpact, isLoss: isLoss(for: player), isPlaced: model.recentSkill == nil)
+                model.lastImpact, isLoss: isLoss(for: player), isPlaced: model.recentSkill == nil, isFullField: isFull)
             gain = model.lastImpact.flatMap { Gain($0, delay: impactDelay) }
             if model.options.opponent == .computer {
                 matches += 1

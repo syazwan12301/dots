@@ -34,9 +34,10 @@ nonisolated struct UnitLibrary {
     let sky: any MTLTexture
     private(set) var catalog = UnitCatalog()
 
-    /// One lord with a model of his own. There is never more than one, and none during play.
+    /// A lord with a model of his own. A scene has one, the map of a night has several, and
+    /// a match has none.
     struct LordModel {
-        fileprivate let id: Int
+        let id: Int
         fileprivate let asset: UnitAsset
         fileprivate let clips: UnitClips
 
@@ -55,20 +56,22 @@ nonisolated struct UnitLibrary {
         }
     }
 
-    /// The lord whose model is loaded.
-    private(set) var lord: Int?
+    /// The lords whose models are loaded.
+    private(set) var lords: Set<Int> = []
 
-    /// Lets go of the lord before.
-    mutating func setLord(_ model: LordModel?) {
-        if let lord {
+    mutating func add(_ model: LordModel) {
+        lords.insert(model.id)
+        assets[.lord(model.id)] = model.asset
+        catalog.clips[.lord(model.id)] = model.clips
+    }
+
+    /// Lets go of every lord who isn't needed.
+    mutating func keepLords(_ kept: Set<Int>) {
+        for lord in lords.subtracting(kept) {
             assets[.lord(lord)] = nil
             catalog.clips[.lord(lord)] = nil
         }
-        lord = model?.id
-        if let model {
-            assets[.lord(model.id)] = model.asset
-            catalog.clips[.lord(model.id)] = model.clips
-        }
+        lords.formIntersection(kept)
     }
 
     struct NoMemory: Error {}
@@ -90,7 +93,14 @@ nonisolated struct UnitLibrary {
             assets[model] = assets[standIn]
             catalog.clips[model] = catalog.clips[standIn]
         }
-        if let name = UnitModel.gate.fileName { add(.gate, name, loader, loader.surface("arch")) }
+        let stones = loader.surface("arch")
+        let ruins = Set(loader.names(startingWith: "arch-"))
+        for ruin in UnitModel.Ruin.allCases {
+            if let name = UnitModel.ruin(ruin).fileName, ruins.contains(name) { add(.ruin(ruin), name, loader, stones) }
+        }
+        for name in loader.names(startingWith: "slab") where add(.slab(catalog.slabs), name, loader, ground) {
+            catalog.slabs += 1
+        }
         let lords = loader.names(startingWith: "lord-")
         catalog.lords = Set(Trial.all.map(\.id).filter { id in UnitModel.lord(id).fileName.map(lords.contains) == true })
         for name in loader.names(startingWith: "wall") where add(.wall(catalog.walls), name, loader, loader.surface(name)) {

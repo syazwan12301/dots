@@ -10,21 +10,19 @@ nonisolated struct MatchRecord: Equatable, Sendable {
 
     /// Raise this when the saved form changes, or when a rule change would make old
     /// actions play out differently. Records with another number aren't opened.
-    static let version = 1
+    static let version = 2
 
     let options: MatchOptions
     var actions: [Action] = []
+    /// How many turns have been taken back. A battle of the Night allows one.
+    var undos = 0
 
     init(options: MatchOptions) {
         self.options = options
     }
 
     /// The board before the first action.
-    var start: Board {
-        Board(
-            target: options.target, first: options.first,
-            skills: options.skills, redSkills: options.redSkills)
-    }
+    var start: Board { options.board }
 
     /// The board after the last action, or nil if one of them breaks the rules.
     func board() -> Board? {
@@ -55,7 +53,8 @@ nonisolated extension Board {
 /// missed turn.
 nonisolated extension MatchRecord: Codable {
     private enum CodingKeys: String, CodingKey {
-        case version, opponent, level, target, first, skills, redSkills, turnLimit, trial, actions
+        case version, opponent, level, target, first, skills, redSkills, turnLimit, trial, actions, undos
+        case field, oaths, redOaths, cooldowns, opening, encounter, night, banners, mostBanners, ownFallen
     }
 
     init(from decoder: any Decoder) throws {
@@ -95,7 +94,27 @@ nonisolated extension MatchRecord: Codable {
             options.trial = Trial.all.first { $0.id == id }
             try check(options.trial != nil, .trial)
         }
+        options.field = try value(.field, Field.Place.init(rawValue:))
+        options.oaths = try values.decodeIfPresent(Set<Oath>.self, forKey: .oaths) ?? []
+        options.redOaths = try values.decodeIfPresent(Set<Oath>.self, forKey: .redOaths) ?? []
+        if let saved = try values.decodeIfPresent([String: Int].self, forKey: .cooldowns) {
+            let cooldowns = saved.compactMap { name, left in Skill(rawValue: name).map { ($0, left) } }
+            try check(cooldowns.count == saved.count && cooldowns.allSatisfy { (0...$0.cooldown).contains($1) }, .cooldowns)
+            options.cooldowns = Dictionary(uniqueKeysWithValues: cooldowns)
+        }
+        if values.contains(.opening) {
+            options.opening = try value(.opening, Self.opening(from:))
+            let field = Field.named(options.field)
+            let isOnField = options.opening.keys.allSatisfy { field.contains($0) && !field.fallen.contains($0) }
+            try check(isOnField, .opening)
+        }
+        options.encounter = try value(.encounter, Encounter.init(rawValue:))
+        options.night = try values.decodeIfPresent(Bool.self, forKey: .night) ?? false
+        options.banners = try values.decodeIfPresent(Int.self, forKey: .banners) ?? 0
+        options.mostBanners = try values.decodeIfPresent(Int.self, forKey: .mostBanners) ?? 0
+        options.ownFallen = try values.decodeIfPresent(Bool.self, forKey: .ownFallen) ?? false
         self.options = options
+        undos = try values.decodeIfPresent(Int.self, forKey: .undos) ?? 0
         actions = try value(.actions) { text in
             let words = text.split(separator: " ")
             let actions = words.compactMap(Action.init(code:))
@@ -114,6 +133,22 @@ nonisolated extension MatchRecord: Codable {
         try values.encodeIfPresent(options.redSkills.map(Self.text(for:)), forKey: .redSkills)
         try values.encodeIfPresent(options.turnLimit.map { Int($0 / .milliseconds(1)) }, forKey: .turnLimit)
         try values.encodeIfPresent(options.trial?.id, forKey: .trial)
+        try values.encode(options.field.rawValue, forKey: .field)
+        if !options.oaths.isEmpty { try values.encode(options.oaths, forKey: .oaths) }
+        if !options.redOaths.isEmpty { try values.encode(options.redOaths, forKey: .redOaths) }
+        if let cooldowns = options.cooldowns {
+            let saved = cooldowns.map { ($0.key.rawValue, $0.value) }
+            try values.encode(Dictionary(uniqueKeysWithValues: saved), forKey: .cooldowns)
+        }
+        if !options.opening.isEmpty { try values.encode(Self.text(for: options.opening), forKey: .opening) }
+        try values.encode(options.encounter.rawValue, forKey: .encounter)
+        if options.night {
+            try values.encode(true, forKey: .night)
+            try values.encode(options.banners, forKey: .banners)
+            try values.encode(options.mostBanners, forKey: .mostBanners)
+            try values.encode(options.ownFallen, forKey: .ownFallen)
+        }
+        if undos > 0 { try values.encode(undos, forKey: .undos) }
         try values.encode(actions.map(\.code).joined(separator: " "), forKey: .actions)
     }
 
@@ -125,6 +160,22 @@ nonisolated extension MatchRecord: Codable {
         let words = text.split(separator: ",")
         let skills = words.compactMap { Skill(rawValue: String($0)) }
         return skills.count == words.count ? skills : nil
+    }
+
+    /// `red@3,-4 black@0,1`
+    private static func text(for opening: [Point: Player]) -> String {
+        opening.sorted { $0.key < $1.key }.map { "\($0.value.rawValue)@\($0.key.code)" }.joined(separator: " ")
+    }
+
+    private static func opening(from text: String) -> [Point: Player]? {
+        var opening: [Point: Player] = [:]
+        for word in text.split(separator: " ") {
+            let parts = word.split(separator: "@", maxSplits: 1)
+            guard parts.count == 2, let player = Player(rawValue: String(parts[0])),
+                  let point = Point(code: parts[1]) else { return nil }
+            opening[point] = player
+        }
+        return opening
     }
 }
 
@@ -218,9 +269,10 @@ nonisolated struct MatchReplay: Sequence, IteratorProtocol, Sendable {
         self.init(record, from: 0, keys: [], start: record.start)
     }
 
-    /// From the first fighter of the winning ring to the end, or nil if nobody has won.
+    /// From the first fighter of the winning ring to the end, or nil if no ring ended the
+    /// match: it isn't over, or the field was full.
     init?(winningLoopOf record: MatchRecord) {
-        guard let end = record.board(), let winner = end.winner else { return nil }
+        guard let end = record.board(), let winner = end.winner, end.ending == .target else { return nil }
         var last = record.start
         for action in record.actions.dropLast() { _ = last.apply(action) }
 

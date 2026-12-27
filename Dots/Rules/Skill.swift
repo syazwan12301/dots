@@ -4,7 +4,8 @@ nonisolated enum Skill: String, CaseIterable, Identifiable, Sendable {
     case clone
     /// Turns one enemy dot into the player's own.
     case devour
-    /// Lets one captured dot form loops again, though it still counts as captured.
+    /// Lets the player's captured dots in one area form loops again, though they still count
+    /// as captured.
     case ghost
     /// Lets the player place two dots this turn.
     case double
@@ -16,7 +17,7 @@ nonisolated enum Skill: String, CaseIterable, Identifiable, Sendable {
     case twist
     /// Makes one free enemy dot worth three points once captured.
     case bounty
-    /// Removes one of the player's captured dots, so it stops scoring.
+    /// Removes one of the player's captured dots, and the enemy dots on its four sides.
     case suicide
 
     var id: Self { self }
@@ -24,17 +25,20 @@ nonisolated enum Skill: String, CaseIterable, Identifiable, Sendable {
     /// How many dots the player must place before using it again.
     var cooldown: Int {
         switch self {
-        case .clone: 5
-        case .devour: 8
-        case .ghost: 15
-        case .double: 10
-        case .bomb: 12
-        case .wall: 7
-        case .twist: 10
-        case .bounty: 12
+        case .clone: 9
+        case .devour: 13
+        case .ghost: 8
+        case .double: 7
+        case .bomb: 14
+        case .wall: 5
+        case .twist: 12
+        case .bounty: 6
         case .suicide: 8
         }
     }
+
+    /// What is left of the cooldown when a match on a field begins.
+    var startCooldown: Int { cooldown / 2 }
 
     var needsTarget: Bool { self != .clone && self != .double }
 

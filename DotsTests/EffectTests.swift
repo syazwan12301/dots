@@ -113,7 +113,7 @@ struct EffectTests {
 
     @Test func theLayoutIsTheShaders() {
         #expect(MemoryLayout<FxLayer>.stride == 256)
-        #expect(MemoryLayout<BoardUniforms>.stride == 592)
+        #expect(MemoryLayout<BoardUniforms>.stride == 688)
         #expect(MemoryLayout<BoardUniforms>.offset(of: \.dim) == 384)
         #expect(MemoryLayout<Lamps>.stride == 192)
         let library = library([

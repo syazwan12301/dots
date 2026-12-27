@@ -18,7 +18,7 @@ struct TrialsView: View {
     private var isBeaten: Bool { progress.beaten.contains(trial.id) }
 
     var body: some View {
-        MenuScreen(title: "Trials", layout: layout, onBack: onBack) {
+        MenuScreen(title: "Lords", layout: layout, onBack: onBack) {
             Button("Skills", action: onSkills)
                 .buttonStyle(ChoiceButtonStyle(isSelected: false))
                 .accessibilityHint("Choose the skills you bring")
@@ -51,8 +51,10 @@ struct TrialsView: View {
                 .minimumScaleFactor(0.6)
                 .trembles(with: roar)
                 .accessibilityAddTraits(.isHeader)
-            Text(trial.epithet)
+            Text("\(trial.epithet), on \(Text(trial.field.titleInSentence))")
                 .font(.display(19 * layout.scale, relativeTo: .title3))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .foregroundStyle(Theme.bone.opacity(0.78))
             LordQuote(trial: trial, size: 21 * layout.scale)
                 .foregroundStyle(Theme.bone)

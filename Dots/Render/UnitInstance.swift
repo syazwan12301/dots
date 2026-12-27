@@ -6,17 +6,23 @@ nonisolated enum UnitModel: Hashable, Sendable {
     case shieldbearer, halberdier, veteran
     // The Brood
     case ravener, brute, maw
-    /// Stands in the title scene only. It has no clip but its idle.
+    /// Behind the title, under the ice of the lake, and on the Last Hill.
     case giant
     /// A lord with a model of his own, by the number of his Trial. Never fights either.
     case lord(Int)
-    /// The ruin behind the title. It has no bones.
-    case gate
+    /// What stands beyond the edges. None of it has bones.
+    case ruin(Ruin)
     /// Models of which there can be several, counted from 0.
     case wall(Int)
     case prop(Int)
+    /// One square of the field that has broken loose.
+    case slab(Int)
     /// A small piece that an effect throws about. There can be several of each.
     case debris(EffectFile.Debris.Model, Int)
+
+    enum Ruin: String, CaseIterable, Sendable {
+        case gate, columns, standard, tree, pier, stump, stair, post
+    }
 
     static let vigil: [UnitModel] = [.shieldbearer, .halberdier, .veteran]
     static let brood: [UnitModel] = [.ravener, .brute, .maw]
@@ -41,7 +47,7 @@ nonisolated enum UnitModel: Hashable, Sendable {
     /// Everyone alive has bones and clips. The rest stands still.
     var isFighter: Bool {
         switch self {
-        case .gate, .wall, .prop, .debris: false
+        case .ruin, .wall, .prop, .slab, .debris: false
         default: true
         }
     }
@@ -57,8 +63,8 @@ nonisolated enum UnitModel: Hashable, Sendable {
         case .maw: "maw"
         case .giant: "giant"
         case .lord(let id): Trial.all.first { $0.id == id }.map { "lord-\($0.keeper.lowercased())" }
-        case .gate: "arch-gate"
-        case .wall, .prop, .debris: nil
+        case .ruin(let ruin): "arch-\(ruin.rawValue)"
+        case .wall, .prop, .slab, .debris: nil
         }
     }
 }
@@ -79,6 +85,10 @@ nonisolated struct UnitInstance: Equatable, Sendable {
 nonisolated struct PlacedUnit: Equatable, Sendable {
     let model: UnitModel
     var instance: UnitInstance
+
+    /// What falls into the abyss, lies under the ice or shows in the water leaves the field
+    /// as bright as it is.
+    var castsShadow: Bool { instance.look.x < 3 && instance.pose.w > 0 }
 }
 
 // MARK: - Clips
@@ -87,15 +97,23 @@ nonisolated struct PlacedUnit: Equatable, Sendable {
 nonisolated struct UnitClip: Equatable, Sendable {
     enum Name: String, CaseIterable, Sendable {
         case idle, arrive, brace, strike, cheer, roar, cast, strike2, flinch, petrify, wake, die, fidget
+        // The giant's own: on the Last Hill, and on his back under the ice.
+        case climb, hill, hillRoar, hillFlinch, hillFlinchRight, hillFall, iceSleep, iceWake, iceWatch, iceBreak
 
         /// Loops repeat their first frame at the end, so they join without a jump.
-        var loops: Bool { self == .idle || self == .cheer }
+        var loops: Bool {
+            switch self {
+            case .idle, .cheer, .hill, .iceSleep, .iceWatch: true
+            default: false
+            }
+        }
 
         /// Whether it leads back to resting by itself.
         var isAction: Bool {
             switch self {
-            case .arrive, .strike, .roar, .cast, .strike2, .flinch, .wake, .fidget: true
-            case .idle, .brace, .cheer, .petrify, .die: false
+            case .arrive, .strike, .roar, .cast, .strike2, .flinch, .wake, .fidget, .climb, .hillRoar, .hillFlinch,
+                 .hillFlinchRight, .iceWake: true
+            case .idle, .brace, .cheer, .petrify, .die, .hill, .hillFall, .iceSleep, .iceWatch, .iceBreak: false
             }
         }
     }
@@ -139,8 +157,9 @@ nonisolated struct UnitClips: Equatable, Sendable {
 /// What the loaded models offer.
 nonisolated struct UnitCatalog: Equatable, Sendable {
     var clips: [UnitModel: UnitClips] = [:]
-    /// How many models of walls and props there are.
+    /// How many models of walls, slabs and props there are.
     var walls = 0
+    var slabs = 0
     /// Lords with a model of their own, by the number of their Trial. Only the one on stage
     /// is loaded, and has clips.
     var lords: Set<Int> = []
@@ -163,19 +182,25 @@ nonisolated struct Motion: Equatable, Sendable {
     private var frozenAt: Double?
     /// Part of a ring: it braces when it has nothing else to do.
     private(set) var isLinked = false
+    /// What it does when it has nothing else to do.
+    private(set) var home: UnitClip.Name
+    /// How it turns to stone.
+    private let stone: UnitClip.Name
     private let seed: Double
     /// The clip that began since the last time someone asked, for its voice.
     private var begun: UnitClip.Name?
 
-    init(seed: Double) {
+    init(seed: Double, home: UnitClip.Name = .idle, stone: UnitClip.Name = .petrify) {
         self.seed = seed
-        cue = Cue(name: .idle, start: 0, blend: 0)
+        self.home = home
+        self.stone = stone
+        cue = Cue(name: home, start: 0, blend: 0)
     }
 
     var clip: UnitClip.Name { cue.name }
     var isFrozen: Bool { frozenAt != nil }
 
-    private var rest: UnitClip.Name { isLinked ? .brace : .idle }
+    private var rest: UnitClip.Name { isLinked ? .brace : home }
 
     /// Starts a clip at a time to come, blending from whatever shows by then.
     mutating func play(_ name: UnitClip.Name, at start: Double, blend: Double = 0.2) {
@@ -187,22 +212,29 @@ nonisolated struct Motion: Equatable, Sendable {
         guard isLinked != self.isLinked else { return }
         self.isLinked = isLinked
         // Arriving and striking lead to the right pose by themselves.
-        if queue.isEmpty, cue.name == .idle || cue.name == .brace { play(rest, at: time, blend: 0.3) }
+        if queue.isEmpty, cue.name == home || cue.name == .brace { play(rest, at: time, blend: 0.3) }
     }
 
     /// Fights the stone that climbs up, and holds the last pose for good.
     mutating func petrify(at time: Double, clips: UnitClips) {
         guard frozenAt == nil else { return }
-        guard clips.has(.petrify) else {
+        guard clips.has(stone) else {
             frozenAt = time + 0.12
             return
         }
-        play(.petrify, at: time, blend: 0.12)
-        frozenAt = time + clips[.petrify].length
+        play(stone, at: time, blend: 0.12)
+        frozenAt = time + clips[stone].length
+    }
+
+    /// Rests in another way from now on, after a clip that leads there.
+    mutating func settleDown(to home: UnitClip.Name, after clip: UnitClip.Name? = nil, at time: Double) {
+        guard home != self.home else { return }
+        self.home = home
+        if let clip { play(clip, at: time, blend: 0.3) } else { play(home, at: time, blend: 1.5) }
     }
 
     /// Whether it does nothing that something else could interrupt.
-    var isAtRest: Bool { queue.isEmpty && frozenAt == nil && (cue.name == .idle || cue.name == .brace) }
+    var isAtRest: Bool { queue.isEmpty && frozenAt == nil && (cue.name == home || cue.name == .brace) }
 
     /// The clip that has just begun, once.
     mutating func takeBegun() -> UnitClip.Name? {
@@ -236,7 +268,7 @@ nonisolated struct Motion: Equatable, Sendable {
     /// Goes back to resting, without a movement.
     mutating func settle() {
         queue = []
-        cue = Cue(name: isFrozen ? .petrify : rest, start: -10, blend: 0)
+        cue = Cue(name: isFrozen ? stone : rest, start: -10, blend: 0)
         begun = nil
     }
 
@@ -276,7 +308,7 @@ nonisolated struct Motion: Equatable, Sendable {
     /// The row of the clip itself. Everyone breathes at a pace and phase of their own.
     private func row(at time: Double, clips: UnitClips, isStill: Bool) -> Double {
         // Stone without a pose of its own stands as it was.
-        let name = cue.name == .petrify && !clips.has(.petrify) ? .idle : cue.name
+        let name = cue.name == stone && !clips.has(stone) ? home : cue.name
         let clip = clips[name]
         if name.loops {
             let time = isStill ? 0 : time * (0.92 + 0.16 * seed)
@@ -318,15 +350,38 @@ nonisolated extension Point {
 /// Broken blades, bones and rubble where the corners of squares meet, so that every
 /// empty square looks empty. Always the same in one place.
 nonisolated enum Dressing {
+    /// What lies along the edges of a field: at the corners where the ground ends, but never on
+    /// the near side, where it would stand in the way of fingers and eyes.
+    static func props(of field: Field, kinds: Int) -> [PlacedUnit] {
+        guard kinds > 0 else { return [] }
+        let box = FieldBox(field.ground)
+        return props(around: Point(nearest: box.middle), reach: 6, kinds: kinds, chance: 0.42).filter { prop in
+            let corner = Point(column: Int((prop.instance.place.x - 0.5).rounded()), row: Int((prop.instance.place.z - 0.5).rounded()))
+            let around = [corner, Point(column: corner.column + 1, row: corner.row), Point(column: corner.column, row: corner.row + 1),
+                Point(column: corner.column + 1, row: corner.row + 1)]
+            let ground = around.count(where: field.contains)
+            // On the ground, but at its very end.
+            return ground > 0 && ground < 4 && Double(corner.row) + 0.5 < box.high.y - 1
+        }.map { prop in
+            var prop = prop
+            // A little inwards, so that nothing floats over the abyss.
+            let inwards = box.middle - SIMD2(Double(prop.instance.place.x), Double(prop.instance.place.z))
+            let length = max(0.1, (inwards * inwards).sum().squareRoot())
+            prop.instance.place.x += Float(inwards.x / length * 0.2)
+            prop.instance.place.z += Float(inwards.y / length * 0.2)
+            return prop
+        }
+    }
+
     /// Props at the corners around a point. `kinds` is how many models there are.
-    static func props(around center: Point, reach: Int, kinds: Int) -> [PlacedUnit] {
+    static func props(around center: Point, reach: Int, kinds: Int, chance: Double = 0.12) -> [PlacedUnit] {
         guard kinds > 0 else { return [] }
         var props: [PlacedUnit] = []
         for row in center.row - reach..<center.row + reach {
             for column in center.column - reach..<center.column + reach {
                 // The corner at the lower right of this square.
                 let corner = Point(column: column, row: row)
-                guard corner.chance(10) < 0.12 else { continue }
+                guard corner.chance(10) < chance else { continue }
                 let x = Double(column) + 0.5 + (corner.chance(11) - 0.5) * 0.24
                 let z = Double(row) + 0.5 + (corner.chance(12) - 0.5) * 0.24
                 var instance = UnitInstance()

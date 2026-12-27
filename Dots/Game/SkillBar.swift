@@ -9,6 +9,8 @@ struct SkillBar: View {
     let selected: Skill?
     var size: CGFloat = 68
     var showsNames = true
+    /// One below the other, for the side of a wide screen.
+    var isUpright = false
     let onTap: (Skill) -> Void
     /// A long press asks what a skill does.
     let onHold: (Skill) -> Void
@@ -21,7 +23,9 @@ struct SkillBar: View {
     @State private var moments: [Skill: SealMoment] = [:]
 
     var body: some View {
-        HStack(alignment: .top, spacing: 0) {
+        let stack = isUpright
+            ? AnyLayout(VStackLayout(spacing: 14)) : AnyLayout(HStackLayout(alignment: .top, spacing: 0))
+        stack {
             ForEach(board.skills(of: player)) { skill in seal(skill) }
         }
         // One side's seals never turn into the other's.
@@ -66,9 +70,9 @@ struct SkillBar: View {
         return Button {
             if !wasHeld, isEnabled { onTap(skill) }
         } label: {
-            VStack(spacing: size < 60 ? 5 : 9) {
+            VStack(spacing: size < 60 ? 4 : 6) {
                 SkillSealView(skill: skill, phase: phase, light: Theme.color(for: player), size: size,
-                    moment: moments[skill])
+                    moment: moments[skill], isSworn: oath(on: skill) != nil)
                 if showsNames {
                     Text(skill.title)
                         .font(.ui(.caption, weight: .medium))
@@ -91,8 +95,13 @@ struct SkillBar: View {
             }))
         .accessibilityLabel(Text(skill.title))
         .accessibilityValue(value(for: phase))
-        .accessibilityHint(Text(skill.summary))
+        .accessibilityHint(oath(on: skill).map { Text("\(Text(skill.summary)) \(Text($0.summary))") } ?? Text(skill.summary))
         .accessibilityAddTraits(selected == skill ? .isSelected : [])
+    }
+
+    /// The oath that changes this skill for its owner.
+    private func oath(on skill: Skill) -> Oath? {
+        board.oaths[player]?.first { $0.skill == skill }
     }
 
     private func phase(of skill: Skill) -> SkillSealView.Phase {

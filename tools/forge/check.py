@@ -33,8 +33,17 @@ WIDEST = 0.70
 TALLEST, RAISED = 1.50, 1.90
 TRIANGLES = (9900, 3300, 900)
 # These never stand on the field, so they are finer, may reach past their square and have only the clips they are seen in.
-ALONE = {"giant": ((40_000,), ("idle", "roar"))}
+ALONE = {"giant": ((40_400, 12_000, 3_000), ("idle", "roar"))}
 ALONE |= {f"lord-{n}": ((24_500, 3300, 900), ("idle", "cheer", "roar")) for n in ("obrem", "maurn", "veshrin", "ulvenne")}
+# The giant's own clips: seconds, whether it loops, the clips whose first pose it starts and ends in, the lowest and highest it may go, and how far from
+# the middle. Under the ice of the lake height 0 is the ice; on the Last Hill he fills 3 x 3 squares at 2.85 times his size, so 0.53 from the middle.
+GIANT = {
+    "iceSleep": (8, True, "iceSleep", "iceSleep", -1, 0.02, 0.8), "iceWake": (3.2, False, "iceSleep", "iceWatch", -1, 0.03, 0.8),
+    "iceWatch": (6, True, "iceWatch", "iceWatch", -1, 0.03, 0.8), "iceBreak": (2.8, False, "iceWatch", None, -1, 0.30, 0.8),
+    "hill": (6, True, "hill", "hill", -0.03, 1.0, 0.53), "climb": (4.6, False, None, "hill", -1.4, 1.0, 2.1),
+    "hillRoar": (2.8, False, "hill", "hill", -0.04, 1.3, 0.62), "hillFlinch": (0.9, False, "hill", "hill", -0.03, 1.05, 0.53),
+    "hillFlinchRight": (0.9, False, "hill", "hill", -0.03, 1.05, 0.53), "hillFall": (3.2, False, "hill", None, -0.03, 1.3, 0.62),
+}
 MOST_BYTES = 105_000_000
 # These models share one set of textures.
 SHARED = {"prop": "props", "arch": "arch", "debris": "debris"}
@@ -161,7 +170,31 @@ def check_unit(path):
     for clip in ACTS:
         if clip in clips and clip in unit.clips:
             check_act(unit, clip, name in ALONE, coarse, bad, notes)
+    if name == "giant":
+        check_giant(unit, bad)
     return bad, notes
+
+
+def check_giant(unit, bad):
+    """Under the ice and on the Last Hill: how long, how far, and that one clip goes over into the next."""
+    pose = lambda name, f: unit.posed(unit.clips[name]["first"] + f % unit.clips[name]["count"], 2)
+    for clip, (seconds, loops, start, end, low, high, wide) in GIANT.items():
+        if clip not in unit.clips:
+            bad.append(f"no clip {clip}")
+            continue
+        c = unit.clips[clip]
+        have = (c["count"] - 1) / c["fps"]
+        if abs(have - seconds) > 0.02 or bool(c["loop"]) != loops:
+            bad.append(f"{clip} lasts {have:.2f} s{' and loops' if c['loop'] else ''}; it should be {seconds} s{' and loop' if loops else ''}")
+        poses = np.array([pose(clip, f) for f in range(c["count"])])
+        if poses[..., 1].min() < low or poses[..., 1].max() > high:
+            bad.append(f"{clip} is between {poses[..., 1].min():.2f} and {poses[..., 1].max():.2f} high; {low} to {high} is its room")
+        reach = np.abs(poses[..., [0, 2]]).max()
+        if reach > wide + 0.005:
+            bad.append(f"{clip} reaches {reach:.2f} from the middle; {wide} is the most")
+        for other, f, what in ((start, 0, "starts"), (end, -1, "ends")):
+            if other and np.linalg.norm(poses[f] - pose(other, 0), axis=1).max() > 0.004:
+                bad.append(f"{clip} {what} {np.linalg.norm(poses[f] - pose(other, 0), axis=1).max():.3f} away from where {other} starts")
 
 
 def check_act(unit, clip, alone, level, bad, notes):

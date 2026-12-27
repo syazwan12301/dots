@@ -29,8 +29,8 @@ using namespace metal;
 #define SURFACE_PASS WORLD_PASS, colorMap, normalMap, ormMap, surfaceSampler
 #define GROUND_ARGS \
     SURFACE_ARGS, texture2d<float> mudColor, texture2d<float> mudNormal, texture2d<float> mudOrm, \
-    texture2d<float> linkMap
-#define GROUND_PASS SURFACE_PASS, mudColor, mudNormal, mudOrm, linkMap
+    texture2d<float> linkMap, texture2d<float> markMap
+#define GROUND_PASS SURFACE_PASS, mudColor, mudNormal, mudOrm, linkMap, markMap
 #define SKIN_ARGS WORLD_ARGS, texture2d<float> skinMap
 #define SKIN_PASS WORLD_PASS, skinMap
 
@@ -38,6 +38,7 @@ using namespace metal;
 #define CELL_B(cell) cellB.read(uint2((cell) & 127))
 #define GROUND(cell) groundMap.read(uint2((cell) & 127))
 #define LINKS(cell) linkMap.read(uint2((cell) & 127))
+#define MARK(cell) markMap.read(uint2((cell) & 127))
 #define SKIN(texel) skinMap.read(uint2(texel))
 #define SAMPLE(name, uv) name.sample(surfaceSampler, uv)
 #define SHADOW(p) shadowMap.sample_compare(shadowSampler, (p).xy, (p).z, level(0))
@@ -79,6 +80,7 @@ precision highp sampler2DShadow;
 #define CELL_B(cell) texelFetch(cellB, (cell) & 127, 0)
 #define GROUND(cell) texelFetch(groundMap, (cell) & 127, 0)
 #define LINKS(cell) texelFetch(linkMap, (cell) & 127, 0)
+#define MARK(cell) texelFetch(markMap, (cell) & 127, 0)
 #define SKIN(texel) texelFetch(skinMap, texel, 0)
 #define SAMPLE(name, uv) texture(name, uv)
 #define SHADOW(p) texture(shadowMap, p)
@@ -118,6 +120,12 @@ struct BoardUniforms {
     float4 tint3;
     float4 tint4;
     float4 tint5;
+    float4 place;
+    float4 place2;
+    float4 place3;
+    float4 place4;
+    float4 place5;
+    float4 place6;
 };
 
 #ifndef __METAL_VERSION__
@@ -134,6 +142,7 @@ uniform sampler2D mudColor;
 uniform sampler2D mudNormal;
 uniform sampler2D mudOrm;
 uniform sampler2D linkMap;
+uniform sampler2D markMap;
 uniform sampler2D skinMap;
 #endif
 
@@ -267,6 +276,62 @@ FN float2 screenPlace(float3 world, WORLD_ARGS) {
     return float2(dot(to, column(U.cameraToWorld, 0)) / U.lens.y, dot(to, column(U.cameraToWorld, 1))) / (ahead * U.lens.x);
 }
 
+// MARK: - The field and its edge
+
+// Whether nothing stands here: a pit, or the abyss beyond the edge.
+FN bool isVoid(int2 cell, WORLD_ARGS) {
+    return U.place3.z > 0.5 && int(CELL_A(cell).x + 0.5) == 4;
+}
+
+FN bool isIce(WORLD_ARGS) {
+    return U.place3.z > 0.5 && U.place2.x > 0.5 && U.place2.x < 1.5;
+}
+
+// Whether the abyss is a surface that mirrors: still water or the sea.
+FN bool isWater(WORLD_ARGS) {
+    return (U.place2.y > 0.5 && U.place2.y < 1.5) || U.place2.y > 3.5;
+}
+
+// How far outside the field's box a point lies.
+FN float beyondField(float2 at, WORLD_ARGS) {
+    if (U.place3.z < 0.5) { return 99.0; }
+    float2 out2 = abs(at - U.place6.xy) - U.place6.zw;
+    return max(out2.x, out2.y);
+}
+
+FN void nearLip(float2 to, INOUT(float) best, INOUT(float2) way) {
+    float away = length(to);
+    if (away < best) {
+        best = away;
+        way = to / max(away, 0.0001);
+    }
+}
+
+// The nearest edge of the ground from a place in a square, -0.5 to 0.5: x how far, yz which way.
+// `mask` holds the neighbours that are missing: E S W N, then SE SW NW NE.
+FN float3 lipOf(float2 f, int mask) {
+    float best = 9.0;
+    float2 way = float2(0.0, 1.0);
+    if (mask == 0) { return float3(best, way); }
+    float2 low = f + 0.5;
+    float2 high = 0.5 - f;
+    if ((mask & 1) != 0) { nearLip(float2(high.x, 0.0) + float2(0.0001, 0.0), best, way); }
+    if ((mask & 2) != 0) { nearLip(float2(0.0, high.y) + float2(0.0, 0.0001), best, way); }
+    if ((mask & 4) != 0) { nearLip(float2(-low.x, 0.0) - float2(0.0001, 0.0), best, way); }
+    if ((mask & 8) != 0) { nearLip(float2(0.0, -low.y) - float2(0.0, 0.0001), best, way); }
+    if ((mask & 16) != 0) { nearLip(float2(high.x, high.y), best, way); }
+    if ((mask & 32) != 0) { nearLip(float2(-low.x, high.y), best, way); }
+    if ((mask & 64) != 0) { nearLip(float2(-low.x, -low.y), best, way); }
+    if ((mask & 128) != 0) { nearLip(float2(high.x, -low.y), best, way); }
+    return float3(best, way);
+}
+
+// How much has broken off the lip here.
+FN float chipped(float2 p) {
+    float big = noise2(p * 2.3 + 40.0);
+    return 0.015 + 0.17 * big * big + 0.07 * noise2(p * 9.0) * noise2(p * 3.1);
+}
+
 // MARK: - Sky and air
 
 // How far the battle has its own light, 0…1: a pool round the fighters, and dark beyond.
@@ -277,7 +342,7 @@ FN float battle(WORLD_ARGS) {
 
 FN float3 sunColor(WORLD_ARGS) {
     // Low and warm in battle, so that lit stone and shadow part in colour too.
-    return U.mood.xyz * U.sun.w * mix(float3(1.0), float3(1.16, 0.93, 0.70), battle(WORLD_PASS));
+    return U.mood.xyz * U.sun.w * mix(float3(1.0), U.place3.z > 0.5 ? float3(1.05, 0.99, 0.92) : float3(1.16, 0.93, 0.70), battle(WORLD_PASS));
 }
 
 // The light of the sky, colder in battle.
@@ -365,8 +430,137 @@ FN float3 addSmoke(float3 color, float2 seen, WORLD_ARGS) {
     float veil = smoothstep(0.32, 0.72, near);
     float height = seen.y + 0.16 * (veil - 0.5);
     float glow = exp(-(height - 0.66) * (height - 0.66) * 42.0) * (0.55 + 0.45 * exp(-seen.x * seen.x * 1.2));
-    float3 smoke = float3(0.0085, 0.0040, 0.0030) + float3(0.23, 0.060, 0.020) * glow * (0.18 + 0.95 * lit) * (1.0 - 0.62 * veil);
+    // Without a place the giant's fire burns there.
+    float3 tint = U.place3.z > 0.5 ? U.place5.rgb : float3(0.23, 0.060, 0.020);
+    float3 smoke = (U.place3.z > 0.5 ? tint * 0.045 : float3(0.0085, 0.0040, 0.0030)) + tint * glow * (0.18 + 0.95 * lit) * (1.0 - 0.62 * veil);
     return mix(color, smoke, smoothstep(0.42, 0.76, height) * 0.96 * fight);
+}
+
+// The painted clouds seen from above, as a pattern that goes on for ever: 0 thin to 1 thick.
+FN float cloudFrom(float2 p, float level2, WORLD_ARGS) {
+    // The band with the best clouds, there and back again, so that it has no seam.
+    float2 uv = float2(p.x, 0.15 + 0.29 * abs(fract(p.y) * 2.0 - 1.0));
+#ifdef __METAL_VERSION__
+    constexpr sampler cloudSampler(filter::linear, mip_filter::linear, address::repeat);
+    float texel = skyMap.sample(cloudSampler, uv, level(level2)).g;
+#else
+    float texel = textureLod(skyMap, uv, level2).g;
+#endif
+    return smoothstep(0.13, 0.40, texel);
+}
+
+// What lies far below the field, seen along a ray that looks down.
+FN float3 abyss(float3 ro, float3 d, WORLD_ARGS) {
+    float down = max(-d.y, 0.03);
+    float still = 1.0 - U.time.z;
+    float time = U.time.x * still;
+    int kind = int(U.place2.y + 0.5);
+    float3 fog = U.place.rgb;
+    float2 toSun = normalize(U.sun.xz + 0.0001);
+    float2 a = ro.xz + d.xz * (ro.y + U.place.w) / down;
+    bool isPlain = U.time.w < 0.5;
+
+    if (kind == 1 || kind == 4) {
+        // Still water or a heavy sea. Both hold the sky, and the sea breaks white.
+        float rough = kind == 4 ? 1.0 : 0.10;
+        float3 swell = slopeNoise(a * float2(0.45, 0.80) + float2(time * 0.10, time * 0.42) * rough);
+        float3 chop = isPlain ? float3(0.5, 0.0, 0.0) : slopeNoise(a * float2(1.7, 2.9) + float2(-time * 0.35, time * 0.8) * mix(0.25, 1.0, rough) + swell.x * 1.5);
+        float2 slope = (swell.yz * 0.26 + chop.yz * 0.13) * rough + chop.yz * 0.012;
+        float3 n = normalize(float3(slope.x, 1.0, slope.y));
+        float3 bounce = reflect(d, n);
+        float facing = clamp(dot(n, -d), 0.0, 1.0);
+        float mirror = 0.05 + 0.95 * pow(1.0 - facing, 4.0);
+        float3 sky = skyImage(normalize(bounce + float3(a.x, 0.0, a.y) * 0.03), mix(1.0, 3.0, rough), WORLD_PASS);
+        float glint = pow(max(dot(bounce, U.sun.xyz), 0.0), mix(500.0, 60.0, rough));
+        float3 color = fog * (0.05 + 0.10 * swell.x * rough) + sky * mix(mirror * 0.75 + 0.012, mirror * 1.6 + 0.08, rough) + sunColor(WORLD_PASS) * glint * mix(0.6, 0.16, rough);
+        // The low sun lays a path on the water.
+        color += sunColor(WORLD_PASS) * fog * 0.05 * smoothstep(-6.0, 14.0, dot(a, toSun)) * (0.3 + 1.4 * smoothstep(0.45, 0.8, chop.x) * rough);
+        if (kind == 4) {
+            float lace = cloudFrom(a * float2(0.09, 0.15) + swell.yz * 0.05 + float2(0.0, time * 0.012), 0.0, WORLD_PASS);
+            float foam = smoothstep(0.58, 0.86, swell.x * 0.62 + chop.x * 0.24 + lace * 0.30);
+            // It breaks against whatever stands in it.
+            float near = 1.0;
+            for (int i = 0; i < 9; i++) {
+                int2 cell = int2(floor(a + 0.5)) + int2(i % 3 - 1, i / 3 - 1);
+                if (isVoid(cell, WORLD_PASS)) { continue; }
+                near = min(near, length(max(abs(a - float2(cell)) - 0.5, float2(0.0))));
+            }
+            foam = max(foam, smoothstep(0.55 + 0.25 * sin(time * 0.9 + a.x), 0.0, near + 0.35 * (1.0 - lace) - 0.12 * chop.x));
+            color = mix(color, fog * 1.25, foam * 0.72);
+        }
+        return color;
+    }
+
+    if (kind == 3) {
+        // A bed of embers under dark smoke: plates of crust, and the fire between them.
+        float2 q = a * 0.55 + (float2(noise2(a * 0.5), noise2(a * 0.6 + 30.0)) - 0.5) * 1.2;
+        float2 base = floor(q);
+        float first = 9.0;
+        float second = 9.0;
+        for (int i = 0; i < 9; i++) {
+            float2 id = base + float2(float(i % 3 - 1), float(i / 3 - 1));
+            float away = length(id + 0.15 + 0.7 * hash2(id) - q);
+            if (away < first) {
+                second = first;
+                first = away;
+            } else {
+                second = min(second, away);
+            }
+        }
+        float flow = noise2(a * 0.30 + float2(time * 0.05, 3.0));
+        float heat = smoothstep(0.05 + 0.20 * flow, 0.0, second - first) * (0.25 + 0.85 * flow);
+        float smoke = cloudFrom(a * float2(0.030, 0.050) + float2(time * 0.004, 0.0), 1.0, WORLD_PASS) * 0.75 + 0.35 * noise2(a * 0.35 - time * 0.08);
+        float3 color = molten(heat) * 0.42 + U.place4.rgb * 0.10 * smoothstep(0.25, 0.75, flow) + fog * 0.05;
+        return mix(color, fog * (0.10 + 0.35 * flow), clamp(smoke, 0.0, 0.92));
+    }
+
+    // Fog or storm cloud, in two layers that slide apart as the camera moves.
+    float pace = kind == 2 ? 0.012 : 0.004;
+    float2 scale = kind == 2 ? float2(0.062, 0.170) : float2(0.046, 0.125);
+    float2 drift = float2(time * pace, time * pace * 0.35);
+    float wide = noise2(a * 0.16 + drift * 6.0);
+    float thick = cloudFrom(a * scale + drift + 0.10 * wide, 0.5, WORLD_PASS) * 0.55 + wide * 0.62;
+    float cover = smoothstep(0.26, 0.80, thick);
+    // Brighter where the cloud thins towards the sun.
+    float thinner = cloudFrom((a + toSun * 0.9) * scale + drift + 0.10 * wide, 1.0, WORLD_PASS) * 0.55 + noise2((a + toSun * 0.9) * 0.16 + drift * 6.0) * 0.62;
+    float crestLight = clamp((thick - thinner) * 3.2 + 0.42, 0.0, 1.0);
+    float deep = 0.4;
+    if (!isPlain) {
+        float2 b = ro.xz + d.xz * (ro.y + U.place.w * 2.2) / down;
+        deep = smoothstep(0.30, 0.85, cloudFrom(b * scale * 0.55 - drift + 0.37, 1.0, WORLD_PASS) * 0.6 + noise2(b * 0.09 - drift * 3.0) * 0.5);
+    }
+    float lit = smoothstep(-16.0, 20.0, dot(a, toSun));
+    float3 color = mix(fog * (0.10 + 0.42 * deep), fog * (0.22 + 0.98 * crestLight), cover * 0.90) * (0.34 + 1.0 * lit);
+    // The low sun gilds the crests on its own side.
+    color += sunColor(WORLD_PASS) * fog * 0.16 * cover * crestLight * crestLight * lit;
+    if (kind == 2 && U.place4.w > 0.0) {
+        // Lightning, somewhere inside the cloud.
+        float2 at = U.place6.xy + float2(sin(U.time.x * 0.37) * 5.0, cos(U.time.x * 0.23) * 7.0);
+        float away = length(a - at);
+        color += float3(0.62, 0.74, 1.0) * U.place4.w * (0.10 + 1.3 * exp(-away * 0.30)) * (0.25 + 1.1 * (1.0 - cover) + 0.6 * crestLight);
+    }
+    return color;
+}
+
+// A roof with one hole: how much light hangs in the air along a ray, up to `reach`. The place with still water
+// under bare stone has it.
+FN bool hasShaft(WORLD_ARGS) {
+    return U.place3.z > 0.5 && U.place2.x < 0.5 && int(U.place2.y + 0.5) == 1;
+}
+
+FN float shaftAlong(float3 ro, float3 d, float reach, WORLD_ARGS) {
+    float3 l = U.sun.xyz;
+    float3 from = ro - float3(U.place6.x + 0.4, 0.0, U.place6.y - 0.8);
+    float along = dot(d, l);
+    float bend = max(1.0 - along * along, 0.05);
+    // Where the ray passes closest to the middle of the beam.
+    float t = clamp((along * dot(from, l) - dot(from, d)) / bend, 0.0, reach);
+    float3 off = from + d * t;
+    off -= l * dot(off, l);
+    float away = length(off);
+    float2 across = float2(off.x, off.z);
+    float streaks = 0.65 + 0.70 * noise2(across * 1.9 + 7.0 + U.time.x * 0.03 * (1.0 - U.time.z));
+    return smoothstep(3.0, 0.4, away) * streaks * smoothstep(0.0, 4.0, reach - t + 2.0) / sqrt(bend);
 }
 
 FN float3 addAir(float3 color, float3 world, WORLD_ARGS) {
@@ -381,7 +575,7 @@ FN float3 addAir(float3 color, float3 world, WORLD_ARGS) {
     float3 mist = mistColor(d, WORLD_PASS);
 
     // Ground mist hangs below the knees, thicker in some places than others.
-    float low = exp(-max(world.y, 0.0) * 4.0) * smoothstep(0.45, 0.85, bank) * 0.30 * thick;
+    float low = (world.y < -0.02 && U.place3.z > 0.5 ? 0.0 : 1.0) * exp(-max(world.y, 0.0) * 4.0) * smoothstep(0.45, 0.85, bank) * 0.30 * thick;
     // Distance beyond the middle of the view.
     float focus = min(ro.y / max(column(U.cameraToWorld, 2).y, 0.05), 60.0);
     float far = max(distance2 - focus * mix(1.12, 0.10, U.hero.x), 0.0);
@@ -390,6 +584,19 @@ FN float3 addAir(float3 color, float3 world, WORLD_ARGS) {
     float above = U.hero.x * smoothstep(0.1, 2.6, world.y);
     float below = U.hero.x * (1.0 - smoothstep(0.0, 4.2, world.y)) * smoothstep(9.0, 30.0, distance2) * mix(0.55, 1.0, bank);
     color = mix(color, mist * (1.0 - 0.85 * above), clamp(low + haze + below * 0.9, 0.0, 0.985));
+
+    if (U.place3.z > 0.5) {
+        if (world.y < -0.02) {
+            if (isIce(WORLD_PASS)) {
+                // Black water swallows the red first.
+                color = color * exp(float3(0.30, 0.20, 0.16) * world.y) * float3(1.15, 1.10, 1.15) + U.place.rgb * 0.05;
+            } else if (!isWater(WORLD_PASS)) {
+                // Everything that hangs down fades into the abyss.
+                color = mix(color, abyss(ro, d, WORLD_PASS), 1.0 - exp((world.y + 0.02) * 2.0 / max(U.place.w, 0.5)));
+            }
+        }
+        if (hasShaft(WORLD_PASS)) { color += sunColor(WORLD_PASS) * 0.020 * shaftAlong(ro, d, distance2, WORLD_PASS); }
+    }
 
     // The edges of the view sink into still darkness.
     float2 place = abs(screenPlace(world, WORLD_PASS)) * float2(0.88, 0.93);
@@ -403,7 +610,8 @@ FN float3 addAir(float3 color, float3 world, WORLD_ARGS) {
     color = mix(color, mist, last);
     // On the winning screen the smoke stays behind the fighters and off the last ring.
     float clear2 = max(smoothstep(0.02, 0.15, world.y), 1.0 - smoothstep(U.capture.z + 0.6, U.capture.z + 2.2, length(world.xz - U.capture.xy)));
-    color = mix(addSmoke(color, screenPlace(world, WORLD_PASS), WORLD_PASS), color, 0.9 * U.access.w * clear2);
+    // Smoke rises behind the field, never over what stands on it.
+    color = mix(addSmoke(color, screenPlace(world, WORLD_PASS), WORLD_PASS), color, max(0.9 * U.access.w * clear2, 1.0 - smoothstep(0.0, 1.5, beyondField(world.xz, WORLD_PASS))));
     return hushed(color, world.xz, WORLD_PASS);
 }
 
@@ -411,6 +619,16 @@ FN float3 shadeSky(float2 pixel, WORLD_ARGS) {
     float2 ndc = (pixel / U.lens.zw * 2.0 - 1.0) * float2(1.0, -1.0);
     float3 d = normalize(column(U.cameraToWorld, 0) * ndc.x * U.lens.x * U.lens.y
         + column(U.cameraToWorld, 1) * ndc.y * U.lens.x - column(U.cameraToWorld, 2));
+    if (U.place3.z > 0.5 && d.y < -0.03) {
+        float3 ro = eye(WORLD_PASS);
+        float2 floor2 = ro.xz - d.xz * ro.y / d.y;
+        // Where the floor covers this for certain, nothing needs to be worked out. Lips are chipped up to a quarter of a square.
+        if (!isIce(WORLD_PASS) && !isVoid(int2(floor(floor2 + float2(0.24, 0.24))), WORLD_PASS) && !isVoid(int2(floor(floor2 + float2(0.76, 0.24))), WORLD_PASS)
+            && !isVoid(int2(floor(floor2 + float2(0.24, 0.76))), WORLD_PASS) && !isVoid(int2(floor(floor2 + float2(0.76, 0.76))), WORLD_PASS)) { return float3(0.0); }
+        float3 deep = abyss(ro, d, WORLD_PASS);
+        if (hasShaft(WORLD_PASS)) { deep += sunColor(WORLD_PASS) * 0.020 * shaftAlong(ro, d, 60.0, WORLD_PASS); }
+        return hushed(addSmoke(deep, ndc, WORLD_PASS), float2(99.0), WORLD_PASS);
+    }
     float3 cloud = skyImage(d, 0.0, WORLD_PASS);
     float thick = dot(cloud, float3(0.3, 0.6, 0.1));
     // On the title screen only the undersides over the fire can be seen.
@@ -501,7 +719,7 @@ FN float3 nearbyLight(float3 p, float3 n, int2 own, OUT(float) open, WORLD_ARGS)
             if (cell.x == own.x && cell.y == own.y) { continue; }
             float4 a = CELL_A(cell);
             int kind = int(a.x + 0.5);
-            if (kind == 0) { continue; }
+            if (kind == 0 || kind == 4) { continue; }
             float2 flat2 = float2(cell) - p.xz;
             float away = length(flat2);
             // Reaches zero before the next square out would come into play.
@@ -509,6 +727,11 @@ FN float3 nearbyLight(float3 p, float3 n, int2 own, OUT(float) open, WORLD_ARGS)
             window *= window;
             open *= 1.0 - (kind == 3 ? 0.70 : 0.52) * a.y * exp(-max(away - 0.10, 0.0) * 4.5) * window * exp(-p.y * 2.0);
             if (kind == 3) { continue; }
+            if (kind == 5) {
+                // The gold in the fallen lights only his own slab.
+                light += float3(1.0, 0.60, 0.20) * a.y * window * (0.10 + 0.25 * a.w) * exp(-max(p.y, 0.0) * 2.0);
+                continue;
+            }
             float living = a.y * (1.0 - a.z);
             float4 b = CELL_B(cell);
             living *= 1.0 + min(b.z, 0.0);
@@ -536,7 +759,7 @@ FN float3 nearbyLight(float3 p, float3 n, int2 own, OUT(float) open, WORLD_ARGS)
     float fight = battle(WORLD_PASS);
     if (fight > 0.0) {
         // The fire beyond the top of the view catches every edge that faces it.
-        light += fight * float3(1.0, 0.24, 0.055) * 0.42 * clamp(dot(n, float3(0.0, 0.12, -0.99)), 0.0, 1.0);
+        light += fight * (U.place3.z > 0.5 ? U.place5.rgb * 1.9 : float3(1.0, 0.24, 0.055) * 0.42) * clamp(dot(n, float3(0.0, 0.12, -0.99)), 0.0, 1.0);
     }
     if (U.hero.x > 0.0) {
         // The fire stands behind the giant, so whoever faces it is a dark shape with a burning edge.
@@ -559,6 +782,12 @@ FN float sunPool(float2 at, WORLD_ARGS) {
     float2 beam = normalize(float2(-U.sun.z, U.sun.x) + 0.0001);
     // Stretched along the light, so the pools read as shafts.
     float2 p = float2(dot(at, beam) * 0.26 + drift + 2.2, dot(at, float2(beam.y, -beam.x)) * 0.085 + 0.4);
+    if (hasShaft(WORLD_PASS)) {
+        // Light falls through the broken roof in one place.
+        float2 across = at - float2(U.place6.x + 0.4, U.place6.y - 0.8);
+        float away = length(across) + 1.1 * (noise2(at * 0.9 + 3.0) - 0.5);
+        return mix(0.34, 1.75, smoothstep(3.3, 1.5, away));
+    }
     float gap = noise2(p) * 0.78 + noise2(p * 2.7 + 4.0) * 0.22;
     return mix(0.30, 1.45, smoothstep(0.34, 0.66, gap)) * (1.0 - U.hero.x) + U.hero.x;
 }
@@ -610,6 +839,11 @@ FN float3 lightSurface(Surface s, float3 world, float shadow, float3 local, WORL
     // Sky: a wide soft light from above, and its reflection.
     float3 fill = (skyTint(WORLD_PASS) * (0.40 + 0.34 * s.normal.y) + sunColor(WORLD_PASS) * 0.030) * (1.0 - 0.92 * U.hero.x);
     fill += mix(skyTint(WORLD_PASS) * 0.75 + U.mood.xyz * 0.25, U.mood.xyz * 0.62, 0.6 * fight) * s.front * nv * (1.0 - 0.96 * U.hero.x);
+    if (U.place3.z > 0.5 && U.place2.z + U.place4.w > 0.0) {
+        // Light from the abyss finds undersides, and whatever hangs over the edge.
+        float under = 0.5 - 0.5 * s.normal.y;
+        fill += (U.place4.rgb * U.place2.z + float3(0.62, 0.74, 1.0) * 0.55 * U.place4.w) * under * (world.y < -0.02 ? 1.6 : 0.8 * exp(-world.y * 1.2));
+    }
     color += (base + f0 * 0.22 * s.metal) * fill * s.occlusion * dusk;
     float4 r = rough * float4(-1.0, -0.0275, -0.572, 0.022) + float4(1.0, 0.0425, 1.04, -0.04);
     float bent = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
@@ -711,6 +945,11 @@ FN UnitPoint placeProp(float3 position, float2 normal, float2 tangent, float2 uv
     float3 p = position;
     float3 n = unpackOctahedral(normal);
     float3 t = unpackOctahedral(tangent);
+    if (pose.w < 0.0) {
+        // A mirror image in still water: a negative size turns it inside out.
+        n = -n;
+        t = -t;
+    }
     if (pose.x != 0.0 || pose.y != 0.0) {
         // Flying pieces tumble: round their own x, then round their own z.
         p = tumbled(p, pose.xy);
@@ -817,12 +1056,15 @@ FN float4 shadeUnit(UnitPoint p, SURFACE_ARGS) {
         float heat = color.a * (0.62 + 0.55 * flow) * breath * (1.0 + 0.18 * bright + 0.8 * flash);
         // The title's giant is seen so large that his throat needs shades, not one white patch.
         heat *= 1.0 - U.hero.x * 0.42 * smoothstep(0.45, 1.0, heat);
+        // Under the ice he sleeps: his fire is out until he looks up.
+        if (p.look.x > 4.5) { heat *= mix(0.12, 2.1, bright); }
         s.emission += molten(heat) * 2.9 * living * (1.0 - sunk);
         // A dark hide on dark mud needs an edge: firelight from the side the sun doesn't reach.
         // Lords in the dark (0.92) keep part of it. The title's giant (1) is a plain black shape before the fire.
         float dark = clamp((1.0 - U.hero.x) * 12.5, 0.0, 1.0);
+        float cold = p.look.x > 4.5 ? 1.0 : 0.0;
         float lee = clamp(0.60 - dot(s.normal, U.sun.xyz), 0.0, 1.0) * max(1.0 - U.hero.x, 0.62 * dark);
-        s.emission += float3(1.0, 0.36, 0.11) * max(living, 0.6 * resting) * rim * rim * rim * (0.08 + 0.95 * lee) * (0.4 + 0.6 * orm.x);
+        s.emission += mix(float3(1.0, 0.36, 0.11), float3(0.16, 0.30, 0.38), cold) * max(living, 0.6 * resting) * rim * rim * rim * (0.08 + 0.95 * lee) * (0.4 + 0.6 * orm.x);
     }
 
     if (stone > 0.0) {
@@ -845,6 +1087,18 @@ FN float4 shadeUnit(UnitPoint p, SURFACE_ARGS) {
         s.rough = mix(s.rough, 0.93, stone);
         s.metal *= living;
         s.front *= 1.0 - (isVigil ? 0.60 : 0.45) * stone;
+        if (p.state.z > 1.5) {
+            // One of the fallen, from 2 when free to 3 when held: gold runs in his cracks, and a glint climbs through it now and then.
+            float bent = noise3(p.local * 3.1 + p.look.y * 11.0) - 0.5 + 0.16 * (noise3(p.local * 11.0) - 0.5);
+            float seam = smoothstep(0.048, 0.022, abs(bent));
+            float bed = smoothstep(0.12, 0.03, abs(bent));
+            float climb = fract(U.time.x * 0.11 * still + p.look.y) * 2.4 - 0.4;
+            float glint = exp(-(p.local.y - climb) * (p.local.y - climb) * 22.0) * still;
+            s.albedo = mix(s.albedo * (0.62 - 0.30 * bed), float3(0.95, 0.60, 0.22), seam);
+            s.metal = mix(s.metal, 0.9, seam);
+            s.rough = mix(s.rough, 0.35, seam);
+            s.emission += float3(1.0, 0.56, 0.17) * (seam * (1.5 + 2.6 * glint) + 0.05 * bed) * (p.state.z - 1.0);
+        }
         if (U.access.y > 0.5) {
             // Without colour to go by, the dead still carry their force's pattern.
             float band = isVigil ? step(0.5, fract(p.local.y * 7.0)) : step(0.5, fract((p.local.x + p.local.y + p.local.z) * 5.0));
@@ -919,6 +1173,8 @@ FN float4 shadeSpectre(UnitPoint p, WORLD_ARGS) {
 
 // What a capture has done to the floor at a point.
 struct Ground {
+    // How far the newest capture has come here, 0…1.
+    float reveal;
     // How far each force's territory has taken over here, 0…1.
     float2 held;
     // Distance to each force's border.
@@ -1000,6 +1256,7 @@ FN Ground readGround(float2 p, WORLD_ARGS) {
             if ((bits & 128) != 0) { nearLine(q, float2(-1.0, 1.0), shown, nearEmber, wayEmber, acrossEmber); }
         }
     }
+    ground.reveal = reveal;
     ground.border = float2(nearOnyx, nearEmber);
     ground.within = float2(0.0);
     // Further away, a border is too faint for it to matter.
@@ -1050,23 +1307,101 @@ FN GroundPoint placeGround(int vertexIndex, WORLD_ARGS) {
     return point;
 }
 
-// One link between neighbours, for each force: a smooth line, or a jagged seam with breaks.
-FN void addLink(float strength, float away, float crooked, float whole, float width, INOUT(float) vigil, INOUT(float) brood) {
-    if (strength > 0.0) {
+// One link between neighbours, for each force: a smooth line, or a jagged seam with breaks. Past 1 it only would
+// form: then it is a row of short strokes, and counts into `wish`, above 0 for the Vigil and below for the Brood.
+FN void addLink(float strength, float away, float along, float crooked, float whole, float width, INOUT(float) vigil, INOUT(float) brood, INOUT(float) wish) {
+    if (abs(strength) > 1.0) {
+        float stroke = clamp((0.30 - abs(fract(along * 6.0) - 0.5)) / (width * 6.0) + 0.5, 0.0, 1.0);
+        float drawn = (abs(strength) - 1.0) * stroke * hairline(away, 0.012, width);
+        if (drawn > abs(wish)) { wish = strength > 0.0 ? drawn : -drawn; }
+    } else if (strength > 0.0) {
         vigil = max(vigil, strength * hairline(away, 0.010, width));
     } else if (strength < 0.0) {
         brood = max(brood, -strength * whole * hairline(abs(away - crooked), 0.013, width));
     }
 }
 
-FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
+// Cracks that run from the middle of a slab to its joints: 1 in a crack. `open2` widens them.
+FN float slabCrack(float2 local, float2 cell, float open2, float width) {
+    float away = length(local);
+    float turn = ATAN2(local.y, local.x) * 0.1591549 + 0.11 * (noise2(local * 7.0 + cell * 3.0) - 0.5);
+    float spokes = fract(turn + hash1(cell + 1.7)) * 6.0;
+    float spoke = floor(spokes);
+    float lean = 0.30 + 0.40 * hash1(cell * 1.3 + spoke);
+    float gap = abs(fract(spokes) - lean) * 1.0471976 * away;
+    float ring = abs(away - 0.21 - 0.10 * (noise2(local * 6.0 + cell) - 0.5)) + 0.20 * step(0.55, hash1(cell + spoke * 2.1));
+    float thin = (0.006 + 0.022 * open2) * (0.5 + noise2(local * 13.0 + cell));
+    return max(clamp((thin - gap) / width + 0.5, 0.0, 1.0), clamp((thin * 0.7 - ring) / width + 0.5, 0.0, 1.0)) * smoothstep(0.0, 0.05, away);
+}
+
+// Turns a direction of a slab's own space as the slab lies: its yaw, then the tumble of placeProp.
+FN float3 asItLies(float3 v, float3 angles) {
+    if (angles.x == 0.0 && angles.y == 0.0 && angles.z == 0.0) { return v; }
+    float3 q = tumbled(v, angles.yz);
+    float s = sin(angles.x);
+    float c = cos(angles.x);
+    return float3(q.x * c + q.z * s, q.y, q.z * c - q.x * s);
+}
+
+// Below the edge: a course of dressed stone, then torn rock. `at` is the place in the field, `n` the side's
+// direction and `broken` 1 on the fresh face of a chip. A falling slab lies somewhere else, at `world`, turned by `angles`.
+FN float3 shadeSide(float3 at, float3 n, float broken, float3 world, float3 angles, SURFACE_ARGS) {
+    if (isIce(WORLD_PASS)) {
+        // Light sinks into the edge of the ice and turns green.
+        float deep = clamp(-at.y / max(U.place2.w, 0.1), 0.0, 1.0);
+        float grain = noise2(float2(at.x + at.z, at.y * 0.4) * 7.0);
+        float3 body = mix(float3(0.22, 0.40, 0.44), float3(0.030, 0.085, 0.105), sqrt(deep)) * (0.75 + 0.5 * grain);
+        float3 ice = body * (skyTint(WORLD_PASS) * 0.55 + sunColor(WORLD_PASS) * 0.05) + float3(0.42, 0.52, 0.56) * smoothstep(-0.05, 0.0, at.y) * 0.45;
+        return hushed(ice, world.xz, WORLD_PASS);
+    }
+    bool isAcross = abs(n.x) > abs(n.z);
+    float along = isAcross ? at.z : at.x;
+    float2 lot = floor(at.xz + n.xz * -0.02 + 0.5);
+    float2 uv = float2(along + 0.5, at.y * 0.9 + 0.3 * hash1(lot)) / 5.0;
+    float4 rock = SAMPLE(colorMap, uv);
+    float3 bump = SAMPLE(normalMap, uv).xyz * 2.0 - 1.0;
+    // Two blocks to a square in the first course.
+    float dressed = smoothstep(-0.44, -0.38, at.y);
+    float shift = hash1(lot + 4.0) * 0.5;
+    float block = fract(along * 2.0 + shift);
+    float mortar = dressed * smoothstep(0.045, 0.0, min(block, 1.0 - block) * 0.5) + smoothstep(0.035, 0.0, abs(at.y + 0.41));
+    float3 side = isAcross ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0);
+    float3 torn = slopeNoise(float2(along * 2.6 + lot.x, at.y * 1.9 + lot.y));
+    Surface s;
+    float3 local = n + side * (bump.x * 1.1 - torn.y * 0.34 * (1.0 - dressed)) + float3(0.0, 1.0, 0.0) * (bump.y * 1.1 - torn.z * 0.30 * (1.0 - dressed) + 0.9 * broken);
+    s.normal = asItLies(normalize(local), angles);
+    float tone = mix(0.62 + 0.45 * torn.x, 0.72 + 0.42 * hash1(float2(floor(along * 2.0 + shift), lot.x + lot.y)), dressed);
+    float grey = dot(rock.rgb, float3(0.30, 0.59, 0.11));
+    s.albedo = mix(rock.rgb, float3(grey) * float3(1.0, 0.99, 0.96), 0.45) * tone * (1.0 - 0.65 * min(mortar, 1.0)) * mix(1.0, 1.35, broken);
+    s.rough = 0.85;
+    s.metal = 0.0;
+    s.occlusion = mix(0.62, 0.92, max(dressed, broken));
+    s.front = 1.7;
+    s.emission = float3(0.0);
+    if (isWater(WORLD_PASS)) {
+        // Wet and dark where the water has been.
+        float tide = smoothstep(0.30, 0.0, at.y + U.place.w - 0.10 * torn.x);
+        s.albedo *= 1.0 - 0.60 * tide;
+        s.rough = mix(s.rough, 0.25, tide);
+    }
+    if (U.place3.x > 0.0 && n.z > 0.5 && world.y > -0.6) {
+        // The light of the turn spills over the near rim.
+        s.emission += GILT * U.place3.x * 0.10 * s.albedo * 6.0 * exp(at.y * 7.0);
+    }
+    float open;
+    float3 glow = nearbyLight(float3(world.x, max(world.y, 0.0) + 0.05, world.z) - n * 0.2, normalize(s.normal + float3(0.0, 0.7, 0.0)), int2(1 << 20, 0), open, WORLD_PASS) * exp(min(world.y, 0.0) * 1.8);
+    return addAir(lightSurface(s, world, sunShadow(world, s.normal, WORLD_PASS), glow, WORLD_PASS), world, WORLD_PASS);
+}
+
+// The floor of the field, stone or ice. `spot` is the place in the field: a falling slab has left it, and lies at
+// `p.world`, turned by `angles`. `lip` is the nearest edge: how far, and which way.
+FN float4 shadeFloor(GroundPoint p, float2 spot, float3 angles, float3 lip, GROUND_ARGS) {
     float3 ro = eye(WORLD_PASS);
     float3 to = p.world - ro;
     float distance2 = length(to);
     float width = distance2 * 2.0 * U.lens.x / U.lens.w;
 
     // The ground of a turning box turns with it.
-    float2 spot = p.world.xz;
     float pit = 0.0;
     if (U.twist.w > 0.5) {
         float2 back = turned(spot - U.twist.xy, -U.twist.z);
@@ -1093,7 +1428,7 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
     float3 mudSurface = SAMPLE(mudOrm, askew / 4.3).xyz;
 
     Ground ground = readGround(spot, WORLD_PASS);
-    if (isInTwist(p.world.xz, WORLD_PASS) && pit > 0.99) { ground.held = float2(0.0); }
+    if (isInTwist(spot, WORLD_PASS) && pit > 0.99) { ground.held = float2(0.0); }
     float vigil = ground.held.x;
     float brood = ground.held.y;
 
@@ -1102,6 +1437,11 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
     float drowned = smoothstep(0.34, 0.74, broad * 0.68 + middle2 * 0.32);
     // Mud fills the joints first, then climbs over the slabs. The Vigil's ground is swept clean.
     float level = mix(0.18, 1.02, drowned) * (1.0 - vigil) + 0.10 * brood;
+    bool isPlace = U.place3.z > 0.5;
+    bool isFrozen = isIce(WORLD_PASS);
+    bool isWet = isPlace && U.place2.x > 1.5;
+    // High over the abyss the wind keeps the stone cleaner, most of all along the edge.
+    if (isPlace) { level = level * 0.62 - 0.30 * smoothstep(0.55, 0.0, lip.x); }
     float cover = smoothstep(-0.10, 0.14, level + (mud.a - 0.5) * 0.30 - slab.a);
     float height = mix(slab.a, max(level, slab.a * 0.6) + (mud.a - 0.5) * 0.25, cover);
 
@@ -1128,6 +1468,13 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
     s.front = 1.25;
     s.emission = float3(0.0);
 
+    if (isPlace) {
+        // Each place gives its stone its own colour through the light, so the stone itself is grey.
+        s.albedo = mix(s.albedo, float3(dot(s.albedo, float3(0.30, 0.59, 0.11))) * float3(1.0, 1.0, 0.98), 0.78);
+        // Lips are worn pale.
+        s.albedo *= 1.0 + 0.45 * smoothstep(0.07, 0.0, lip.x) * (1.0 - cover);
+    }
+
     // From far off the ground steps back, so that the signs on it carry the game.
     float map = U.hero.z;
     s.albedo = mix(s.albedo, float3(0.056, 0.053, 0.050), 0.65 * map);
@@ -1146,10 +1493,12 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
 
     // Water stands in the low places and holds the sky.
     float wetness = smoothstep(0.52, 0.80, noise2(spot * 0.33 + 21.0) * 0.70 + noise2(spot * 1.3 + 5.0) * 0.30) * (1.0 - vigil) * (1.0 - brood);
+    if (isPlace) { wetness = isWet ? max(wetness, 0.42 + 0.55 * middle2) * (1.0 - vigil) * (1.0 - brood) : wetness * 0.55; }
     float water = smoothstep(0.0, 0.016 + width * 0.3, wetness * 0.70 - height * 0.64 + 0.05 * (noise2(spot * 5.0) - 0.5)) * (1.0 - 0.5 * seam);
-    float damp = smoothstep(0.0, 0.7, wetness);
+    if (isFrozen) { water = 0.0; }
+    float damp = isWet ? 0.85 : smoothstep(0.0, 0.7, wetness);
     s.albedo *= 1.0 - 0.55 * damp;
-    s.rough = mix(s.rough, s.rough * 0.55, damp);
+    s.rough = mix(s.rough, s.rough * (isWet ? 0.38 : 0.55), damp);
 
     // A worn metal stud where joints meet.
     float stud = clamp((0.038 - studAway) / width + 0.5, 0.0, 1.0);
@@ -1166,8 +1515,47 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
         slope += away / max(length(away), 0.05) * ripple * 0.30;
     }
     float2 swell = slopeNoise(spot * 3.0 + U.time.x * 0.12 * (1.0 - U.time.z)).yz * 0.006;
+    if (U.place5.w > 1.5) {
+        // Rain: each drop leaves a ring that widens and fades.
+        float2 q = spot * 2.3;
+        float2 id = floor(q);
+        float age = fract(U.time.x * 0.8 * (1.0 - U.time.z) + hash1(id + 0.7));
+        float2 off2 = q - id - 0.25 - 0.5 * hash2(id + 3.0);
+        float ring = length(off2) - age * 0.42;
+        swell += off2 / max(length(off2), 0.05) * exp(-ring * ring * 900.0) * (1.0 - age) * 0.35 * smoothstep(0.03, 0.008, width);
+    }
     slope = mix(slope, swell, water);
-    s.normal = normalize(float3(slope.x, 1.0, slope.y));
+    float clearIce = 1.0;
+    if (isFrozen) {
+        // Black ice under blown snow: clear where the wind has swept it.
+        float2 q = spot * 0.80 + (float2(noise2(spot * 2.3), noise2(spot * 2.5 + 30.0)) - 0.5) * 0.42;
+        float2 base = floor(q);
+        float first = 9.0;
+        float second = 9.0;
+        for (int i = 0; i < 9; i++) {
+            float2 id = base + float2(float(i % 3 - 1), float(i / 3 - 1));
+            float away = length(id + 0.15 + 0.7 * hash2(id) - q);
+            if (away < first) {
+                second = first;
+                first = away;
+            } else {
+                second = min(second, away);
+            }
+        }
+        float split = second - first;
+        float fine = abs(noise2(spot * 3.0 + 11.0) - 0.5);
+        float line = smoothstep(0.010 + width, 0.0, split) * (0.35 + 0.65 * middle2) + 0.10 * smoothstep(0.020, 0.0, fine) + 0.12 * smoothstep(0.30, 0.0, split) * middle2;
+        float blown = noise2(spot * float2(0.34, 0.80) + 5.0) * 0.62 + noise2(spot * float2(1.1, 2.3) + 2.0) * 0.38;
+        float snow = smoothstep(0.62, 0.92, blown + 0.24 * (mud.a - 0.5) + 0.36 * smoothstep(0.50, 0.0, lip.x) + 0.10 * brood) * (1.0 - 0.75 * vigil);
+        // His breath keeps the middle clear.
+        snow *= smoothstep(0.9, 2.6, length(spot - U.place6.xy));
+        s.albedo = mix(float3(0.012, 0.024, 0.030), float3(0.27, 0.32, 0.35) * (1.0 - 0.4 * groove), clamp(line * 0.42 + snow, 0.0, 1.0));
+        s.rough = mix(0.14, 0.92, snow);
+        s.occlusion = 1.0;
+        slope = mix(slope * 0.05, slope * 0.8, snow);
+        clearIce = 1.0 - clamp(0.07 + snow + line * 0.40, 0.0, 1.0);
+    }
+    s.normal = asItLies(normalize(float3(slope.x, 1.0, slope.y)), angles);
     s.rough = mix(s.rough, 0.05, water);
     s.rough = mix(s.rough, max(s.rough, 0.88), U.access.w * (1.0 - water));
     s.albedo *= 1.0 - 0.72 * water;
@@ -1179,11 +1567,34 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
         s.rough = mix(s.rough, 0.55, vigil * (1.0 - stud));
     }
 
+    float4 mark = isPlace ? MARK(int2(cell)) : float4(0.0);
+    if (mark.y != 0.0) {
+        // Cracked: dark where the ground is about to go, and lit from below where a fighter would be taken.
+        float open2 = abs(mark.y);
+        float crack = slabCrack(local, cell, open2, width) * smoothstep(0.0, 0.25, open2);
+        s.albedo *= (1.0 - 0.92 * crack) * (1.0 - (mark.y > 0.0 ? 0.40 : 0.25) * open2);
+        clearIce *= 1.0 - crack;
+        if (mark.y > 0.0) {
+            // In the light of whoever would take him. The slab's edge breaks into teeth as well.
+            bool byBrood = U.place3.x >= U.place3.y;
+            float bite = abs(fract((off.x > off.y ? local.y : local.x) * 5.0) - 0.5);
+            float teeth = clamp((max(off.x, off.y) - 0.385 - 0.13 * bite) / width + 0.5, 0.0, 1.0) * step(max(off.x, off.y), 0.475);
+            s.emission += (byBrood ? molten(0.78) : GILT * 1.1) * max(crack * 0.95, teeth * 0.55) * mark.y;
+        } else {
+            s.albedo *= 1.0 - 0.7 * open2 * smoothstep(0.07, 0.0, joint);
+        }
+    }
+    if (isPlace && int(U.place2.y + 0.5) == 3) {
+        // Ground over a fire: some joints glow a dull red, never as bright as a sign.
+        float draught = smoothstep(0.46, 0.80, noise2(spot * 0.75 + float2(0.0, U.time.x * 0.10 * (1.0 - U.time.z))) + 0.25 * smoothstep(0.8, 0.0, lip.x));
+        s.emission += U.place4.rgb * U.place2.z * draught * (0.55 * smoothstep(0.030, 0.0, joint) + 0.05 * exp(-joint * 14.0)) * (1.0 - 0.7 * cover) * (1.0 - vigil);
+    }
+
     float open;
     int2 nowhere = int2(1 << 20, 0);
     float3 local2 = nearbyLight(float3(p.world.x, 0.0, p.world.z), s.normal, nowhere, open, WORLD_PASS);
     s.occlusion *= open;
-    float shadow = sunShadow(p.world, float3(0.0, 1.0, 0.0), WORLD_PASS);
+    float shadow = sunShadow(p.world, asItLies(float3(0.0, 1.0, 0.0), angles), WORLD_PASS);
 
     // Marks and light that belong to the fighters standing here.
     float3 haze = float3(0.0);
@@ -1216,6 +1627,23 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
         float around = 0.86 + 0.40 * sin(turnAngle + 2.4);
         s.emission += GILT * ring * loud * around * (1.75 + 5.0 * b.y);
         haze += GILT * loud * inside2 * 0.13 * exp(-abs(middleAway - 0.400) * 20.0);
+    }
+    if (kind == 5) {
+        // The fallen stand on a thin square of gold, set on its corner: no fighter's sign looks like it.
+        float around2 = (off.x + off.y) * 0.7071;
+        float gem = hairline(abs(around2 - 0.315), 0.0085 + 0.0050 * a.w, width);
+        float inner2 = hairline(abs(around2 - 0.268), 0.0040, width) * 0.6;
+        s.emission += float3(1.0, 0.56, 0.17) * max(gem, inner2) * a.y * (1.35 + 1.3 * a.w);
+        haze += float3(1.0, 0.56, 0.17) * a.y * inside2 * (0.045 + 0.06 * a.w) * exp(-abs(around2 - 0.315) * 16.0);
+    }
+    if (mark.z > 0.0 && kind < 3) {
+        // Threatened: six notches close in on his sign, in the light of whoever threatens him.
+        float beat = 0.80 + 0.20 * sin(U.time.x * 3.0) * (1.0 - U.time.z);
+        float third = abs(fract(turnAngle * 0.9549297 + 0.5) - 0.5) * 1.0471976 * middleAway;
+        float notch = clamp((0.030 + (middleAway - 0.33) * 0.42 - third) / width + 0.5, 0.0, 1.0)
+            * clamp((middleAway - 0.33) / width + 0.5, 0.0, 1.0) * clamp((0.475 - middleAway) / width + 0.5, 0.0, 1.0);
+        s.albedo *= 1.0 - 0.6 * notch * mark.z;
+        s.emission += (kind == 1 ? molten(0.95) * 1.1 : GILT * 1.9) * notch * mark.z * beat;
     }
     if (kind == 2 && living > 0.0) {
         // Scorched ground in a broken crown of fire: as large as a soldier's ring, never as smooth.
@@ -1265,7 +1693,8 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
         float flow = noise2(spot * 1.25 + float2(U.time.x * 0.07, 3.0) * (1.0 - U.time.z));
         float gap = 0.012 + 0.080 * smoothstep(0.30, 0.75, flow);
         float2 rock = (hash2(plate + 9.0) - 0.5) * 0.55;
-        float3 tilted = normalize(float3(slope.x * 1.2 + rock.x, 1.0, slope.y * 1.2 + rock.y));
+        float3 tilted = asItLies(normalize(float3(slope.x * 1.2 + rock.x, 1.0, slope.y * 1.2 + rock.y)), angles);
+        clearIce *= 1.0 - brood;
         s.normal = normalize(mix(s.normal, tilted, brood));
         s.albedo = mix(s.albedo, s.albedo * 0.30 + 0.004, brood * (1.0 - 0.6 * seam));
         s.rough = mix(s.rough, 0.62, brood);
@@ -1298,7 +1727,7 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
         for (int i = 0; i < 9; i++) {
             int2 spot2 = int2(floor(p.world.xz + 0.5)) + int2(i % 3 - 1, i / 3 - 1);
             float4 who = CELL_A(spot2);
-            if (who.x < 0.5 || who.y < 0.1) { continue; }
+            if (who.x < 0.5 || who.x > 3.5 || who.y < 0.1) { continue; }
             float2 q = float2(spot2) - p.world.xz + (float2(noise2(spot * 9.0), noise2(spot * 9.0 + 20.0)) - 0.5) * 0.09;
             float along = clamp(dot(q, away), 0.0, 1.05 * lean2);
             float height2 = along / max(lean2, 0.01);
@@ -1319,19 +1748,21 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
     float4 right2 = LINKS(corner2 + int2(1, 0));
     float smoothLink = 0.0;
     float brokenLink = 0.0;
+    float wish = 0.0;
     float crooked = 0.055 * (noise2(spot * 11.0) - 0.4);
     float whole = smoothstep(0.30, 0.42, noise2(spot * 6.0 + 40.0));
-    addLink(here.x, f.y, crooked, whole, width, smoothLink, brokenLink);
-    addLink(below2.x, 1.0 - f.y, crooked, whole, width, smoothLink, brokenLink);
-    addLink(here.y, f.x, crooked, whole, width, smoothLink, brokenLink);
-    addLink(right2.y, 1.0 - f.x, crooked, whole, width, smoothLink, brokenLink);
-    addLink(here.z, abs(f.x - f.y) * 0.7071, crooked, whole, width, smoothLink, brokenLink);
-    addLink(right2.w, abs(1.0 - f.x - f.y) * 0.7071, crooked, whole, width, smoothLink, brokenLink);
+    addLink(here.x, f.y, f.x, crooked, whole, width, smoothLink, brokenLink, wish);
+    addLink(below2.x, 1.0 - f.y, f.x, crooked, whole, width, smoothLink, brokenLink, wish);
+    addLink(here.y, f.x, f.y, crooked, whole, width, smoothLink, brokenLink, wish);
+    addLink(right2.y, 1.0 - f.x, f.y, crooked, whole, width, smoothLink, brokenLink, wish);
+    addLink(here.z, abs(f.x - f.y) * 0.7071, f.x * 1.4142, crooked, whole, width, smoothLink, brokenLink, wish);
+    addLink(right2.w, abs(1.0 - f.x - f.y) * 0.7071, f.x * 1.4142, crooked, whole, width, smoothLink, brokenLink, wish);
     float between = smoothstep(0.395, 0.415, middleAway) * (1.0 + min(b.z, 0.0));
     color = mix(color, GILT * 0.95, smoothLink * between);
     color = mix(color, molten(0.80) * 0.62, brokenLink * between);
+    if (wish != 0.0) { color = mix(color, wish > 0.0 ? GILT * 1.25 : molten(0.85) * 0.85, abs(wish) * smoothstep(0.24, 0.30, middleAway)); }
 
-    if (map > 0.0 && living > 0.0) {
+    if (map > 0.0 && living > 0.0 && kind < 3) {
         // Seen from far off: a pale disc with a dark heart, or a black one in a torn crown of fire.
         // One is lighter than the ground and one is darker, so they differ without colour too.
         float disc = clamp((0.44 - middleAway) / width + 0.5, 0.0, 1.0) * living * map;
@@ -1347,12 +1778,37 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
     // Captures that touch are one region: what parts them is only a trace.
     float2 edge2 = float2(1.0) - 0.80 * ground.within;
     float wire = hairline(ground.border.x, 0.032, width) * edge2.x;
-    color = mix(color, GILT * 2.7, wire);
+    float seamAway = ground.border.y;
+    if (lip.x < 0.5) {
+        // Where a ring leans on the edge, the lip itself is part of it.
+        float rim = abs(lip.x - 0.050);
+        wire = max(wire, hairline(rim, 0.026, width) * vigil);
+        haze += GILT * 0.17 * exp(-rim * 15.0) * vigil;
+        seamAway = mix(seamAway, min(seamAway, rim), step(0.5, brood));
+        // Whose turn it is: the near rim holds a quiet line for the Vigil, the far rim a torn one for the Brood.
+        float isPit = CELL_A(int2(cell + floor(lip.yz * 1.2 + 0.5))).y;
+        float mine = U.place3.x * smoothstep(0.75, 0.95, lip.z) * (1.0 - isPit) * (1.0 - vigil);
+        float theirs = U.place3.y * smoothstep(0.75, 0.95, -lip.z) * (1.0 - isPit) * (1.0 - brood);
+        float swell3 = 0.85 + 0.15 * sin(U.time.x * 1.6) * (1.0 - U.time.z);
+        if (mine > 0.0) {
+            color = mix(color, GILT * 1.35, hairline(rim, 0.013, width) * mine * swell3);
+            haze += GILT * 0.075 * exp(-rim * 11.0) * mine * swell3;
+        }
+        if (theirs > 0.0) {
+            float tooth = abs(fract(spot.x * 4.5) * 2.0 - 1.0);
+            float torn = hairline(abs(lip.x - 0.045 - 0.075 * tooth), 0.016, width) * smoothstep(0.26, 0.36, noise2(spot * 3.7 + 11.0));
+            color = mix(color, molten(0.90) * 1.1, torn * theirs * swell3);
+            haze += EMBER * 0.16 * exp(-rim * 9.0) * theirs * swell3;
+        }
+    }
+    // The line is white-hot where it is being drawn, so a light runs round the ring as it closes.
+    float head = exp(-(ground.reveal - 0.16) * (ground.reveal - 0.16) * 46.0) * step(0.001, ground.reveal);
+    color = mix(color, GILT * 2.7 + float3(5.0, 4.2, 3.0) * head, wire);
     haze += GILT * edge2.x * (0.17 * exp(-ground.border.x * 15.0) + 0.030 * exp(-ground.border.x * 4.5));
     float wander = noise2(spot * 9.0 + U.time.x * 0.15 * (1.0 - U.time.z));
-    float molt = hairline(ground.border.y, 0.020 + 0.022 * wander, width) * edge2.y;
-    color = mix(color, molten(0.74 + 0.35 * wander) * 1.4, molt);
-    haze += EMBER * edge2.y * (0.30 * exp(-ground.border.y * 13.0) + 0.05 * exp(-ground.border.y * 4.5));
+    float molt = hairline(seamAway, 0.020 + 0.022 * wander, width) * edge2.y;
+    color = mix(color, molten(0.74 + 0.35 * wander) * 1.4 + molten(1.2) * 1.2 * head, molt);
+    haze += EMBER * edge2.y * (0.30 * exp(-seamAway * 13.0) + 0.05 * exp(-ground.border.y * 4.5));
     color += CORONA * 1.3 * ground.front.x + molten(0.90) * 0.40 * ground.front.y;
 
     if (b.x > 0.0) {
@@ -1375,6 +1831,13 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
         // The slab under the finger warms from its middle.
         color += float3(1.0, 0.86, 0.66) * stoneLight * slabFace * b.w * 0.16;
         color = mix(color, float3(1.0, 0.86, 0.66) * 1.1, hairline(abs(inner), 0.007 * bold, width) * b.w * 0.8);
+    }
+    if (mark.w > 0.0) {
+        // Refused: the slab is framed and struck through, so it is plain without its light.
+        float3 pale = float3(0.80, 0.86, 1.0);
+        float strike = hairline(abs(fract((local.x + local.y) * 3.0) - 0.5) * 0.2357, 0.010 * bold, width) * step(max(off.x, off.y), 0.40);
+        color += pale * stoneLight * slabFace * mark.w * 0.10;
+        color = mix(color, pale * 0.85, max(hairline(abs(inner), 0.012 * bold, width), strike * 0.75) * mark.w);
     }
     if (b.z > 0.0) {
         // Targets: the whole slab is lit and framed. Where few can be picked, heavy corners close in on it.
@@ -1408,7 +1871,171 @@ FN float3 shadeGround(GroundPoint p, GROUND_ARGS) {
     float buried = mix(1.0, 0.03, pit);
     // On the winning screen the light closes in on the last ring.
     buried *= 1.0 - 0.65 * U.access.w * smoothstep(U.capture.z + 0.5, U.capture.z + 1.7, length(p.world.xz - U.capture.xy));
-    return addAir(color * buried, p.world, WORLD_PASS) + hushed(haze * buried, p.world.xz, WORLD_PASS);
+    float solid = 1.0;
+    if (isFrozen) {
+        // Whatever is drawn or lit on clear ice hides the water below it.
+        float drawn = max(max(vigil * 0.42, seam * 0.75), max(max(wire, molt), max(smoothLink * between, brokenLink * between)));
+        solid = max(1.0 - clearIce, max(drawn, slabFace * max(max(b.z, 0.0), mark.w) * 0.35));
+        // Fighters throw no shadow on clear ice, but they darken it.
+        solid = max(solid, (1.0 - open) * 0.8);
+        color *= mix(1.0, solid, clearIce * 0.80);
+    }
+    float3 aired = addAir(color * buried, p.world, WORLD_PASS) + hushed(haze * buried, p.world.xz, WORLD_PASS);
+    return float4(aired, clamp(solid, 0.0, 1.0));
+}
+
+// Where a ray under the floor meets the side of a standing square.
+struct Strike {
+    // A place on that side. For a mirror image, the place it shows.
+    float3 at;
+    float3 normal;
+    // How much of the pixel it fills: 0 is a miss.
+    float cover;
+    // How far along the ray.
+    float reach;
+};
+
+// Goes from square to square. With `mirror` above 0 the ray has met water that deep, `from` is on the water, and the way on
+// leads through a mirrored world: what hangs down there is what stands above.
+FN Strike strikeSide(float3 from, float3 way, float mirror, float width, WORLD_ARGS) {
+    Strike hit;
+    hit.at = from;
+    hit.normal = float3(0.0, 0.0, 1.0);
+    hit.cover = 0.0;
+    hit.reach = 0.0;
+    float2 flat2 = float2(abs(way.x) < 0.0001 ? 0.0001 : way.x, abs(way.z) < 0.0001 ? 0.0001 : way.z);
+    float2 ahead = sign(flat2);
+    int2 cell = int2(floor(from.xz + 0.5));
+    bool isDeep = isWater(WORLD_PASS) && !isIce(WORLD_PASS);
+    float floor2 = isDeep ? U.place.w * (mirror > 0.0 ? 2.0 : 1.0) : U.place2.w * 1.45;
+    int steps = U.time.w < 0.5 ? 4 : 9;
+    for (int i = 0; i < steps; i++) {
+        float2 next = (float2(cell) + 0.5 * ahead - from.xz) / flat2;
+        bool isX = next.x < next.y;
+        float reach = isX ? next.x : next.y;
+        cell += isX ? int2(int(ahead.x), 0) : int2(0, int(ahead.y));
+        float y = from.y + way.y * reach;
+        if (y < -floor2) { break; }
+        if (isVoid(cell, WORLD_PASS)) { continue; }
+        float3 at = float3(from.x + way.x * reach, mirror > 0.0 ? -2.0 * mirror - y : y, from.z + way.z * reach);
+        float along = isX ? at.z : at.x;
+        float hang = 99.0;
+        if (isIce(WORLD_PASS)) {
+            hang = U.place2.w * (0.80 + 0.45 * noise2(float2(along * 3.0, float(cell.x + cell.y))));
+        } else if (!isDeep) {
+            // Rock torn off at different depths, in blocks.
+            float2 lot = float2(cell);
+            hang = U.place2.w * (0.50 + 0.36 * hash1(lot + 0.3) + 0.44 * noise2(at.xz * 2.1 + 5.0) + 0.16 * hash1(float2(floor(along * 4.0), lot.x + lot.y)));
+        }
+        float cover = clamp((hang + at.y) / width + 0.5, 0.0, 1.0);
+        if (cover <= 0.0) { continue; }
+        // Smooth the upright edge of a corner whose other face looks away.
+        float middle = isX ? float(cell.y) : float(cell.x);
+        float past = along - middle;
+        float outward = past > 0.0 ? 1.0 : -1.0;
+        if (outward * (isX ? way.z : way.x) > 0.0) {
+            int2 beside = cell + (isX ? int2(0, int(outward)) : int2(int(outward), 0));
+            if (isVoid(beside, WORLD_PASS)) { cover = min(cover, clamp((0.5 - abs(past)) / width, 0.0, 1.0)); }
+        }
+        hit.at = at;
+        hit.normal = isX ? float3(-ahead.x, 0.0, 0.0) : float3(0.0, 0.0, -ahead.y);
+        hit.cover = cover;
+        hit.reach = reach;
+        return hit;
+    }
+    return hit;
+}
+
+FN float depthAt(float3 world, WORLD_ARGS) {
+    float4 clip = U.viewProjection * float4(world, 1.0);
+    return clip.z / clip.w;
+}
+
+// The floor, and below its edge the sides of the slabs. Premultiplied: clear ice and the pixels along an edge let through
+// what lies behind them. An alpha below 0 means that nothing is here. `depth` is never nearer than the floor.
+FN float4 shadeGround(GroundPoint p, OUT(float) depth, GROUND_ARGS) {
+    depth = p.clip.z;
+    float3 noTurn = float3(0.0);
+    if (U.place3.z < 0.5) { return shadeFloor(p, p.world.xz, noTurn, float3(9.0, 0.0, 1.0), GROUND_PASS); }
+    float3 to = p.world - eye(WORLD_PASS);
+    float distance2 = length(to);
+    float3 way = to / distance2;
+    float width = distance2 * 2.0 * U.lens.x / U.lens.w;
+    int2 cell = int2(floor(p.world.xz + 0.5));
+
+    float2 f = p.world.xz - float2(cell);
+    float3 lip = float3(0.0, 0.0, 1.0);
+    float2 ahead = normalize(way.xz + 0.0001);
+    bool isGone = isVoid(cell, WORLD_PASS);
+    if (!isGone) {
+        lip = lipOf(f, int(MARK(cell).x + 0.5));
+        if (lip.x < 0.5) { lip.x -= isIce(WORLD_PASS) ? 0.10 * noise2(p.world.xz * 5.0) * noise2(p.world.xz * 1.7) : chipped(p.world.xz); }
+    }
+    // Along an edge that looks away, what broke off shows what lies behind.
+    float hidden = dot(ahead, lip.yz);
+    float pixel = width * mix(1.0, 1.0 / max(-way.y, 0.15), abs(hidden));
+
+    if (isGone || (hidden > 0.0 && lip.x < -0.5 * pixel)) {
+        Strike hit = strikeSide(p.world, way, 0.0, width, WORLD_PASS);
+        if (hit.cover > 0.0) {
+            depth = max(depth, depthAt(hit.at, WORLD_PASS));
+            return float4(shadeSide(hit.at, hit.normal, 0.0, hit.at, noTurn, SURFACE_PASS) * hit.cover, hit.cover);
+        }
+        if (isWater(WORLD_PASS) && !isIce(WORLD_PASS) && way.y < -0.05) {
+            // Down to the water, and on through the mirror.
+            float3 onWater = p.world + way * (U.place.w / -way.y);
+            float rough = U.place2.y > 3.5 ? 1.0 : 0.16;
+            float2 slope = slopeNoise(onWater.xz * float2(2.6, 4.2) + U.time.x * 0.35 * (1.0 - U.time.z)).yz * 0.05 * rough;
+            float3 bent = normalize(way + float3(slope.x, 0.0, slope.y));
+            Strike image = strikeSide(onWater, bent, U.place.w, width, WORLD_PASS);
+            if (image.cover > 0.0) {
+                float3 seen = shadeSide(image.at, image.normal, 0.0, image.at, noTurn, SURFACE_PASS);
+                float3 water = abyss(eye(WORLD_PASS), way, WORLD_PASS);
+                // The nearer to the water line, the clearer.
+                float clear2 = image.cover * mix(0.62, 0.34, rough) * smoothstep(1.4, 0.0, image.reach);
+                depth = max(depth, depthAt(onWater, WORLD_PASS));
+                return float4(mix(water, seen * 0.80, clear2), 1.0);
+            }
+        }
+        return float4(0.0, 0.0, 0.0, -1.0);
+    }
+
+    float cover = 1.0;
+    if (hidden > 0.0) {
+        cover = clamp(lip.x / pixel + 0.5, 0.0, 1.0);
+    } else if (lip.x < 0.0 && !isIce(WORLD_PASS)) {
+        // The fresh face of a chip, down to where the side begins.
+        float3 at = float3(p.world.x, lip.x * 0.9, p.world.z);
+        return float4(shadeSide(at, float3(lip.y, 0.0, lip.z), 1.0, at, noTurn, SURFACE_PASS), 1.0);
+    }
+    return shadeFloor(p, p.world.xz, noTurn, lip, GROUND_PASS) * cover;
+}
+
+// MARK: - Falling slabs
+
+// A square of the field that has broken loose. `state.xz` is the square it was; what the ground shows there, it carries along.
+FN UnitPoint placeSlab(float3 position, float2 normal, float2 tangent, float2 uv, float4 place, float4 pose,
+                       float4 state, float4 look, WORLD_ARGS) {
+    UnitPoint point = placeProp(position, normal, tangent, uv, place, pose, state, look, WORLD_PASS);
+    // It has no use for a tangent and the light around it, but for its own normal and how it lies.
+    point.tangent = float4(unpackOctahedral(normal), 1.0);
+    point.glow = float3(place.w, pose.x, pose.y);
+    point.local = position;
+    return point;
+}
+
+FN float4 shadeSlab(UnitPoint p, GROUND_ARGS) {
+    float cover = p.state.w >= 0.999 ? 1.0 : unitCoverage(p);
+    float3 at = float3(p.state.x + p.local.x, p.local.y, p.state.z + p.local.z);
+    float3 n = normalize(p.tangent.xyz);
+    if (n.y > 0.75 && p.local.y > -0.12) {
+        GroundPoint top;
+        top.clip = p.clip;
+        top.world = p.world;
+        return float4(shadeFloor(top, at.xz, p.glow, float3(9.0, 0.0, 1.0), GROUND_PASS).rgb, cover);
+    }
+    float3 flat3 = normalize(float3(n.x, 0.0, n.z) + float3(0.0001, 0.0, 0.0));
+    return float4(shadeSide(at, normalize(mix(flat3, n, 0.7)), smoothstep(-0.12, 0.0, p.local.y), p.world, p.glow, SURFACE_PASS), cover);
 }
 
 // MARK: - Ash, embers and sparks
@@ -1456,10 +2083,11 @@ FN SparkPoint placeSpark(int vertexIndex, int sparkIndex, WORLD_ARGS) {
         }
     } else {
         // Ash drifting down and embers drifting up, in a block of air that follows the view.
-        bool isEmber = other.y < U.mood2.w * 0.75 + 0.25 * U.hero.x;
+        int air = U.place3.z > 0.5 ? int(U.place5.w + 0.5) : 0;
+        bool isEmber = air == 0 && other.y < U.mood2.w * 0.75 + 0.25 * U.hero.x;
         float3 block = mix(float3(13.0, 4.5, 22.0), float3(9.0, 6.0, 13.0), U.hero.x);
-        float fall = isEmber ? 0.42 : -0.16;
-        float3 p = float3(seed.x, seed.y, other.x) * block + float3(0.17, fall, 0.07) * time * (0.6 + 0.8 * other.y);
+        float fall = isEmber ? 0.42 : (air == 2 ? -8.5 : (air == 1 ? -0.42 : -0.16));
+        float3 p = float3(seed.x, seed.y, other.x) * block + float3(air == 2 ? 0.9 : 0.17, fall, 0.07) * time * (0.6 + 0.8 * other.y);
         p += float3(sin(time * 0.7 + index), 0.0, cos(time * 0.6 + index * 1.7)) * 0.12;
         float3 corner3 = float3(focus.x, 0.0, focus.y) - float3(block.x, 0.0, block.z) * 0.5;
         float3 inside = (p - corner3) / block;
@@ -1469,6 +2097,14 @@ FN SparkPoint placeSpark(int vertexIndex, int sparkIndex, WORLD_ARGS) {
         stretch = isEmber ? 1.6 : 0.6 + 0.4 * abs(sin(time * 1.3 + index));
         color = isEmber ? float4(molten(0.85) * fade * (0.6 + 0.4 * sin(time * 5.0 + index)), 0.0)
                         : float4((U.mood2.xyz * 0.16 + sunColor(WORLD_PASS) * 0.05) * fade * 0.55, fade * 0.55);
+        if (air == 1) {
+            // Snow: larger, and pale in the moon.
+            size = 0.013 + 0.018 * seed.x * seed.x;
+            color = float4((U.mood2.xyz * 0.40 + sunColor(WORLD_PASS) * 0.07) * fade * 0.8, fade * 0.8);
+        } else if (air == 2) {
+            size = 0.006;
+            color = float4((U.mood2.xyz * 0.42 + sunColor(WORLD_PASS) * 0.05) * fade * 0.55, fade * 0.35);
+        }
     }
 
     SparkPoint point;
@@ -1484,6 +2120,8 @@ FN SparkPoint placeSpark(int vertexIndex, int sparkIndex, WORLD_ARGS) {
     float wide = max(size, width * 0.9);
     point.color *= size / wide;
     float3 world = at + column(U.cameraToWorld, 0) * corner.x * wide + column(U.cameraToWorld, 1) * corner.y * wide * stretch;
+    // Rain falls in streaks, whichever way we look at it.
+    if (sparkIndex >= 680 && U.place3.z > 0.5 && U.place5.w > 1.5) { world = at + column(U.cameraToWorld, 0) * corner.x * wide + float3(-0.10, 1.0, 0.0) * corner.y * 0.26; }
     point.clip = U.viewProjection * float4(world, 1.0);
     return point;
 }

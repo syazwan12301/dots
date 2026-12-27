@@ -13,6 +13,13 @@ final class SoundEngine {
         didSet { retarget() }
     }
 
+    /// The file heard around a match.
+    var bed: String {
+        didSet {
+            if bed != oldValue { changeBed() }
+        }
+    }
+
     private let engine = AVAudioEngine()
     private let master = AVAudioMixerNode()
     private let filter = AVAudioUnitEQ(numberOfBands: 1)
@@ -28,6 +35,9 @@ final class SoundEngine {
     private var isRunning = false
     private var wantsMusic = false
     private var wantsAmbience = false
+    /// The old field's ambience is fading, and the next one waits for it.
+    private var isBedLeaving = false
+    private var changing: Task<Void, Never>?
 
     /// The filter's cutoff, in octaves, because that is how a sweep is heard.
     private var cutoff: Glide
@@ -40,12 +50,13 @@ final class SoundEngine {
     private static let open = log2(Float(20_000))
     private static let muffled = log2(Float(900))
 
-    init?(place: Feedback.Place) {
+    init?(place: Feedback.Place, bed: String) {
         // The rate of every file, so nothing is converted on the way.
         guard let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2) else {
             return nil
         }
         self.place = place
+        self.bed = bed
         cutoff = Glide(value: place == .match ? Self.open : Self.muffled)
 
         let limiter = AVAudioUnitEffect(audioComponentDescription: AudioComponentDescription(
@@ -107,9 +118,28 @@ final class SoundEngine {
             }
         }
         menuBed.buffer = await Self.buffer(named: "ambience-menu")
-        matchBed.buffer = await Self.buffer(named: "ambience-match")
+        changeBed()
+        await changing?.value
         // Held whole in memory, so that it repeats on the exact sample.
         music.buffer = await Self.buffer(named: "music")
+    }
+
+    /// Only one field's ambience is held at a time, since each takes 10 MB of memory.
+    private func changeBed() {
+        changing?.cancel()
+        changing = Task {
+            let next = await Self.buffer(named: bed)
+            guard !Task.isCancelled else { return }
+            isBedLeaving = true
+            retarget()
+            while matchBed.isPlaying {
+                try? await Task.sleep(for: .milliseconds(50))
+                guard !Task.isCancelled else { return }
+            }
+            matchBed.change(to: next)
+            isBedLeaving = false
+            retarget()
+        }
     }
 
     private static func buffer(named name: String) async -> AVAudioPCMBuffer? {
@@ -170,6 +200,7 @@ final class SoundEngine {
         pan: Float = 0, distance: Float = 0
     ) -> Bool {
         guard engine.isRunning, makeRoom(for: sound) else { return false }
+        clearTails(of: sound, after: delay)
         let speed = sound.varies ? rate * .random(in: 0.97...1.03) : rate
         // Menus are quiet, and what roars there does so again and again.
         let calm: Float = place == .menu && sound.voiceRank != nil ? -8 : 0
@@ -198,6 +229,30 @@ final class SoundEngine {
         guard let least = speaking.min(by: { $0.rank < $1.rank }), least.rank < rank else { return false }
         field[least.index].fadeOut()
         return true
+    }
+
+    /// Fades the oldest of what is still ringing, at the moment the next one starts.
+    private func clearTails(of sound: Feedback.Sound, after delay: TimeInterval) {
+        guard let most = sound.mostAtOnce else { return }
+        let start = ContinuousClock.now + .seconds(delay)
+        let ringing = (field + interface).filter { $0.sound == sound && $0.end > start }.sorted { $0.start < $1.start }
+        for channel in ringing.dropLast(most - 1) { fade(channel, after: delay) }
+    }
+
+    private func fade(_ channel: Channel, after delay: TimeInterval) {
+        Task {
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            fade(channel, in: &field)
+            fade(channel, in: &interface)
+        }
+    }
+
+    /// Does nothing if the channel has gone on to another sound by now.
+    private func fade(_ channel: Channel, in channels: inout [Channel]) {
+        guard let index = channels.firstIndex(where: { $0.player === channel.player }),
+              channels[index].start == channel.start
+        else { return }
+        channels[index].fadeOut()
     }
 
     func stop(_ sound: Feedback.Sound) {
@@ -269,7 +324,7 @@ final class SoundEngine {
         cutoff.target = isMatch ? Self.open : Self.muffled
         cutoff.speed = isMatch ? 1.4 : 2.5
         menuBed.level.target = wantsAmbience && !isMatch ? 0 : Self.silence
-        matchBed.level.target = wantsAmbience && isMatch ? 0 : Self.silence
+        matchBed.level.target = wantsAmbience && isMatch && !isBedLeaving ? 0 : Self.silence
         guard engine.isRunning else { return }
         for loop in [music, menuBed, matchBed] where loop.level.target > Self.silence { loop.play() }
         mix()
@@ -428,6 +483,13 @@ final class SoundLoop {
         player.pause()
         played += .now - start
         self.start = nil
+    }
+
+    /// Starts afresh with another recording. It must be paused.
+    func change(to buffer: AVAudioPCMBuffer?) {
+        unschedule()
+        played = .zero
+        self.buffer = buffer
     }
 
     func unschedule() {

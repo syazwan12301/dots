@@ -26,6 +26,8 @@ struct StatusLine: View {
 /// What a skill does, while its seal is held.
 struct SkillNote: View {
     let skill: Skill
+    /// The oath that changes it for this player.
+    var oath: Oath?
 
     @Environment(\.interfaceScale) private var scale
 
@@ -36,6 +38,12 @@ struct SkillNote: View {
             Text(skill.summary)
                 .font(.ui(.callout))
                 .fixedSize(horizontal: false, vertical: true)
+            if let oath {
+                Text(oath.summary)
+                    .font(.ui(.callout))
+                    .foregroundStyle(Theme.corona)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Text("Ready again after ^[\(skill.cooldown) move](inflect: true)")
                 .font(.ui(.footnote))
                 .boneText(0.85)
@@ -45,6 +53,22 @@ struct SkillNote: View {
         .shade()
         .frame(maxWidth: 340 * max(1, scale))
         .allowsHitTesting(false)
+    }
+}
+
+extension MissedTap {
+    /// `opponent` as in the middle of a sentence: "Skaiv" or "the Brood".
+    func words(opponent: String) -> LocalizedStringResource {
+        switch self {
+        case .waiting: "Wait for \(opponent)"
+        case .offField: "Off the field"
+        case .fallen: "One of the fallen stands there"
+        case .colossus: "The giant stands there"
+        case .wall: "Walled off"
+        case .captured: "Captured ground"
+        case .taken: "Taken"
+        case .unmarked: "Choose a marked square"
+        }
     }
 }
 

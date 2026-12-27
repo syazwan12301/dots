@@ -5,17 +5,22 @@ struct HomeView: View {
     /// What the lit line offers. It is always the most useful thing to do next.
     enum Lead: Equatable {
         case firstLight
-        case resume(MatchOptions)
-        case trials
+        /// The night to go on with, or nil to begin one.
+        case night(NightRun?)
     }
 
     let layout: MenuLayout
     let lead: Lead
-    /// The lord to meet next, or nil once all are beaten.
-    let nextTrial: Trial?
+    /// The hardest night that can be begun.
+    var openLevel = 1
+    /// Fallen soldiers brought home over all nights.
+    var souls = 0
+    /// A duel or a lord's battle that was left before its end.
+    var waiting: MatchOptions?
     /// When the giant last roared.
     var roar: Date?
     let onLead: () -> Void
+    var onContinue: () -> Void = {}
     let onOpen: (ContentView.Screen) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -75,12 +80,18 @@ struct HomeView: View {
                 .padding(.bottom, 20 * layout.scale)
             leadButton
                 .followsTitle(0, from: forging)
+            if let waiting {
+                Button(action: onContinue) { Text(waitingTitle(waiting)) }
+                    .buttonStyle(WordButtonStyle(font: .ui(.subheadline)))
+                    .padding(.top, 4)
+                    .followsTitle(1, from: forging)
+            }
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) { places }
                 VStack(spacing: 0) { places }
             }
+            .padding(.top, waiting == nil ? 10 : 0)
             .followsTitle(2, from: forging)
-            .padding(.top, 10)
             footer
                 .followsTitle(4, from: forging)
         }
@@ -91,12 +102,17 @@ struct HomeView: View {
 
     private var leadButton: some View {
         Button(action: onLead) {
-            VStack(spacing: 1) {
+            VStack(spacing: 2) {
                 Text(leadTitle)
                     .font(.display(34, relativeTo: .title))
-                Text(leadDetail)
-                    .font(.ui(.subheadline))
-                    .foregroundStyle(Theme.bone.opacity(0.85))
+                HStack(spacing: 12) {
+                    Text(leadDetail)
+                        .font(.ui(.subheadline))
+                        .foregroundStyle(Theme.bone.opacity(0.85))
+                    if case .night(let run?) = lead, !run.isOver {
+                        Banners(standing: run.banners, most: run.mostBanners, height: 18)
+                    }
+                }
             }
         }
         .buttonStyle(LitLineButtonStyle(delay: forging == nil ? 0 : MenuBeat.wordsStart))
@@ -105,9 +121,9 @@ struct HomeView: View {
     }
 
     @ViewBuilder private var places: some View {
-        if lead != .trials { place("Trials", .trials) }
-        place("Duel", .setup(.friend))
-        place("Practice", .setup(.computer))
+        if lead == .firstLight { place("The Night", .night) }
+        place("Duel", .duel)
+        place("Lords", .lords)
     }
 
     private func place(_ title: LocalizedStringKey, _ screen: ContentView.Screen) -> some View {
@@ -116,37 +132,44 @@ struct HomeView: View {
     }
 
     private var footer: some View {
-        HStack {
-            Button("Skills") { onOpen(.skills(.black)) }
-            Spacer(minLength: 8)
-            Button("How to play") { onOpen(.rules) }
-            Spacer(minLength: 8)
-            Button("Settings") { onOpen(.settings) }
+        VStack(spacing: 0) {
+            HStack(spacing: 28) {
+                Button("Skills") { onOpen(.skills(.black)) }
+                Button("Settings") { onOpen(.settings) }
+            }
+            .buttonStyle(WordButtonStyle(font: .ui(.subheadline), opacity: 0.8))
+            SoulsLine(souls: souls)
+                .padding(.top, 2)
         }
-        .buttonStyle(WordButtonStyle(font: .ui(.subheadline), opacity: 0.8))
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-        .padding(.top, 10)
+        .padding(.top, 6)
         .padding(.bottom, 4)
     }
 
     private var leadTitle: LocalizedStringKey {
         switch lead {
         case .firstLight: "First Light"
-        case .resume: "Continue"
-        case .trials: "Trials"
+        case .night(let run): run == nil ? "The Night" : "Continue"
         }
     }
 
     private var leadDetail: LocalizedStringKey {
         switch lead {
         case .firstLight: return "Learn by playing, in a minute"
-        case .resume(let options):
-            if let trial = options.trial { return "Against \(trial.keeper)" }
-            return options.opponent == .friend ? "Your duel" : "Your practice match"
-        case .trials:
-            guard let nextTrial else { return "All nine lords are stone" }
-            return "\(nextTrial.keeper) waits"
+        case .night(let run?):
+            switch run.phase {
+            case .won: return "Dawn"
+            case .lost: return "The night is lost"
+            default: return run.watchTitle
+            }
+        case .night(nil):
+            return openLevel > 1 ? "Nights I to \(NightRun.numeral(openLevel)) are open" : "Nine battles until dawn"
         }
+    }
+
+    private func waitingTitle(_ options: MatchOptions) -> LocalizedStringKey {
+        if let trial = options.trial { return "Back to \(trial.keeper)" }
+        return "Back to your duel"
     }
 }
 
@@ -193,8 +216,7 @@ private struct WordButtonStyle: ButtonStyle {
 #Preview {
     GeometryReader { proxy in
         HomeView(
-            layout: MenuLayout(size: proxy.size), lead: .trials, nextTrial: Trial.all.first,
-            onLead: {}, onOpen: { _ in })
+            layout: MenuLayout(size: proxy.size), lead: .night(nil), souls: 12, onLead: {}, onOpen: { _ in })
     }
     .background(Theme.basalt)
 }

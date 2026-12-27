@@ -47,6 +47,11 @@ struct MatchRecordTests {
             MatchOptions(opponent: .friend, target: 12, first: .red, skills: Skill.allCases, redSkills: []),
             MatchOptions(opponent: .computer, level: .master, skills: [.wall], turnLimit: MatchOptions.frenzyLimit),
             MatchOptions(trial: trial, skills: [.clone, .bomb]),
+            MatchOptions(
+                opponent: .computer, skills: [.wall, .twist], redSkills: [.ghost], field: .lake,
+                oaths: [.obrem, .greatCircle], redOaths: [.ulvenne], cooldowns: [.wall: 0, .twist: 7],
+                opening: [Point(column: 1, row: 1): .red, Point(column: -1, row: 1): .black],
+                encounter: .outnumbered, night: true, banners: 2, mostBanners: 3, ownFallen: true),
         ]
         for options in all {
             let record = MatchRecord(options: options)
@@ -57,19 +62,27 @@ struct MatchRecordTests {
 
     @Test func aLongMatchIsSmall() throws {
         var random = SeededRandom(seed: 7)
-        let (record, _) = playRandomMatch(actions: 300, target: .max, using: &random)
-        #expect(record.actions.count == 300)
+        let (record, boards) = playRandomMatch(actions: 300, target: .max, using: &random)
+        #expect(boards.last?.ending == .fullField)
         #expect(try JSONEncoder().encode(record).count < 4_000)
     }
 
     // MARK: - Damaged and unknown data
 
     @Test(arguments: [
-        ("\"version\":1", "\"version\":2"),
-        ("\"version\":1", "\"version\":0"),
+        ("\"version\":2", "\"version\":3"),
+        ("\"version\":2", "\"version\":1"),
         ("\"target\":3", "\"target\":0"),
         ("\"first\":\"black\"", "\"first\":\"green\""),
         ("\"skills\":\"devour\"", "\"skills\":\"devour,laser\""),
+        ("\"field\":\"span\"", "\"field\":\"moon\""),
+        ("\"encounter\":\"clash\"", "\"encounter\":\"feast\""),
+        ("{\"devour\":3}", "{\"devour\":99}"),
+        ("{\"devour\":3}", "{\"laser\":3}"),
+        ("red@1,1", "red@9,9"),
+        ("red@1,1", "red@-2,-2"),
+        ("red@1,1", "green@1,1"),
+        ("red@1,1", "red"),
         ("0,0 5,5", "0,0 5,"),
         ("0,0 5,5", "0,0 9223372036854775807,0"),
         ("0,0 5,5", "0,0 -200000,0"),
@@ -81,8 +94,9 @@ struct MatchRecordTests {
     ])
     func rejectsUnknownValues(good: String, bad: String) throws {
         let text = """
-            {"version":1,"opponent":"friend","level":"hard","target":3,"first":"black",\
-            "skills":"devour","actions":"0,0 5,5"}
+            {"version":2,"opponent":"friend","level":"hard","target":3,"first":"black",\
+            "skills":"devour","field":"span","encounter":"clash","cooldowns":{"devour":3},\
+            "opening":"red@1,1","actions":"0,0 5,5"}
             """
         #expect(throws: Never.self) { try JSONDecoder().decode(MatchRecord.self, from: Data(text.utf8)) }
         let damaged = text.replacingOccurrences(of: good, with: bad)
@@ -128,6 +142,17 @@ struct MatchRecordTests {
         #expect(steps.first?.before == replay.start)
     }
 
+    @Test func aFullFieldEndsWithoutAWinningRing() throws {
+        var random = SeededRandom(seed: 7)
+        let (record, boards) = playRandomMatch(actions: 300, target: .max, using: &random)
+        let end = try #require(boards.last)
+        #expect(end.winner != nil)
+        #expect(MatchReplay(winningLoopOf: record) == nil)
+        #expect(MatchReplay(record) != nil)
+        let match = try #require(FinishedMatch(record, board: end))
+        #expect(match.endedOnFullField)
+    }
+
     @Test func thereIsNoWinningRingBeforeAWin() {
         var record = quickWin()
         record.actions.removeLast()
@@ -156,7 +181,7 @@ struct MatchRecordTests {
         let options = MatchOptions(opponent: .friend, target: 9, skills: [.clone, .devour])
         let model = GameModel(options: options)
         model.place(at: Point(column: 0, row: 0))
-        model.place(at: Point(column: 9, row: 9))
+        model.place(at: Point(column: 3, row: 2))
         model.use(.clone)
         #expect(model.record.actions.count == 3)
         #expect(model.record.board() == model.board)
@@ -165,7 +190,7 @@ struct MatchRecordTests {
         #expect(next.board == model.board)
         #expect(next.recentSkill == .clone)
         #expect(!next.isWaitingToResume)
-        next.place(at: Point(column: 0, row: 5))
+        next.place(at: Point(column: 0, row: 4))
         #expect(next.record.actions.count == 4)
         #expect(next.record.board() == next.board)
     }
@@ -209,7 +234,7 @@ struct MatchRecordTests {
         model.start()
         #expect(model.isWaitingToResume)
         #expect(model.clock == nil)
-        model.place(at: Point(column: 3, row: 3))
+        model.place(at: Point(column: 2, row: 3))
         #expect(model.board.dots.count == 1, "it ignores taps until then")
         model.resume()
         #expect(model.clock?.end != nil)
@@ -289,7 +314,7 @@ struct MatchRecordTests {
 
     @Test func anUntouchedMatchDoesntReplaceTheSavedOne() throws {
         let store = MatchStore(folder: FileManager.default.temporaryDirectory)
-        store.update(MatchRecord(options: MatchOptions()), board: Board())
+        store.update(MatchRecord(options: MatchOptions()), board: MatchOptions().board)
         #expect(store.saved == nil)
     }
 
@@ -326,10 +351,11 @@ struct MatchRecordTests {
         let board = try #require(record.board())
         history.add(try #require(FinishedMatch(record, board: board)))
         let text = String(decoding: try JSONEncoder().encode(history), as: UTF8.self)
-            .replacingOccurrences(of: #""version":1"#, with: #""version":9"#)
+            .replacingOccurrences(of: #""version":2"#, with: #""version":9"#)
         let copy = try JSONDecoder().decode(MatchHistory.self, from: Data(text.utf8))
         #expect(copy.recent.count == 1)
         #expect(copy.recent.first?.record == nil)
+        #expect(copy.recent.first?.field == .span)
         #expect(copy.recent.first?.winner == .black)
         #expect(copy.summary == history.summary)
     }
@@ -340,7 +366,7 @@ struct MatchRecordTests {
     private func quickWin(against opponent: MatchOptions.Opponent = .friend) -> MatchRecord {
         var record = MatchRecord(options: MatchOptions(opponent: opponent, target: 1))
         record.actions = [
-            (40, 40), (0, 0), (0, -1), (10, 0), (1, 0), (20, 0), (0, 1), (30, 0), (-1, 0),
+            (-3, 2), (0, 0), (0, -1), (3, -4), (1, 0), (3, -3), (0, 1), (3, -1), (-1, 0),
         ].map { .place(Point(column: $0.0, row: $0.1)) }
         return record
     }
@@ -352,7 +378,7 @@ struct MatchRecordTests {
         try await body(folder)
     }
 
-    /// Plays legal actions by chance in a small area, so that rings, skills and wins are common.
+    /// Plays legal actions by chance.
     private func playRandomMatch(
         actions count: Int, target: Int? = nil, against opponent: MatchOptions.Opponent = .friend,
         using random: inout SeededRandom
@@ -363,7 +389,6 @@ struct MatchRecordTests {
         var record = MatchRecord(options: options)
         var board = record.start
         var boards: [Board] = []
-        let side = count > 200 ? 14 : 6
         while record.actions.count < count, !board.isFinished {
             var action = MatchRecord.Action.missTurn
             let ready = Skill.allCases.filter { board.status(of: $0) == .ready }
@@ -372,9 +397,7 @@ struct MatchRecordTests {
                 let targets = board.targets(for: skill).sorted { ($0.row, $0.column) < ($1.row, $1.column) }
                 action = .use(skill, at: skill.needsTarget ? targets.randomElement(using: &random) : nil)
             } else if Int.random(in: 0..<25, using: &random) > 0 {
-                let free = (0..<side * side)
-                    .map { Point(column: $0 % side - side / 2, row: $0 / side - side / 2) }
-                    .filter(board.isLegal)
+                let free = Field.named(options.field).squares.sorted().filter(board.isLegal)
                 if let point = free.randomElement(using: &random) { action = .place(point) }
             }
             guard board.apply(action) else {

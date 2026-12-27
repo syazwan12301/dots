@@ -13,6 +13,8 @@ struct ChoiceRow<Value: Hashable>: View {
     var detail: LocalizedStringKey?
     let options: [Option]
     var minHeight: CGFloat = 58
+    /// Whether a line above it parts it from the row before.
+    var showsLine = true
     @Binding var selection: Value
 
     var body: some View {
@@ -30,7 +32,7 @@ struct ChoiceRow<Value: Hashable>: View {
         }
         .padding(.vertical, 4)
         .frame(minHeight: minHeight)
-        .overlay(alignment: .top) { Hairline() }
+        .overlay(alignment: .top) { if showsLine { Hairline() } }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text(title))
     }

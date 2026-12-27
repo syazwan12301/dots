@@ -104,6 +104,13 @@ nonisolated struct Sight: Equatable, Sendable {
         return sight
     }
 
+    /// The same view of a copy of the world, `scale` times as large, that stands on another spot.
+    func onto(_ spot: SIMD2<Double>, scale: Double) -> Sight {
+        Sight(
+            tilt: acos(back.y.clamped(to: -1...1)), yaw: atan2(back.x, back.z),
+            position: Vector(spot.x, 0, spot.y) + position * scale, size: size, distance: distance * scale, lens: lens)
+    }
+
     /// Closer than the floor at the bottom of the picture, or it would end in a hard edge
     /// when the camera is low.
     private var near: Double {
@@ -215,8 +222,35 @@ nonisolated struct Matrix4: Equatable, Sendable {
     }
 }
 
-/// Looks down at the endless floor at a tilt. Moves by whole gestures, follows the
-/// match, and adds its own small movements on top.
+/// How much of the screen the interface covers on each side, in points from its edges.
+nonisolated struct ScreenInsets: Equatable, Sendable {
+    var top = 120.0
+    var left = 0.0
+    var bottom = 180.0
+    var right = 0.0
+}
+
+/// The rectangle a field takes up on the floor, from edge to edge.
+nonisolated struct FieldBox: Equatable, Sendable {
+    /// The largest field. A board without edges is framed like it.
+    var low = SIMD2(-3.5, -5.5)
+    var high = SIMD2(3.5, 4.5)
+
+    init() {}
+
+    init(_ squares: some Collection<Point>) {
+        guard let first = squares.first else { return }
+        low = squares.reduce(first.spot) { pointwiseMin($0, $1.spot) } - 0.5
+        high = squares.reduce(first.spot) { pointwiseMax($0, $1.spot) } + 0.5
+    }
+
+    var middle: SIMD2<Double> { (low + high) / 2 }
+    /// From the middle to an edge.
+    var half: SIMD2<Double> { (high - low) / 2 }
+}
+
+/// Looks down at the field at a tilt. Shows all of it unless two fingers come closer, follows
+/// the match, and adds its own small movements on top.
 nonisolated struct BoardCamera: Sendable {
     /// What the camera looks at and from where, before the small movements.
     struct Pose: Equatable, Sendable {
@@ -225,12 +259,18 @@ nonisolated struct BoardCamera: Sendable {
         /// 1 is the normal distance, and more is further away.
         var zoom = 1.0
         /// Angle from straight down.
-        var tilt = Self.playTilt
+        var tilt = Self.ringTilt
         /// Turn around the focus.
         var yaw = 0.0
+        /// A longer lens keeps the far squares as large as the near ones.
+        var lens = Sight.lens
 
-        static let playTilt = 38 * Double.pi / 180
+        /// For the moments that belong to the eye and not to the finger.
+        static let ringTilt = 38 * Double.pi / 180
         static let orbitTilt = 62 * Double.pi / 180
+        /// While playing, from the best looking to the one that saves the most height.
+        static let playTilts = [32.0, 30, 28, 26, 24].map { $0 * .pi / 180 }
+        static let playLens = 0.2
     }
 
     private struct Move: Sendable {
@@ -253,10 +293,18 @@ nonisolated struct BoardCamera: Sendable {
 
     static let moveDuration = 0.55
 
+    /// Shows the whole field, as large as it goes.
+    private(set) var home = Pose()
     private(set) var pose = Pose()
     /// Screen size in points.
     var size = SIMD2(390.0, 844.0) {
-        didSet { if size.x < 1 || size.y < 1 { size = oldValue } }
+        didSet { if size.x < 1 || size.y < 1 { size = oldValue } else if size != oldValue { fitField() } }
+    }
+    var insets = ScreenInsets() {
+        didSet { if insets != oldValue { fitField() } }
+    }
+    var field = FieldBox() {
+        didSet { if field != oldValue { fitField() } }
     }
     /// Turns movement the player didn't ask for into cuts.
     var reducesMotion = false {
@@ -265,36 +313,40 @@ nonisolated struct BoardCamera: Sendable {
 
     /// Stops the small movements, but not the others.
     var holdsStill = false
+    /// Whether a finger is on the board. The squares under it stay where they are.
+    var isHeld = false
 
     private var move: Move?
-    /// Floor steps per second left over from a flick.
-    private var glide = SIMD2<Double>.zero
+    /// Where to go back to after a look at a ring, and how soon.
+    private var visit: (back: Pose, left: Double)?
     private var orbit: Orbit?
     private var clock = 0.0
     private var push: (spot: SIMD2<Double>, strength: Double, time: Double)?
     /// What effects do to it right now.
     var jolt = EffectPlayer.Jolt()
 
+    init() { fitField() }
+
     /// Whether anything but breathing or orbiting is going on.
-    var isMoving: Bool { move != nil || glide != .zero || push != nil }
+    var isMoving: Bool { move != nil || visit != nil || push != nil }
 
     /// Where the camera is heading, or where it is if it stands still.
-    var destination: Pose { move?.to ?? pose }
+    var destination: Pose { visit?.back ?? move?.to ?? pose }
 
     /// Points on screen for one step of the grid in the middle, at the normal zoom.
-    /// Every phone shows about six columns, so that fighters are big enough to enjoy.
     private var stepSize: Double { isWide ? 92 : min(max(63, size.x / 6.2), 72) }
     /// A tablet or an unfolded phone.
     private var isWide: Bool { min(size.x, size.y) >= 500 }
 
-    /// How far fingers can zoom. Any smaller, and the fighters are too small to tell apart.
-    var zoomRange: ClosedRange<Double> { isWide ? zooms(from: 122, to: 34) : zooms(from: 78, to: 24) }
-    /// Showing every fighter may go further, as far as the maps for the shader reach.
-    private var wideRange: ClosedRange<Double> { zoomRange.lowerBound...stepSize / 16 }
+    /// How far fingers can zoom: from fighters to admire to the whole field.
+    var zoomRange: ClosedRange<Double> { min(home.zoom, stepSize / (isWide ? 122 : 78))...home.zoom }
 
-    /// The zooms at which a step takes up so many points, from closest to furthest.
-    private func zooms(from closest: Double, to furthest: Double) -> ClosedRange<Double> {
-        stepSize / closest...stepSize / furthest
+    /// The part of the screen that the interface leaves free.
+    private var room: (low: SIMD2<Double>, high: SIMD2<Double>) {
+        let low = SIMD2(insets.left + 6, insets.top)
+        let high = SIMD2(size.x - insets.right - 6, size.y - insets.bottom)
+        // Something to stand on, even before the interface has measured itself.
+        return (low, pointwiseMax(high, low + 60))
     }
 
     // MARK: - What it sees
@@ -339,11 +391,12 @@ nonisolated struct BoardCamera: Sendable {
     func settledSight(at pose: Pose) -> Sight { sight(of: pose, closeness: 1) }
 
     private func sight(of pose: Pose, closeness: Double) -> Sight {
-        let distance = size.y / (2 * Sight.lens * stepSize) * pose.zoom * closeness
+        let distance = size.y / (2 * pose.lens * stepSize) * pose.zoom * closeness
         let focus = SIMD3(pose.focus.x, 0, pose.focus.y)
         let back = SIMD3(sin(pose.tilt) * sin(pose.yaw), cos(pose.tilt), sin(pose.tilt) * cos(pose.yaw))
         return Sight(
-            tilt: pose.tilt, yaw: pose.yaw, position: focus + back * distance, size: size, distance: distance)
+            tilt: pose.tilt, yaw: pose.yaw, position: focus + back * distance, size: size, distance: distance,
+            lens: pose.lens)
     }
 
     private static let titleLens = 0.42
@@ -378,12 +431,14 @@ nonisolated struct BoardCamera: Sendable {
     mutating func advance(by seconds: Double) {
         clock += seconds
         if var move {
-            move.time += seconds
+            if !isHeld { move.time += seconds }
             let share = Easing.smooth(move.time / move.duration)
+            func between(_ a: Double, _ b: Double) -> Double { a + (b - a) * share }
             pose.focus = move.from.focus + (move.to.focus - move.from.focus) * share
-            pose.zoom = move.from.zoom + (move.to.zoom - move.from.zoom) * share
-            pose.tilt = move.from.tilt + (move.to.tilt - move.from.tilt) * share
-            pose.yaw = move.from.yaw + (move.to.yaw - move.from.yaw) * share
+            pose.zoom = between(move.from.zoom, move.to.zoom)
+            pose.tilt = between(move.from.tilt, move.to.tilt)
+            pose.yaw = between(move.from.yaw, move.to.yaw)
+            pose.lens = between(move.from.lens, move.to.lens)
             self.move = move.time < move.duration ? move : nil
             if self.move == nil { pose = move.to }
         } else if var orbit, !reducesMotion {
@@ -397,12 +452,10 @@ nonisolated struct BoardCamera: Sendable {
             pose.focus = orbit.middle + SIMD2(
                 away.x * cos(turn) + away.y * sin(turn), away.y * cos(turn) - away.x * sin(turn))
         }
-        if glide != .zero {
-            // Exact for any frame rate.
-            let kept = exp(-seconds / Self.glideTime)
-            pose.focus += glide * (Self.glideTime * (1 - kept))
-            glide *= kept
-            if (glide * glide).sum() < 0.0004 { glide = .zero }
+        if let visit, !isHeld {
+            let left = visit.left - seconds
+            self.visit = (visit.back, left)
+            if left <= 0 { go(to: visit.back, duration: 0.8) }
         }
         if let push {
             let time = push.time + seconds
@@ -412,180 +465,167 @@ nonisolated struct BoardCamera: Sendable {
 
     /// Jumps to the end of every movement.
     mutating func settle() {
-        if let move { pose = move.to }
+        pose = destination
         move = nil
-        glide = .zero
+        visit = nil
         push = nil
         jolt = EffectPlayer.Jolt()
     }
 
     // MARK: - Fingers
 
-    private static let glideTime = 0.18
-
-    /// Takes the floor along with the finger. `spot` is where the finger is now.
-    mutating func drag(by translation: SIMD2<Double>, to spot: SIMD2<Double>) {
-        stop()
-        let sight = sight
-        pose.focus += sight.floor(at: spot - translation) - sight.floor(at: spot)
-    }
-
-    /// Lets the floor slide on after a flick.
-    mutating func release(at spot: SIMD2<Double>, velocity: SIMD2<Double>) {
-        guard !reducesMotion, (velocity * velocity).sum() > 60 * 60 else { return }
-        let sight = sight
-        // Measured over a short stretch, because perspective bends long ones.
-        let stretch = velocity * 0.01
-        glide = (sight.floor(at: spot - stretch) - sight.floor(at: spot)) / 0.01
-    }
-
-    /// Zooms while keeping the floor between the fingers in place. A scale over 1
-    /// means the fingers moved apart.
-    mutating func pinch(by scale: Double, about spot: SIMD2<Double>) {
-        stop()
-        let before = sight.floor(at: spot)
-        // Every fighter may have been in view, from further away than fingers can go.
-        let furthest = max(zoomRange.upperBound, pose.zoom)
-        pose.zoom = (pose.zoom / max(0.01, scale)).clamped(to: zoomRange.lowerBound...furthest)
-        pose.focus += before - sight.floor(at: spot)
-    }
-
-    /// Fingers on the board stop whatever the camera was doing by itself.
-    mutating func stop() {
+    /// Zooms and moves while keeping the floor between two fingers in place. `spot` is the middle
+    /// between them, `translation` how far it has come, and a scale over 1 means that they moved apart.
+    mutating func pinch(by scale: Double, about spot: SIMD2<Double>, moved translation: SIMD2<Double> = .zero) {
+        // The fingers take over from wherever it is.
         move = nil
-        glide = .zero
+        visit = nil
+        orbit = nil
+        let held = settledSight(at: pose).floor(at: spot - translation)
+        pose.tilt = home.tilt
+        pose.lens = home.lens
+        pose.yaw = 0
+        pose.zoom = (pose.zoom / max(0.01, scale)).clamped(to: zoomRange)
+        pose.focus += held - settledSight(at: pose).floor(at: spot)
+        pose = kept(pose)
+    }
+
+    /// The fingers have lifted. Nearly the whole field becomes the whole field.
+    mutating func release() {
+        if move == nil, pose.zoom > home.zoom * 0.94 { goHome() }
+    }
+
+    /// Keeps the field in the picture. The closer the camera, the further it may go from the middle.
+    private func kept(_ pose: Pose) -> Pose {
+        var pose = pose
+        pose.zoom = pose.zoom.clamped(to: zoomRange)
+        let reach = field.half * (1 - pose.zoom / home.zoom)
+        for axis in 0..<2 {
+            let away = pose.focus[axis] - home.focus[axis]
+            pose.focus[axis] = home.focus[axis] + away.clamped(to: -reach[axis]...reach[axis])
+        }
+        return pose
     }
 
     // MARK: - Following the match
 
-    /// The usual view from above, over a spot.
-    mutating func look(at focus: SIMD2<Double>, zoom: Double? = nil) {
-        orbit = nil
-        go(to: Pose(focus: focus, zoom: zoom ?? destination.zoom))
+    /// Fits the field into the space there is, with the best tilt it leaves room for.
+    private mutating func fitField() {
+        let wasHome = destination == home
+        var best: Pose?
+        for tilt in Pose.playTilts {
+            let pose = whole(tilt: tilt, lens: Pose.playLens)
+            // Looking further down helps as long as it is the height that keeps the squares
+            // small, or the last row is too flat for a finger.
+            if let before = best, before.zoom / pose.zoom < 1.01, lastRow(in: before) >= Self.leastRow { break }
+            best = pose
+        }
+        guard let best else { return }
+        home = best
+        if wasHome || visit != nil {
+            pose = home
+            move = nil
+            visit = nil
+        } else if orbit == nil {
+            pose = kept(pose)
+            move = nil
+        }
     }
 
-    /// Shows all the spots clear of the interface, which covers `margin` at the top
-    /// and at the bottom.
-    mutating func frame(_ spots: [SIMD2<Double>], margin: Double) {
-        orbit = nil
-        let free = SIMD2(max(80, size.x - 24), max(120, size.y - 2 * margin))
-        // A step of room all around, so fighters aren't cut off.
-        let target = pose(framing: spots, room: 1, around: size / 2, base: Pose(), range: wideRange) {
-            max($0.x / free.x, $0.y / free.y)
+    /// How deep the last row should be on the screen, in points.
+    private static let leastRow = 41.0
+
+    private func lastRow(in pose: Pose) -> Double {
+        let sight = settledSight(at: pose)
+        return sight.screen(SIMD2(field.middle.x, field.low.y + 1)).y - sight.screen(SIMD2(field.middle.x, field.low.y)).y
+    }
+
+    /// Everything from edge to edge, and the heads in the last row.
+    private func whole(tilt: Double, lens: Double) -> Pose {
+        let (low, high) = (field.low, field.high)
+        return framing(Pose(focus: field.middle, tilt: tilt, lens: lens), in: room, zooms: stepSize / 122...stepSize / 12) { sight in
+            [
+                sight.screen(low), sight.screen(SIMD2(high.x, low.y)), sight.screen(high), sight.screen(SIMD2(low.x, high.y)),
+                sight.screen(low + 0.5, height: 1),
+            ]
         }
-        go(to: target, range: wideRange)
+    }
+
+    /// Back to the whole field.
+    mutating func goHome(over duration: Double = moveDuration) { go(to: home, duration: duration) }
+
+    /// Starts further back and lower, and comes down to the whole field.
+    mutating func descend(over duration: Double) {
+        pose = whole(tilt: Pose.ringTilt, lens: Sight.lens)
+        go(to: home, duration: duration)
+    }
+
+    /// Glides towards a spot, as far as the edges of the field allow.
+    mutating func look(at focus: SIMD2<Double>, zoom: Double? = nil) {
+        var target = home
+        target.focus = focus
+        target.zoom = zoom ?? min(destination.zoom, home.zoom)
+        go(to: kept(target))
+    }
+
+    /// Goes to a ring that closes, low and close enough to see faces, and back where it was after
+    /// a while. Nobody has to wait for it: taps count all along.
+    mutating func visit(_ ring: [SIMD2<Double>], over duration: Double, holding hold: Double) {
+        guard !reducesMotion, !isHeld, !ring.isEmpty else { return }
+        let back = destination
+        let base = Pose(focus: ring.reduce(.zero, +) / Double(ring.count), zoom: back.zoom)
+        let closest = back.zoom * 0.68
+        let target = framing(base, in: room, zooms: closest...max(closest, back.zoom)) { sight in
+            Self.outline(of: ring, in: sight)
+        }
+        go(to: target, duration: max(0.3, duration))
+        visit = (back, duration + hold)
+    }
+
+    /// The room fighters take up on the screen, from their feet to their heads.
+    private static func outline(of spots: [SIMD2<Double>], in sight: Sight) -> [SIMD2<Double>] {
+        let across = SIMD2(sight.right.x, sight.right.z) * 0.42
+        return spots.flatMap { spot in
+            [sight.screen(spot - across), sight.screen(spot + across), sight.screen(spot, height: 1.15)]
+        }
     }
 
     /// Circles slowly round a ring, low over the floor and close enough to see faces. It
     /// stays in the upper part of the screen, because the result covers the rest.
     mutating func orbit(_ ring: [SIMD2<Double>], from yaw: Double = 0) {
         guard let first = ring.first else { return }
-        let low = ring.reduce(first, pointwiseMin)
-        let high = ring.reduce(first, pointwiseMax)
-        let center = (low + high) / 2
-        var base = destination
-        base.yaw = yaw
-        base.tilt = reducesMotion ? Pose.playTilt : Pose.orbitTilt
+        let center = (ring.reduce(first, pointwiseMin) + ring.reduce(first, pointwiseMax)) / 2
+        let base = Pose(focus: center, tilt: reducesMotion ? Pose.ringTilt : Pose.orbitTilt, yaw: yaw)
         // The words begin below 0.57 of the height.
         let middle = SIMD2(size.x / 2, size.y * 0.32)
         let free = SIMD2(size.x * 0.8, size.y * 0.49)
-
-        /// Puts the fighters in the middle of that part, from their feet to their heads, and
-        /// says how much of it they fill.
-        func fit(_ zoom: Double) -> (pose: Pose, share: Double) {
-            var pose = base
-            pose.zoom = zoom
-            pose.focus = center
-            var share = 0.0
-            // Perspective makes the far side smaller, so centering takes a few rounds.
-            for _ in 0..<6 {
-                let sight = settledSight(at: pose)
-                let across = SIMD2(sight.right.x, sight.right.z) * 0.36
-                let places = ring.flatMap { spot in
-                    [sight.screen(spot - across), sight.screen(spot + across), sight.screen(spot, height: 1.15)]
-                }
-                let least = places.reduce(places[0], pointwiseMin)
-                let most = places.reduce(places[0], pointwiseMax)
-                share = max((most.x - least.x) / free.x, (most.y - least.y) / free.y)
-                pose.focus += sight.floor(at: (least + most) / 2) - sight.floor(at: middle)
-            }
-            return (pose, share)
-        }
-
         // A large ring is cut off at the edges rather than shown small.
-        var near = stepSize / 420
-        var far = stepSize / (0.19 * min(size.x, size.y * 0.75))
-        for _ in 0..<16 {
-            let zoom = (near * far).squareRoot()
-            if fit(zoom).share <= 1 { far = zoom } else { near = zoom }
-        }
-        go(to: fit(far).pose, range: near / 2...far * 2, duration: 1.2)
+        let target = framing(
+            base, in: (middle - free / 2, middle + free / 2),
+            zooms: stepSize / 420...stepSize / (0.19 * min(size.x, size.y * 0.75))
+        ) { Self.outline(of: ring, in: $0) }
+        go(to: target, duration: 1.2)
         orbit = Orbit(middle: center)
     }
 
+    /// Looks over a map from far away, so that some places on it lie in a part of the screen.
+    mutating func overlook(
+        in room: (low: SIMD2<Double>, high: SIMD2<Double>), over duration: Double, places: (Sight) -> [SIMD2<Double>]
+    ) {
+        let base = Pose(tilt: 54 * .pi / 180)
+        go(to: framing(base, in: room, zooms: stepSize / 80...stepSize / 16, places: places), duration: duration)
+    }
+
     /// Whether a spot is on screen and clear of the interface once the camera arrives.
-    func isVisible(_ spot: SIMD2<Double>, margin: Double) -> Bool {
+    func isVisible(_ spot: SIMD2<Double>) -> Bool {
         let place = settledSight(at: destination).screen(spot)
-        let height = max(stepSize, size.y / 2 - margin)
-        return place.x >= 24 && place.x <= size.x - 24 && abs(place.y - size.y / 2) <= height
+        let (low, high) = room
+        return place.x >= low.x && place.y >= low.y && place.x <= high.x && place.y <= high.y
     }
 
     /// A short lean towards a ring that closes, deeper for more prisoners.
     mutating func lean(towards spot: SIMD2<Double>, prisoners: Int, after delay: Double = 0) {
-        if !reducesMotion { push = (spot, Self.leanStrength(prisoners: prisoners), -delay) }
-    }
-
-    private static func leanStrength(prisoners: Int) -> Double {
-        0.1 + 0.015 * Double(prisoners.clamped(to: 1...4) - 1)
-    }
-
-    /// Makes sure that all of a ring shows, clear of the interface, when its lines meet, and
-    /// goes on showing while the camera leans towards it. Moves no more than that takes, and
-    /// backs away only from a ring too large for the screen.
-    mutating func bring(
-        _ ring: [SIMD2<Double>], around middle: SIMD2<Double>, prisoners: Int, margin: Double, over duration: Double
-    ) {
-        guard !ring.isEmpty else { return }
-        let low = SIMD2(10, margin)
-        let high = SIMD2(size.x - 10, max(margin + 120, size.y - margin))
-        let room = high - low
-
-        /// The box around the fighters, from their feet to their heads.
-        func box(_ sight: Sight) -> (low: SIMD2<Double>, high: SIMD2<Double>) {
-            let across = SIMD2(sight.right.x, sight.right.z) * 0.42
-            let places = ring.flatMap { spot in
-                [sight.screen(spot - across), sight.screen(spot + across), sight.screen(spot, height: 1.1)]
-            }
-            return (places.reduce(places[0], pointwiseMin), places.reduce(places[0], pointwiseMax))
-        }
-
-        var target = destination
-        // Perspective changes the box as the camera moves, so it takes a few rounds.
-        for _ in 0..<12 {
-            var seen = box(settledSight(at: target))
-            if !reducesMotion {
-                var leaning = target
-                let closeness = Self.push(&leaning, towards: middle, by: Self.leanStrength(prisoners: prisoners))
-                let closest = box(sight(of: leaning, closeness: closeness))
-                seen = (pointwiseMin(seen.low, closest.low), pointwiseMax(seen.high, closest.high))
-            }
-            let extent = seen.high - seen.low
-            let excess = max(extent.x / room.x, extent.y / room.y)
-            if excess > 1.001 {
-                target.zoom = min(target.zoom * excess, max(target.zoom, wideRange.upperBound))
-            }
-            // What sticks out on one side. In the middle if it is too large either way.
-            var shift = SIMD2<Double>.zero
-            for axis in 0..<2 {
-                let (over, under) = (seen.high[axis] - high[axis], low[axis] - seen.low[axis])
-                shift[axis] = extent[axis] > room[axis] ? (over - under) / 2 : max(0, over) - max(0, under)
-            }
-            guard excess > 1.001 || abs(shift.x) > 0.5 || abs(shift.y) > 0.5 else { break }
-            let sight = settledSight(at: target)
-            target.focus += sight.floor(at: size / 2 + shift) - sight.floor(at: size / 2)
-        }
-        guard target != destination else { return }
-        go(to: target, range: zoomRange.lowerBound...max(target.zoom, wideRange.upperBound), duration: max(0.3, duration))
+        if !reducesMotion { push = (spot, 0.05 + 0.01 * Double(prisoners.clamped(to: 1...4) - 1), -delay) }
     }
 
     /// A nod to a fighter that has just landed.
@@ -593,10 +633,9 @@ nonisolated struct BoardCamera: Sendable {
         if !reducesMotion { push = (spot, 0.03, -delay) }
     }
 
-    private mutating func go(to target: Pose, range: ClosedRange<Double>? = nil, duration: Double = moveDuration) {
-        glide = .zero
-        var target = target
-        target.zoom = target.zoom.clamped(to: range ?? zoomRange)
+    private mutating func go(to target: Pose, duration: Double = moveDuration) {
+        orbit = nil
+        visit = nil
         // Turn back the short way round after an orbit.
         let turn = (pose.yaw - target.yaw) / (2 * .pi)
         pose.yaw -= turn.rounded() * 2 * .pi
@@ -610,47 +649,36 @@ nonisolated struct BoardCamera: Sendable {
         }
     }
 
-    /// The closest pose from the base on that keeps the spots, and some room around them,
-    /// in the space there is. `share` says how much of it a size on screen takes up.
-    private func pose(
-        framing spots: [SIMD2<Double>], room: Double, around middle: SIMD2<Double>, base: Pose,
-        range: ClosedRange<Double>, share: (SIMD2<Double>) -> Double
+    /// The closest pose from which everything `places` returns lies in a part of the screen, in
+    /// its middle. The furthest there is if nothing fits.
+    private func framing(
+        _ base: Pose, in room: (low: SIMD2<Double>, high: SIMD2<Double>), zooms: ClosedRange<Double>,
+        places: (Sight) -> [SIMD2<Double>]
     ) -> Pose {
-        guard let first = spots.first else { return base }
-        var low = first
-        var high = first
-        for spot in spots {
-            low = pointwiseMin(low, spot)
-            high = pointwiseMax(high, spot)
-        }
-        low -= room
-        high += room
-        let corners = [low, SIMD2(high.x, low.y), high, SIMD2(low.x, high.y)]
+        let free = room.high - room.low
+        let middle = (room.low + room.high) / 2
 
-        /// Centers the corners at a zoom, and says how much of the space they fill.
         func fit(_ zoom: Double) -> (pose: Pose, share: Double) {
             var pose = base
             pose.zoom = zoom
-            pose.focus = (low + high) / 2
-            var extent = SIMD2<Double>.zero
+            var share = 0.0
             // Perspective makes the far side smaller, so centering takes a few rounds.
             for _ in 0..<6 {
                 let sight = settledSight(at: pose)
-                let places = corners.map { sight.screen($0) }
-                let least = places.reduce(places[0]) { pointwiseMin($0, $1) }
-                let most = places.reduce(places[0]) { pointwiseMax($0, $1) }
-                extent = most - least
+                let places = places(sight)
+                let least = places.reduce(places[0], pointwiseMin)
+                let most = places.reduce(places[0], pointwiseMax)
+                share = max((most.x - least.x) / free.x, (most.y - least.y) / free.y)
                 pose.focus += sight.floor(at: (least + most) / 2) - sight.floor(at: middle)
             }
-            return (pose, share(extent))
+            return (pose, share)
         }
 
-        var near = max(base.zoom, range.lowerBound)
-        var far = range.upperBound
+        var (near, far) = (zooms.lowerBound, zooms.upperBound)
         let closest = fit(near)
         if closest.share <= 1 { return closest.pose }
-        for _ in 0..<14 {
-            let zoom = (near + far) / 2
+        for _ in 0..<16 {
+            let zoom = (near * far).squareRoot()
             if fit(zoom).share <= 1 { far = zoom } else { near = zoom }
         }
         return fit(far).pose

@@ -9,6 +9,11 @@ nonisolated struct FinishedMatch: Codable, Equatable, Sendable {
     /// The number of the Trial, if it was one.
     let trial: Int?
     let isFrenzy: Bool
+    let field: Field.Place
+    /// Whether it was a battle of the Night.
+    let isNight: Bool
+    /// Whether the score decided it because no square was left.
+    let endedOnFullField: Bool
     let winner: Player
     let blackScore: Int
     let redScore: Int
@@ -27,6 +32,9 @@ nonisolated struct FinishedMatch: Codable, Equatable, Sendable {
         level = record.options.level
         trial = record.options.trial?.id
         isFrenzy = record.options.turnLimit != nil
+        field = record.options.field
+        isNight = record.options.night
+        endedOnFullField = board.ending == .fullField
         blackScore = board.score(for: .black)
         redScore = board.score(for: .red)
         length = record.actions.count { if case .place = $0 { true } else { false } }
@@ -39,6 +47,10 @@ nonisolated struct FinishedMatch: Codable, Equatable, Sendable {
         level = try values.decode(ComputerPlayer.Level.self, forKey: .level)
         trial = try values.decodeIfPresent(Int.self, forKey: .trial)
         isFrenzy = try values.decode(Bool.self, forKey: .isFrenzy)
+        // Missing from matches of the first version.
+        field = try values.decodeIfPresent(Field.Place.self, forKey: .field) ?? .span
+        isNight = try values.decodeIfPresent(Bool.self, forKey: .isNight) ?? false
+        endedOnFullField = try values.decodeIfPresent(Bool.self, forKey: .endedOnFullField) ?? false
         winner = try values.decode(Player.self, forKey: .winner)
         blackScore = try values.decode(Int.self, forKey: .blackScore)
         redScore = try values.decode(Int.self, forKey: .redScore)
@@ -141,15 +153,20 @@ final class MatchStore {
     }
 
     /// Call after every change to a match. Keeps it until it ends, then adds it to the
-    /// history. A match nobody has played in yet doesn't replace the saved one.
+    /// history. A match nobody has played in yet doesn't replace the saved one, and a battle
+    /// of the Night never does: `NightStore` keeps it.
     func update(_ record: MatchRecord, board: Board) {
         if let match = FinishedMatch(record, board: board) {
             guard history.recent.first?.record != record else { return }
             history.add(match)
             historyNeedsSaving = true
+            if record.options.night {
+                write()
+                return
+            }
             saved = nil
         } else {
-            guard !record.actions.isEmpty, record != saved else { return }
+            guard !record.options.night, !record.actions.isEmpty, record != saved else { return }
             saved = record
         }
         hasNewMatch = true
@@ -190,7 +207,176 @@ final class MatchStore {
     }
 }
 
-/// The two files behind `MatchStore`. A file that is missing or damaged reads as empty.
+// MARK: - The Night
+
+/// What the player has done in every night so far.
+nonisolated struct NightRecord: Codable, Equatable, Sendable {
+    private(set) var nightsWon = 0
+    /// The hardest night that can be begun. Each night won opens the next.
+    private(set) var openLevel = 1
+    /// The lords beaten in the Night, by the numbers of their Trials.
+    private(set) var lordsBeaten: Set<Int> = []
+    /// The fallen brought home over all nights, also those that were lost.
+    private(set) var souls = 0
+    private(set) var hasFelledGiant = false
+
+    /// Counts the battle that `run` has just finished.
+    fileprivate mutating func add(lastBattleOf run: NightRun) {
+        guard let battle = run.history.last, battle.isWon else { return }
+        souls += battle.broughtHome
+        if let trial = battle.trial { lordsBeaten.insert(trial) }
+        if battle.encounter == .giant { hasFelledGiant = true }
+        if run.phase == .won {
+            nightsWon += 1
+            openLevel = max(openLevel, min(run.level + 1, NightRun.levels.upperBound))
+        }
+    }
+
+    init() {}
+
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        nightsWon = max(0, try values.decode(Int.self, forKey: .nightsWon))
+        openLevel = min(max(1, try values.decode(Int.self, forKey: .openLevel)), NightRun.levels.upperBound)
+        lordsBeaten = try values.decode(Set<Int>.self, forKey: .lordsBeaten).intersection(Trial.all.map(\.id))
+        souls = max(0, try values.decode(Int.self, forKey: .souls))
+        hasFelledGiant = try values.decode(Bool.self, forKey: .hasFelledGiant)
+    }
+}
+
+/// Everything about the Night, in one file, so that its parts always fit together.
+nonisolated struct SavedNight: Codable, Equatable, Sendable {
+    var record = NightRecord()
+    /// The night under way.
+    var run: NightRun?
+    /// Its battle under way, once someone has moved.
+    var battle: MatchRecord?
+
+    init() {}
+
+    /// A part that can't be read is left out, and the others stay.
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        record = (try? values.decode(NightRecord.self, forKey: .record)) ?? NightRecord()
+        run = try? values.decode(NightRun.self, forKey: .run)
+        if run?.isOver == true { run = nil }
+        // It must be this run's battle, and still play through.
+        guard let run, case .battle(let options) = run.phase,
+              let battle = try? values.decode(MatchRecord.self, forKey: .battle), battle.options == options,
+              let board = battle.board() else { return }
+        self.battle = battle
+        if board.isFinished { finishBattle(on: board) }
+    }
+
+    /// Moves the run on, and counts what was won.
+    fileprivate mutating func finishBattle(on board: Board) {
+        guard var run, run.finish(board: board) else { return }
+        self.run = run
+        battle = nil
+        record.add(lastBattleOf: run)
+    }
+}
+
+/// Keeps the night under way, its battle and the player's record, on this device only.
+///
+/// A night and a match in `MatchStore` can both wait. Values here change at once, and the
+/// file is written in the background.
+@Observable
+final class NightStore {
+    private var night = SavedNight()
+    /// Whether the file has been read. Nothing can be begun before.
+    private(set) var isLoaded = false
+    @ObservationIgnored private let files: MatchFiles
+    @ObservationIgnored private var loading: Task<Void, Never>?
+    @ObservationIgnored private var writing: Task<Void, Never>?
+    @ObservationIgnored private var needsSaving = false
+
+    init(folder: URL = MatchFiles.standardFolder) {
+        files = MatchFiles(folder: folder)
+    }
+
+    var record: NightRecord { night.record }
+
+    /// The night under way, or the one that has just ended, until `abandon()` or the next
+    /// launch. After a battle its `phase` says what comes next.
+    var run: NightRun? { night.run }
+
+    /// The battle to continue, or nil if nobody has moved yet: then `run.phase` has the
+    /// options to begin it with. Never a finished one.
+    var battle: MatchRecord? { night.battle }
+
+    /// Reads the file. Only the first call does anything.
+    func load() async {
+        if loading == nil {
+            loading = Task {
+                night = await files.readNight()
+                isLoaded = true
+            }
+        }
+        await loading?.value
+    }
+
+    /// Begins a night, in place of any other. Call it after `load()`.
+    /// - Parameter trials: Lords beaten there have taught the player their oaths.
+    @discardableResult
+    func begin(level: Int, trials: TrialProgress = TrialProgress(), seed: UInt64 = .random(in: 0 ... .max)) -> Bool {
+        guard isLoaded, (1...record.openLevel).contains(level) else { return false }
+        night.run = NightRun(
+            seed: seed, level: level, fallenLords: record.lordsBeaten,
+            knownOaths: Set(trials.beaten.compactMap(NightRun.oath(of:))))
+        night.battle = nil
+        write()
+        return true
+    }
+
+    /// Call after every answer the player gives.
+    func update(_ run: NightRun) {
+        guard isLoaded, run != night.run else { return }
+        night.run = run
+        night.battle = nil
+        write()
+    }
+
+    /// Call after every change to the battle. When it is over, this also finishes it in the
+    /// run and counts it in the record.
+    func update(battle: MatchRecord, board: Board) {
+        guard case .battle(let options) = run?.phase, options == battle.options else { return }
+        if board.isFinished {
+            night.finishBattle(on: board)
+        } else {
+            guard battle != night.battle, !battle.actions.isEmpty || battle.undos > 0 else { return }
+            night.battle = battle
+        }
+        write()
+    }
+
+    /// Forgets the night under way. What was brought home stays.
+    func abandon() {
+        guard isLoaded else { return }
+        night.run = nil
+        night.battle = nil
+        write()
+    }
+
+    /// Waits until everything is on disk.
+    func finishWriting() async {
+        await writing?.value
+    }
+
+    private func write() {
+        needsSaving = true
+        guard writing == nil else { return }
+        writing = Task {
+            while needsSaving {
+                needsSaving = false
+                await files.write(night)
+            }
+            writing = nil
+        }
+    }
+}
+
+/// The files behind `MatchStore` and `NightStore`. A file that is missing or damaged reads as empty.
 nonisolated struct MatchFiles: Sendable {
     let folder: URL
 
@@ -201,6 +387,7 @@ nonisolated struct MatchFiles: Sendable {
 
     var match: URL { folder.appending(path: "match.json") }
     var history: URL { folder.appending(path: "history.json") }
+    var night: URL { folder.appending(path: "night.json") }
 
     @concurrent func read() async -> (match: MatchRecord?, history: MatchHistory) {
         var saved = decode(MatchRecord.self, from: match)
@@ -219,6 +406,14 @@ nonisolated struct MatchFiles: Sendable {
 
     @concurrent func write(_ history: MatchHistory) async {
         save(history, to: self.history)
+    }
+
+    @concurrent func readNight() async -> SavedNight {
+        decode(SavedNight.self, from: night) ?? SavedNight()
+    }
+
+    @concurrent func write(_ night: SavedNight) async {
+        save(night, to: self.night)
     }
 
     private func decode<Value: Decodable>(_ type: Value.Type, from file: URL) -> Value? {

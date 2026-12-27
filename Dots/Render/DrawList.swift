@@ -35,6 +35,10 @@ nonisolated struct DrawList: Sendable {
     private(set) var whole: [Batch] = []
     /// Appearing or vanishing. They let the ground show through, which costs more.
     private(set) var fading: [Batch] = []
+    /// Pieces of the ground, which are drawn like the ground.
+    private(set) var slabs: [Batch] = []
+    /// Mirror images in still water. They are turned inside out.
+    private(set) var mirrored: [Batch] = []
     private(set) var spectres: [Batch] = []
     private(set) var wholeShadows: [Batch] = []
     private(set) var fadingShadows: [Batch] = []
@@ -53,6 +57,8 @@ nonisolated struct DrawList: Sendable {
     ) {
         var whole = Groups()
         var fading = Groups()
+        var slabs = Groups()
+        var mirrored = Groups()
         var spectres = Groups()
         var wholeShadows = Groups()
         var fadingShadows = Groups()
@@ -64,9 +70,10 @@ nonisolated struct DrawList: Sendable {
         for unit in units {
             guard let shape = shapes[unit.model], !shape.levels.isEmpty, unit.instance.state.w > 0 else { continue }
             let instance = unit.instance
-            let scale = Double(instance.pose.w)
+            // Below 0 for a mirror image.
+            let scale = Double(abs(instance.pose.w))
             let middle = SIMD3(
-                Double(instance.place.x), Double(instance.place.y) + shape.extent.middle * scale, Double(instance.place.z))
+                Double(instance.place.x), Double(instance.place.y) + shape.extent.middle * Double(instance.pose.w), Double(instance.place.z))
             let radius = shape.extent.radius * scale
             let depth = sight.depth(of: middle)
             let away = max(0.1, steadySight.depth(of: middle))
@@ -76,7 +83,7 @@ nonisolated struct DrawList: Sendable {
             if sight.sees(middle, radius: radius) {
                 visible.append((Key(model: unit.model, level: level), instance, depth))
             }
-            if shadow.sees(middle, radius: radius) {
+            if unit.castsShadow, shadow.sees(middle, radius: radius) {
                 // Shadows are soft, so they get by with less detail.
                 let key = Key(model: unit.model, level: min(level + 1, shape.levels.count - 1))
                 if instance.state.w >= 1 { wholeShadows.add(instance, key) } else { fadingShadows.add(instance, key) }
@@ -84,13 +91,23 @@ nonisolated struct DrawList: Sendable {
         }
         visible.sort { $0.depth < $1.depth }
         for (key, instance, _) in visible {
-            if instance.state.w >= 1 { whole.add(instance, key) } else { fading.add(instance, key) }
+            if case .slab = key.model {
+                slabs.add(instance, key)
+            } else if instance.pose.w < 0 {
+                mirrored.add(instance, key)
+            } else if instance.state.w >= 1 {
+                whole.add(instance, key)
+            } else {
+                fading.add(instance, key)
+            }
         }
         for (key, instance, _) in visible.reversed() where key.model.isFighter && instance.state.y > 0 {
             spectres.add(instance, key)
         }
         self.whole = add(whole)
         self.fading = add(fading)
+        self.slabs = add(slabs)
+        self.mirrored = add(mirrored)
         self.spectres = add(spectres)
         self.wholeShadows = add(wholeShadows)
         self.fadingShadows = add(fadingShadows)

@@ -39,6 +39,62 @@ struct PauseView: View {
     }
 }
 
+/// The banners, and the oaths both sides fight by.
+struct NightNote: View {
+    let model: GameModel
+    let onClose: () -> Void
+
+    var body: some View {
+        MatchVeil {
+            VStack(spacing: 18) {
+                if model.options.night {
+                    VStack(spacing: 10) {
+                        BannerRow(standing: model.options.banners, height: 34)
+                        Text("^[\(model.options.banners) banner](inflect: true) standing")
+                            .font(.display(26, relativeTo: .title2))
+                            .accessibilityHidden(true)
+                        Text("Win while you hold both fallen, and a banner rises.")
+                            .font(.ui(.callout))
+                            .boneText(0.85)
+                    }
+                    .arrives(0)
+                }
+                oaths(of: .black, title: "Your oaths")
+                    .arrives(1)
+                oaths(of: .red, title: enemy)
+                    .arrives(2)
+                Button("Go on", action: onClose)
+                    .buttonStyle(BronzeButtonStyle())
+                    .padding(.top, 8)
+                    .arrives(3)
+            }
+        }
+        .accessibilityAction(.escape, onClose)
+    }
+
+    private var enemy: LocalizedStringKey {
+        if let lord = model.options.trial?.keeper { return "\(lord) fights by" }
+        return "The Brood fights by"
+    }
+
+    @ViewBuilder private func oaths(of player: Player, title: LocalizedStringKey) -> some View {
+        // Always in the same order.
+        let sworn = Oath.allCases.filter { model.board.hasOath($0, player) }
+        if !sworn.isEmpty {
+            VStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    ForceMark(player: player, size: 20)
+                    Text(title)
+                        .font(.ui(.footnote, weight: .medium))
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                ForEach(sworn) { OathNote(oath: $0) }
+            }
+        }
+    }
+}
+
 /// A Frenzy match that was left waits here, so its clock doesn't start unseen.
 struct ReturnView: View {
     let onResume: () -> Void

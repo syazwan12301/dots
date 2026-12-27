@@ -175,8 +175,9 @@ struct SkillsView: View {
                 .font(.ui(.subheadline))
                 .foregroundStyle(Theme.bone.opacity(0.75))
                 .padding(.top, 10)
-            if player == .red {
-                Text("The Brood’s skills are for duels.")
+            Group {
+                Text(player == .red
+                    ? "The Brood’s skills are for duels." : "For duels and lords. In the Night you find your own.")
                     .font(.ui(.subheadline))
                     .foregroundStyle(Theme.bone.opacity(0.75))
                     .padding(.top, 2)

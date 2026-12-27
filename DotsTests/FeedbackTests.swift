@@ -56,6 +56,20 @@ struct FeedbackTests {
         #expect(envelope.levels.max() == 1)
     }
 
+    /// What the other beats of these are drawn and felt by.
+    @Test(arguments: [(Feedback.Sound.breakOut, 0.45), (.oath, 0.5), (.bannerRise, 0.45), (.giantFall, 2)])
+    func soundIsLoudestAtItsBeat(sound: Feedback.Sound, beat: TimeInterval) async throws {
+        await Feedback.shared.loading?.value
+        let envelope = Envelope(of: try #require(Feedback.shared.nextTake(of: sound)))
+        let peak = try #require(envelope.levels.firstIndex(of: 1))
+        #expect(abs(Double(peak) * envelope.step - beat) < 0.2)
+    }
+
+    @Test func onlySoundsThatBelongTogetherPileUp() {
+        for sound in [Feedback.Sound.lock, .snarl, .petrify, .roarBlack] { #expect(sound.mostAtOnce == nil) }
+        for sound in [Feedback.Sound.aim, .captureBlack, .rim, .dawn] { #expect(sound.mostAtOnce == 1) }
+    }
+
     @Test func envelopeFollowsTheSound() throws {
         let format = try #require(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2))
         let buffer = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 48_000))
@@ -69,7 +83,8 @@ struct FeedbackTests {
     }
 
     /// The music is 40 bars at 90 beats per minute. None may click or fall silent where it repeats.
-    @Test(arguments: [("music", 5_120_000), ("ambience-menu", 1_248_000), ("ambience-match", 1_248_000)])
+    @Test(arguments: [("music", 5_120_000), ("ambience-menu", 1_248_000)]
+        + Set(Field.Place.allCases.map(\.ambience)).subtracting(["ambience-menu"]).sorted().map { ($0, 1_248_000) })
     func loopingFileHasCleanEdges(name: String, length: Int) async throws {
         let url = try #require(Bundle.main.url(forResource: name, withExtension: "m4a"))
         let buffer = try #require(try await SoundEngine.read(url))

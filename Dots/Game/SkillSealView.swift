@@ -39,6 +39,8 @@ struct SkillSealView: View {
     let light: Color
     var size: CGFloat = 68
     var moment: SealMoment?
+    /// Whether an oath changes the skill. Two bronze links then hang from the seal.
+    var isSworn = false
 
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -47,6 +49,20 @@ struct SkillSealView: View {
     var body: some View {
         Performed(start: moment?.start, length: moment?.length ?? 0) { time in
             seal(at: time)
+        }
+        .overlay(alignment: .bottom) {
+            if isSworn {
+                HStack(spacing: -size * 0.03) {
+                    ForEach(0..<2, id: \.self) { _ in
+                        Circle()
+                            .stroke(Theme.corona.mix(with: Theme.bronze, by: 0.4), lineWidth: 1.6)
+                            .frame(width: size * 0.14, height: size * 0.14)
+                    }
+                }
+                .padding(2)
+                .background { Capsule().fill(Theme.void) }
+                .offset(y: size * 0.07)
+            }
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)

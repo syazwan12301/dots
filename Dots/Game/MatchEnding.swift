@@ -5,11 +5,15 @@ nonisolated enum MatchEnding: Equatable, Sendable {
     /// Either side could have won with the next ring.
     case close
     case clear
+    /// Nobody could be sent any more.
+    case fullField(isLevel: Bool)
 
     /// Nil while nobody has won.
     init?(board: Board, record: MatchRecord) {
         guard let winner = board.winner else { return nil }
-        if !Self.hadRing(winner, before: record) {
+        if board.ending == .fullField {
+            self = .fullField(isLevel: board.score(for: .black) == board.score(for: .red))
+        } else if !Self.hadRing(winner, before: record) {
             self = .firstRing
         } else {
             let lead = board.score(for: winner) - board.score(for: winner.opponent)

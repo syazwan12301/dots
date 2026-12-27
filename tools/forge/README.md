@@ -60,10 +60,16 @@ for: `docs/EFFECTS.md`.
 - `begin=rig.last(petrify)`, `end=rig.first(idle)`: exact joins, blended over `blend` seconds.
 - Raise an arm forward with x and then spread it with **z**: turns are about the figure's axes, x first.
 
+- A hand that carries weight stays on its spot with `"at:hand.L"`, and flat on the ground if `planted` names it. `brood/giant.py` has `limbs(…)` for
+  steps and grips.
+
 `brood/roars.py` shows all of it in one performance.
 
 **Only the clips changed?** `python3 tools/forge/reclip.py brute --only roar --strip roar out.png` puts them into the finished model in seconds and
 draws eight moments, large and at the size of play (`--at 0,.4,.7` picks them; `--turn 40 --tilt 80` looks from the side and from low down).
+
+**Only the levels of detail changed?** `python3 tools/forge/relod.py giant` makes them from the first one, in seconds, with all clips, and adds the small
+parts that the model's module makes in `parts(level)`, such as eyelids. The first level and the textures stay as they are.
 
 **Textures.** Use any Blender nodes that end in a Principled BSDF.
 `bake.unwrap(low)` gives all meshes one shared UV map (`ob["uv_scale"] = 2` for a sharper face; `keep=True` only packs yours). Then

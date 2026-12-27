@@ -41,7 +41,7 @@ final class Haptics {
         // A plain tap can't follow anything.
         guard canPlayPatterns, !envelope.levels.isEmpty else { return }
         let (strength, sharpness): (Float, Float) = switch sound {
-        case .roarGiant, .roarLord, .bomb: (1, 0.05)
+        case .roarGiant, .roarLord, .bomb, .giantClimb, .giantFall: (1, 0.05)
         case .roarBrute, .roarMaw: (0.75, 0.1)
         case .roarRavener: (0.6, 0.35)
         case .roarBlack: (0.4, 0.45)
@@ -286,6 +286,62 @@ final class Haptics {
         case .fallRed: score.tap(at: 0, 0.8, sharpness: 0.1)
         case .wakeBlack, .wakeRed: score.tap(at: 0.25, 0.6, sharpness: 0.7)
         case .petrify: score.tap(at: 0, 0.4, sharpness: 0.75)
+        // As light as can be told apart, since it comes with every square.
+        case .aim: score.tap(at: 0, 0.22, sharpness: 0.8)
+        case .rim:
+            for step in 0..<5 { score.tap(at: Double(step) * 0.12, 0.2 + 0.06 * Float(step), sharpness: 0.8) }
+            score.tap(at: 0.6, 0.7, sharpness: 0.4)
+        case .fallenHeld:
+            // The bell, then two beats of a heart.
+            score.tap(at: 0.15, 0.6, sharpness: 0.05)
+            score.hum(at: 0.17, for: 0.5, 0.3, sharpness: 0.05, fades: true)
+            score.tap(at: 0.7, 0.5, sharpness: 0.3)
+            score.tap(at: 0.88, 0.3, sharpness: 0.3)
+        case .fallenLost:
+            score.hum(at: 0, for: 0.55, 0.3, sharpness: 0.6)
+            score.tap(at: 0.6, 0.7, sharpness: 0.2)
+        case .breakOut:
+            // The fall follows the recording.
+            score.tap(at: 0, 0.8, sharpness: 0.8)
+            score.tap(at: 0.2, 0.5, sharpness: 0.8)
+            score.tap(at: 0.45, 1, sharpness: 0.1)
+        case .fullField, .dusk, .march:
+            score.tap(at: 0, 0.8, sharpness: 0.1)
+            score.hum(at: 0.05, for: 1.2, 0.3, sharpness: 0.05, fades: true)
+        case .gift: score.tap(at: 0, 0.6, sharpness: 0.4)
+        case .oath:
+            score.tap(at: 0.5, 0.95, sharpness: 0.45)
+            score.hum(at: 0.52, for: 0.8, 0.35, sharpness: 0.4, fades: true)
+        case .bannerFall:
+            score.tap(at: 0.35, 0.6, sharpness: 0.9)
+            score.tap(at: 0.9, 0.9, sharpness: 0.15)
+        case .bannerRise:
+            score.tap(at: 0.45, 0.95, sharpness: 0.4)
+            score.hum(at: 0.5, for: 0.9, 0.3, sharpness: 0.2, fades: true)
+        case .broughtHome:
+            for step in 0..<3 { score.tap(at: Double(step) * 0.5, 0.45 - 0.1 * Float(step), sharpness: 0.3) }
+        case .watchPassed:
+            for time in [0, 1.2] {
+                score.tap(at: time, 0.7, sharpness: 0.1)
+                score.hum(at: time + 0.02, for: 0.9, 0.3, sharpness: 0.05, fades: true)
+            }
+        case .dawn:
+            score.hum(at: 0, for: 1.5, 0.35, sharpness: 0.05)
+            score.swell(until: 1.5)
+            score.tap(at: 1.5, 0.9, sharpness: 0.1)
+            score.hum(at: 1.52, for: 2.5, 0.4, sharpness: 0.05, fades: true)
+        case .nightLost:
+            score.tap(at: 0, 0.9, sharpness: 0.05)
+            score.hum(at: 0.02, for: 2, 0.4, sharpness: 0, fades: true)
+        case .giantEyes:
+            for time in [0, 0.45] {
+                score.tap(at: time, 0.9, sharpness: 0)
+                score.hum(at: time + 0.02, for: 0.4, 0.5, sharpness: 0, fades: true)
+            }
+        case .giantClimb:
+            score.tap(at: 0.5, 1, sharpness: 0.1)
+            score.tap(at: 1.5, 1, sharpness: 0.1)
+        case .giantFall: score.tap(at: 2, 1, sharpness: 0.05)
         case .keeper:
             score.tap(at: 0, 0.8, sharpness: 0.05)
             score.hum(at: 0.02, for: 1.2, 0.4, sharpness: 0.05, fades: true)

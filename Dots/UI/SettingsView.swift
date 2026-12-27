@@ -10,6 +10,8 @@ struct SettingsView: View {
     @AppStorage(StorageKey.ambience) private var ambience = true
     @AppStorage(StorageKey.silentMode) private var silentMode = false
     @AppStorage(StorageKey.haptics) private var haptics = true
+    @AppStorage(StorageKey.showThreats) private var showsThreats = true
+    @AppStorage(StorageKey.battleSpeed) private var speed = BattleSpeed.full
     @AppStorage(StorageKey.matches) private var matches = 0
     @AppStorage(StorageKey.wins) private var wins = 0
     @State private var confirmsReset = false
@@ -25,8 +27,9 @@ struct SettingsView: View {
                         .accessibilityAddTraits(.isHeader)
                         .padding(.top, 20)
                         .padding(.bottom, 12)
-                    toggles
                     howToPlay
+                    battle
+                    toggles
                     record
                     notes
                 }
@@ -53,7 +56,19 @@ struct SettingsView: View {
             Feedback.shared.updateSession()
             Feedback.shared.updateMusic()
         }
-        .onChange(of: [sounds, music, ambience, silentMode, haptics]) { Feedback.shared.play(.tap) }
+        .onChange(of: [sounds, music, ambience, silentMode, haptics, showsThreats]) { Feedback.shared.play(.tap) }
+    }
+
+    private var battle: some View {
+        VStack(spacing: 0) {
+            toggle("Show threats", detail: "Your fighter raises his guard when he could be captured next", isOn: $showsThreats)
+                .toggleStyle(LampToggleStyle())
+            ChoiceRow(
+                title: "Battle speed", detail: speed == .full ? "Every blow takes its time" : "Short blows, quick answers",
+                options: [.init(value: .full, title: "Full"), .init(value: .swift, title: "Swift")],
+                minHeight: 62, showsLine: false, selection: $speed)
+                .overlay(alignment: .bottom) { Hairline() }
+        }
     }
 
     private var toggles: some View {

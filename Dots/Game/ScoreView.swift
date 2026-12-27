@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Both scores, and between them the target: a light runs from each force along one line,
-/// and the first to reach the number in the middle wins.
+/// Both scores in one row, and between them the target. Below, a light runs from each force
+/// along one line, and the first to reach the middle wins.
 struct ScoreView: View {
     /// Nil hides the line and the number on it.
     let target: Int?
@@ -18,6 +18,12 @@ struct ScoreView: View {
     var souls = 1
     /// Who has just run out of time.
     var missed: Player?
+    /// How many of the fallen each side holds.
+    var held: [Player: Int] = [:]
+    /// Who wins by points. The giant can only be ringed.
+    var racing: Set<Player> = [.black, .red]
+    /// Shows one side alone, for the edges of a wide screen. Nil shows both.
+    var only: Player?
 
     @State private var runs: [Player: ScoreRun] = [:]
     @State private var passing: Passing?
@@ -37,34 +43,35 @@ struct ScoreView: View {
     }
 
     var body: some View {
-        VStack(spacing: 6) {
-            HStack {
-                side(.black)
-                Spacer(minLength: 8)
-                side(.red)
-            }
-            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-            if let target {
-                HStack(spacing: 18) {
-                    ScoreLine(player: .black, run: run(of: .black), target: target)
-                    Text(target, format: .number)
-                        .font(.display(25, relativeTo: .title2))
-                        .foregroundStyle(Theme.bone)
-                        .shade()
-                        .accessibilityLabel("First to \(target)")
-                    ScoreLine(player: .red, run: run(of: .red), target: target)
+        Group {
+            if let only {
+                VStack(alignment: only == .black ? .leading : .trailing, spacing: 6) {
+                    side(only)
+                    if let target {
+                        ScoreLine(player: only, run: lineRun(of: only), target: target)
+                        goal(target, for: only)
+                    }
                 }
-                .overlay { passingLight }
-                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            } else {
+                VStack(spacing: 5) {
+                    HStack(spacing: 8) {
+                        side(.black)
+                        Spacer(minLength: 0)
+                        if let target { goal(target, for: nil) }
+                        Spacer(minLength: 0)
+                        side(.red)
+                    }
+                    if let target {
+                        HStack(spacing: 0) {
+                            ScoreLine(player: .black, run: lineRun(of: .black), target: target)
+                            ScoreLine(player: .red, run: lineRun(of: .red), target: target)
+                        }
+                        .overlay { passingLight }
+                    }
+                }
             }
-            HStack {
-                name(of: .black)
-                Spacer(minLength: 8)
-                name(of: .red)
-            }
-            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-            .accessibilityHidden(true)
         }
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .animation(.easeOut(duration: 0.3), value: current)
         .onChange(of: scores, initial: true) { old, new in
             for player in [Player.black, .red] { change(player, from: old[player, default: 0], to: new[player, default: 0]) }
@@ -77,6 +84,9 @@ struct ScoreView: View {
 
     private func run(of player: Player) -> ScoreRun { runs[player] ?? ScoreRun(score: scores[player, default: 0]) }
 
+    /// Points that don't lead to a win don't light the line.
+    private func lineRun(of player: Player) -> ScoreRun { racing.contains(player) ? run(of: player) : ScoreRun(score: 0) }
+
     private func change(_ player: Player, from old: Int, to new: Int) {
         guard runs[player] != nil, old != new else {
             runs[player] = runs[player] ?? ScoreRun(score: new)
@@ -85,6 +95,42 @@ struct ScoreView: View {
         // Without souls the points come with the floor.
         let hits = new < old || reduceMotion ? [delay] : SoulFlight.hits(souls: souls).map { $0 + delay }
         runs[player] = ScoreRun(from: old, to: new, start: .now, hits: hits)
+    }
+
+    /// The score to reach, or whose next point wins. Arrows point to that side.
+    private func goal(_ target: Int, for side: Player?) -> some View {
+        let near = [Player.black, .red].filter {
+            target > 1 && racing.contains($0) && scores[$0] == target - 1 && (side == nil || side == $0)
+        }
+        // It turns once the last soul has arrived.
+        let souls = reduceMotion ? 0 : SoulFlight.hits(souls: souls).last ?? 0
+        return ZStack {
+            if near.isEmpty {
+                Text("First to \(target)")
+                    .font(.ui(.footnote, weight: .medium))
+                    .foregroundStyle(Theme.bone)
+                    .lineLimit(1)
+                    .fixedSize()
+                    .transition(.opacity)
+            } else {
+                HStack(spacing: 5) {
+                    if side == nil, near.contains(.black) { Image(systemName: "chevron.left") }
+                    Text("1 to win")
+                    if side == nil, near.contains(.red) { Image(systemName: "chevron.right") }
+                }
+                .font(.ui(.footnote, weight: .semibold))
+                .foregroundStyle(near.count == 1 ? Heat.lit(Theme.color(for: near[0])) : Theme.bone)
+                .lineLimit(1)
+                .fixedSize()
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(
+                    near.count == 1 ? Text("\(names[near[0]] ?? ""), 1 to win") : Text("Both sides, 1 to win"))
+                .transition(.opacity)
+            }
+        }
+        .shade()
+        .environment(\.layoutDirection, .leftToRight)
+        .animation(.easeOut(duration: 0.3).delay(near.isEmpty ? 0 : delay + souls), value: near)
     }
 
     /// Hands the light over along the line between the crests.
@@ -115,29 +161,48 @@ struct ScoreView: View {
     private func side(_ player: Player) -> some View {
         let isLit = current == player
         let score = scores[player, default: 0]
-        let mark = (isShort ? 32 : 44) * scale
+        let mark = (isShort ? 28 : 38) * scale
+        let fallen = held[player, default: 0]
 
-        return HStack(spacing: limit == nil ? 13 : 20) {
+        return HStack(spacing: limit == nil ? 10 : 16) {
             crest(of: player, size: mark, isLit: isLit)
                 .environment(\.layoutDirection, .leftToRight)
                 .background {
                     if isLit, let limit {
                         TurnTimerView(
-                            clock: clock, limit: limit, color: Theme.color(for: player), diameter: mark + 14)
+                            clock: clock, limit: limit, color: Theme.color(for: player), diameter: mark + 12)
                     } else if missed == player {
-                        TurnBreak(start: breaking, color: Theme.color(for: player), diameter: mark + 14)
+                        TurnBreak(start: breaking, color: Theme.color(for: player), diameter: mark + 12)
+                    }
+                }
+                .overlay(alignment: .bottom) {
+                    if isLit, needsMoreThanColor {
+                        Rectangle().fill(Theme.color(for: player)).frame(height: 2).offset(y: 5)
                     }
                 }
                 .padding(.horizontal, limit == nil ? 0 : 5)
-            ScoreNumber(run: run(of: player), size: (isShort ? 40 : 58) * scale, light: Theme.color(for: player))
+            ScoreNumber(run: run(of: player), size: (isShort ? 36 : 48) * scale, light: Theme.color(for: player))
+                .frame(height: (isShort ? 34 : 46) * scale)
                 .opacity(isLit ? 1 : contrast == .increased ? 0.9 : 0.75)
                 .scaleEffect(isLit ? 1 : 0.8, anchor: player == .black ? .leading : .trailing)
+            if fallen > 0 {
+                HStack(spacing: 3) {
+                    ForEach(0..<fallen, id: \.self) { _ in
+                        FallenMark()
+                            .fill(Theme.color(for: player))
+                            .frame(width: 9 * scale, height: 24 * scale)
+                    }
+                }
+                .shadow(color: Theme.void, radius: 4)
+                .transition(.opacity)
+            }
         }
+        .animation(.easeOut(duration: 0.4).delay(delay), value: fallen)
         // Red's side is black's in a mirror.
         .environment(\.layoutDirection, player == .black ? .leftToRight : .rightToLeft)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(names[player] ?? "")
-        .accessibilityValue(isLit ? Text("\(score), to move") : Text("\(score)"))
+        .accessibilityValue(value(score, isLit: isLit, fallen: fallen))
     }
 
     /// Every soul that arrives makes it flare.
@@ -153,32 +218,9 @@ struct ScoreView: View {
         }
     }
 
-    private func name(of player: Player) -> some View {
-        let isLit = current == player
-        return HStack(spacing: 8) {
-            Text(names[player] ?? "")
-                .lineLimit(1)
-            if isLit, limit != nil, let clock {
-                TimelineView(.animation(paused: clock.end == nil)) { _ in
-                    Text(
-                        clock.timeLeft / .seconds(1),
-                        format: .number.precision(.fractionLength(1)))
-                        .monospacedDigit()
-                }
-            }
-        }
-        .font(.ui(.footnote, weight: .medium))
-        .boneText(isLit ? 1 : 0.85)
-        .shade()
-        .overlay(alignment: .bottomLeading) {
-            if isLit, needsMoreThanColor {
-                Rectangle()
-                    .fill(Theme.bone)
-                    .frame(width: 24, height: 3)
-                    .offset(y: 6)
-            }
-        }
-        .environment(\.layoutDirection, player == .black ? .leftToRight : .rightToLeft)
+    private func value(_ score: Int, isLit: Bool, fallen: Int) -> Text {
+        let points = isLit ? Text("\(score), to move") : Text("\(score)")
+        return fallen == 0 ? points : Text("\(points), holds \(fallen) of the fallen")
     }
 }
 

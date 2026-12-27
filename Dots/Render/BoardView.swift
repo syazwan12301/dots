@@ -3,8 +3,8 @@ import SwiftUI
 
 /// The board, or the title scene behind the menus, across the whole screen.
 ///
-/// Tap to place a fighter, drag to move around, pinch to zoom. There is one for the whole
-/// app, at the back.
+/// Touch a square to see the fighter there, slide to aim, and lift to send him. Two fingers
+/// zoom. There is one for the whole app, at the back.
 struct BoardView: View {
     let stage: BoardStage
     /// Whether something covers all of it.
@@ -96,7 +96,20 @@ private extension Utterance {
         case .wake: .wake
         case .fidget: .growl
         case .arrive, .cast: .effort
-        case .idle, .brace, .strike, .strike2, .cheer, .petrify: nil
+        // The giant's scenes have sounds of their own.
+        default: nil
+        }
+    }
+}
+
+private extension BoardStage.Moment {
+    var sound: Feedback.Sound {
+        switch self {
+        case .rim: .rim
+        case .breakOut: .breakOut
+        case .giantEyes: .giantEyes
+        case .giantClimb: .giantClimb
+        case .giantFall: .giantFall
         }
     }
 }
@@ -118,7 +131,7 @@ final class BoardMetalView: MTKView, UIGestureRecognizerDelegate {
     private var lastBusy: CFTimeInterval = 0
     private var rate = 0
     private var cameraWasMoving = false
-    /// False once a touch has turned into a drag or a pinch.
+    /// False once a second finger has joined the first.
     private var pressCounts = false
 
     init(stage: BoardStage) {
@@ -141,6 +154,7 @@ final class BoardMetalView: MTKView, UIGestureRecognizerDelegate {
             guard let voice = utterance.voice else { return }
             Feedback.shared.voice(voice, of: utterance.model, pan: utterance.pan, distance: utterance.distance)
         }
+        stage.onMoment = { Feedback.shared.play($0.sound) }
         addGestures()
         connectAccessibility()
     }
@@ -211,6 +225,8 @@ final class BoardMetalView: MTKView, UIGestureRecognizerDelegate {
         let press = UILongPressGestureRecognizer(target: self, action: #selector(handlePress))
         press.minimumPressDuration = 0
         let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan))
+        // One finger aims, and never moves the field.
+        pan.minimumNumberOfTouches = 2
         pan.allowedScrollTypesMask = .all
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(handlePinch))
         for gesture in [press, pan, pinch] {
@@ -219,7 +235,7 @@ final class BoardMetalView: MTKView, UIGestureRecognizerDelegate {
         }
     }
 
-    /// All three work together. A drag or a pinch cancels the press.
+    /// All three work together. A second finger cancels the press.
     func gestureRecognizer(
         _ gestureRecognizer: UIGestureRecognizer,
         shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
@@ -237,14 +253,14 @@ final class BoardMetalView: MTKView, UIGestureRecognizerDelegate {
         stage.pressEnded()
     }
 
-    /// Touching shows the fighter, and lifting places it.
+    /// Touching shows the fighter, sliding moves him, and lifting sends him.
     @objc private func handlePress(_ gesture: UILongPressGestureRecognizer) {
         switch gesture.state {
         case .began:
             pressCounts = true
             stage.pressBegan(at: spot(of: gesture))
         case .changed where pressCounts:
-            if gesture.numberOfTouches > 1 { cancelPress() } else { stage.pressBegan(at: spot(of: gesture)) }
+            if gesture.numberOfTouches > 1 { cancelPress() } else { stage.pressMoved(to: spot(of: gesture)) }
         case .ended where pressCounts:
             pressCounts = false
             stage.tap(at: spot(of: gesture))
@@ -261,13 +277,10 @@ final class BoardMetalView: MTKView, UIGestureRecognizerDelegate {
             if gesture.state == .began { cancelPress() }
             let move = gesture.translation(in: self)
             gesture.setTranslation(.zero, in: self)
-            stage.drag(by: SIMD2(Double(move.x), Double(move.y)), to: spot(of: gesture))
-        case .ended:
-            let velocity = gesture.velocity(in: self)
-            stage.release(at: spot(of: gesture), velocity: SIMD2(Double(velocity.x), Double(velocity.y)))
+            stage.pinch(by: 1, about: spot(of: gesture), moved: SIMD2(Double(move.x), Double(move.y)))
+        case .ended, .cancelled, .failed:
+            stage.pinchEnded()
             access.cameraDidSettle()
-        case .cancelled, .failed:
-            stage.letGo()
         default:
             break
         }
@@ -280,7 +293,7 @@ final class BoardMetalView: MTKView, UIGestureRecognizerDelegate {
             stage.pinch(by: Double(gesture.scale), about: spot(of: gesture))
             gesture.scale = 1
         case .ended, .cancelled, .failed:
-            stage.letGo()
+            stage.pinchEnded()
             access.cameraDidSettle()
         default:
             break

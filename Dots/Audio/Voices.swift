@@ -18,7 +18,8 @@ nonisolated enum Voice: CaseIterable {
         case .giant: self == .roar ? (.roarGiant, 1) : nil
         // Nine lords share three throats. The later the Trial, the larger he sounds.
         case .lord(let id): self == .roar ? (.roarLord, 1.2 - 0.025 * Float(id)) : nil
-        case .gate, .wall, .prop, .debris: nil
+        // Stone.
+        default: nil
         }
     }
 

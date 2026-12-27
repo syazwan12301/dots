@@ -119,6 +119,27 @@ nonisolated enum Beat {
     static let clashTime = 0.38
 }
 
+/// How fast a battle goes on between two moves. The player sets it.
+nonisolated enum BattleSpeed: String, CaseIterable, Identifiable, Sendable {
+    case full, swift
+
+    var id: Self { self }
+}
+
+/// The result comes in while the ground still breaks: the words, the scores and the buttons,
+/// all within 1.2 s of the ring closing.
+nonisolated enum ResultBeat {
+    /// From the blow until the result begins.
+    static let pause = 0.3
+    /// The same when nothing was captured, from the last move.
+    static let quietPause = 0.7
+    static let scores = 0.1
+    static let line = 0.25
+    static let buttons = 0.35
+    /// How long a new button ignores fingers that were still busy with the board.
+    static let guarded = 0.25
+}
+
 /// How long the interface holds back so that it answers the board.
 nonisolated enum SoulFlight {
     /// From the moment a ring closes until its first soul leaves, as in `BoardStage`.

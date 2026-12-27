@@ -25,7 +25,9 @@ nonisolated struct WinningShot: Equatable, Sendable {
     /// Nil unless someone has won with a ring.
     init?(board: Board, canTurn: Bool) {
         guard let winner = board.winner, let capture = board.captures.last(where: { $0.player == winner }) else { return nil }
-        let ring = Set(CaptureOutline(capture).lines.flatMap { [$0.start, $0.end] })
+        // Beyond the edge the lines go on to where nobody stands.
+        let ring = Set(CaptureOutline(capture, on: board.field).lines.flatMap { [$0.start, $0.end] })
+            .filter { board.dot(at: $0) == winner }
         guard let first = ring.first else { return nil }
         let middle = capture.region.reduce(SIMD2<Double>.zero) { $0 + $1.spot } / Double(max(1, capture.region.count))
         self.ring = ring

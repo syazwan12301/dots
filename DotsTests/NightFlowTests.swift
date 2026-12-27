@@ -1,0 +1,74 @@
+import Foundation
+import Testing
+@testable import Dots
+
+@MainActor
+struct NightFlowTests {
+    private func flow() async -> (NightFlow, URL) {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let flow = NightFlow(store: NightStore(folder: folder))
+        await flow.store.load()
+        return (flow, folder)
+    }
+
+    /// From dusk to the first board, answer by answer.
+    @Test func leadsFromDuskToTheFirstBattle() async throws {
+        let (flow, folder) = await flow()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        #expect(flow.run == nil)
+        #expect(!flow.isUnderway)
+        #expect(flow.battle() == nil)
+
+        flow.begin(trials: TrialProgress())
+        guard case .firstSkill(let skills) = try #require(flow.run).phase else {
+            Issue.record("A night begins with a skill")
+            return
+        }
+        flow.take(firstSkill: skills[1])
+        guard case .roads(let roads) = try #require(flow.run).phase else {
+            Issue.record("The roads come next")
+            return
+        }
+        #expect(roads.count == 2)
+        #expect(flow.scene == .road)
+
+        flow.road = 1
+        let battle = try #require(flow.battle())
+        #expect(battle.options.night)
+        #expect(battle.options.field == roads[1].field)
+        #expect(battle.options.skills == [skills[1]])
+        // The choice of the last fork must not reach the next one.
+        #expect(flow.road == 0)
+    }
+
+    /// Asking again, as after leaving, must not go down another road.
+    @Test func goesBackIntoTheSameBattle() async throws {
+        let (flow, folder) = await flow()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        flow.begin(trials: TrialProgress())
+        guard case .firstSkill(let skills) = try #require(flow.run).phase else { return }
+        flow.take(firstSkill: skills[0])
+        let first = try #require(flow.battle())
+        let run = flow.run
+        flow.road = 1
+        #expect(flow.battle()?.options == first.options)
+        #expect(flow.run == run)
+    }
+
+    @Test func endingForgetsTheRun() async {
+        let (flow, folder) = await flow()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        flow.begin(trials: TrialProgress())
+        #expect(flow.isUnderway)
+        flow.end()
+        #expect(flow.run == nil)
+    }
+
+    @Test func onlyOpenLevelsBegin() async {
+        let (flow, folder) = await flow()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        flow.level = 4
+        flow.begin(trials: TrialProgress())
+        #expect(flow.run?.level == 1)
+    }
+}

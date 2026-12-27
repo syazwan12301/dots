@@ -2,7 +2,7 @@
 
 python3 finish.py <name> <sculpt.npz> [--draft]   (the sculpt comes from `python3 <name>.py <sculpt.npz> 0.0035`)
 """
-import importlib, os, sys
+import importlib, os, subprocess, sys
 import bpy
 import numpy as np
 from scipy.spatial import cKDTree
@@ -89,8 +89,10 @@ def main():
     bake.unwrap([o], margin=.0018, angle=70)
     os.makedirs(MODELS, exist_ok=True)
     if '--nobake' not in sys.argv: texels.bake(o, d, name, bake.SOURCES, 512 if draft else getattr(M, 'SIZE', 1024))
-    export.export_unit([o], arm, clips, os.path.join(MODELS, name + '.unit'), lods=getattr(M, 'LODS', export.UNIT_LODS), sockets=M.SOCKETS)
+    more = hasattr(M, 'parts')     # then relod.py makes the coarser levels, and adds the parts
+    export.export_unit([o], arm, clips, os.path.join(MODELS, name + '.unit'), lods=M.LODS[:1] if more else getattr(M, 'LODS', export.UNIT_LODS), sockets=M.SOCKETS)
     bpy.ops.wm.save_as_mainfile(filepath=path.replace('.npz', '.blend'), compress=True)
+    if more: subprocess.run([sys.executable, os.path.join(os.path.dirname(HERE), 'relod.py'), name], check=True)
 
 
 if __name__ == '__main__': main()
