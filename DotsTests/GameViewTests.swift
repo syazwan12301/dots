@@ -14,13 +14,128 @@ struct GameViewTests {
         try await showMenu([], named: "1 home")
     }
 
-    @Test func trialsAppear() async throws {
-        try await showMenu([.trials], named: "2 trials")
+    @Test func lordsAppear() async throws {
+        try await showMenu([.lords], named: "2 lords menu")
     }
 
     @Test(arguments: [MatchOptions.Opponent.friend, .computer])
-    func setupAppears(opponent: MatchOptions.Opponent) async throws {
-        try await showMenu([.setup(opponent)], named: "2 setup \(opponent)")
+    func duelAppears(opponent: MatchOptions.Opponent) async throws {
+        try await showMenu(
+            [.duel], named: "2 duel \(opponent)", storing: [StorageKey.opponent: opponent.rawValue, StorageKey.field: Field.Place.nave.rawValue])
+    }
+
+    @Test func duskAppears() async throws {
+        try await showMenu([.night], named: "2 night dusk")
+    }
+
+    /// The first skill of a night, and the fork that follows.
+    @Test func aNightBegins() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let flow = NightFlow(store: NightStore(folder: folder))
+        await flow.store.load()
+        try #require(flow.store.begin(level: 1, seed: 7))
+        try await showNight(flow, named: "2 night first skill")
+        guard case .firstSkill(let skills) = flow.run?.phase else {
+            Issue.record("the night begins with \(String(describing: flow.run?.phase))")
+            return
+        }
+        flow.take(firstSkill: try #require(skills.first))
+        try #require(flow.islands != nil)
+        try await showNight(flow, named: "2 night road")
+    }
+
+    /// What a won battle leaves, with free hands and then with full ones, and the dawn at the end.
+    @Test func aNightIsWon() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let flow = try await nightAfterDusk(in: folder)
+        var hasShownFullHands = false
+        for step in 0..<NightRun.giantStep {
+            let battle = try #require(flow.battle())
+            #expect((battle.options.encounter == .giant) == (step == NightRun.giantStep - 1))
+            try finishBattle(of: flow, wonBy: .black)
+            guard case .gifts(let gifts) = flow.run?.phase else { continue }
+            if step == 0 { try await showNight(flow, named: "2 night gifts") }
+            if flow.run?.isLoadoutFull == true {
+                if !hasShownFullHands { try await showNight(flow, named: "2 night gifts, full") }
+                hasShownFullHands = true
+                flow.skipGift()
+            } else {
+                flow.take(gift: try #require(gifts.firstIndex { $0.kind == .skill }), leaving: nil)
+            }
+        }
+        #expect(hasShownFullHands)
+        #expect(flow.run?.phase == .won)
+        try await showNight(flow, named: "2 night dawn")
+    }
+
+    /// Hands are full, and the player has chosen a new skill.
+    @Test func replacingASkillAppears() async throws {
+        let stage = BoardStage()
+        stage.isHero = true
+        try await show(
+            ZStack {
+                BoardView(stage: stage).ignoresSafeArea()
+                InterfaceFrame { size in
+                    GiftView(
+                        layout: MenuLayout(size: size), title: "The field is yours", detail: "Take one thing with you.",
+                        gifts: [.skill(.bomb), .skill(.ghost), .skill(.twist)], fullLoadout: [.clone, .wall, .bounty],
+                        standing: 2, most: 3, onTake: { _, _ in }, onSkip: {}, onBack: {}, chosen: 0, isReplacing: true)
+                }
+            }, named: "2 night replacing", wait: 3)
+    }
+
+    @Test func aNightIsLost() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let flow = try await nightAfterDusk(in: folder)
+        while flow.battle() != nil { try finishBattle(of: flow, wonBy: .red) }
+        #expect(flow.run?.phase == .lost)
+        try await showNight(flow, named: "2 night lost")
+    }
+
+    private func nightAfterDusk(in folder: URL) async throws -> NightFlow {
+        let flow = NightFlow(store: NightStore(folder: folder))
+        await flow.store.load()
+        try #require(flow.store.begin(level: 1, seed: 7))
+        guard case .firstSkill(let skills) = flow.run?.phase else { return flow }
+        flow.take(firstSkill: try #require(skills.first))
+        return flow
+    }
+
+    /// Ends the battle under way with a ring round one of the fallen.
+    private func finishBattle(of flow: NightFlow, wonBy winner: Player) throws {
+        var board = Board(target: Board.fallenValue, field: .named(.span))
+        for point in try #require(board.fallen.min()).sideNeighbors { board.place(at: point, by: winner) }
+        try #require(board.winner == winner)
+        var run = try #require(flow.run)
+        let isFinished = run.finish(board: board)
+        #expect(isFinished)
+        flow.store.update(run)
+    }
+
+    private func showNight(_ flow: NightFlow, named name: String) async throws {
+        let stage = BoardStage()
+        stage.isHero = true
+        // As ContentView sets it.
+        switch flow.scene {
+        case .road: stage.road = flow.islands
+        case .title(let mood): stage.mood = mood
+        case .lord(let lord), .dawn(let lord):
+            stage.cast = .lord(Lord(id: lord.id, isBeaten: flow.run?.phase == .won))
+            stage.place = lord.field
+            stage.mood = (flow.run?.phase == .won ? StageMood.dawn : lord.mood).over(Field.named(lord.field).mood)
+        }
+        try await show(
+            ZStack {
+                BoardView(stage: stage).ignoresSafeArea()
+                InterfaceFrame { size in
+                    NightView(
+                        layout: MenuLayout(size: size), flow: flow, progress: TrialProgress(), place: stage.place(ofIsland:),
+                        onMarch: {}, onBack: {})
+                }
+            }, named: name, wait: 3)
     }
 
     @Test func skillsAppear() async throws {
@@ -84,6 +199,65 @@ struct GameViewTests {
         try await showMatch(model, named: "5 result", wait: 3)
     }
 
+    /// The end of a battle of the Night, with both of the fallen in its rings.
+    @Test func resultOfANightBattleAppears() async throws {
+        let model = GameModel(options: nightOptions(target: 2 * Board.fallenValue))
+        try holdFallen(2, on: model)
+        #expect(model.board.winner == .black)
+        try await showMatch(model, named: "5 result night", wait: 3)
+    }
+
+    /// One ring more wins, and the giant under the ice knows it.
+    @Test func theLakeAtMatchPointAppears() async throws {
+        let field = Field.named(.lake)
+        var options = nightOptions(target: Board.fallenValue + 1)
+        options.field = .lake
+        let model = GameModel(options: options)
+        if field.fallen.isEmpty {
+            play(capture, on: model)
+        } else {
+            try holdFallen(1, on: model)
+        }
+        #expect(!model.board.isFinished && model.board.score(for: .black) > 0)
+        try await showMatch(model, named: "4 match lake", wait: 4)
+    }
+
+    @Test func theGiantsBattleAppears() async throws {
+        var options = nightOptions(target: 7)
+        options.field = .hill
+        options.encounter = .giant
+        let model = GameModel(options: options)
+        for point in field(of: model).filter({ ($0.column + $0.row).isMultiple(of: 3) }).prefix(8) {
+            model.place(at: point)
+        }
+        try await showMatch(model, named: "4 match giant", wait: 4)
+    }
+
+    /// The free squares, in order.
+    private func field(of model: GameModel) -> [Point] {
+        (model.board.field?.squares ?? []).filter(model.board.isLegal).sorted()
+    }
+
+    private func nightOptions(target: Int) -> MatchOptions {
+        var options = MatchOptions(opponent: .friend, target: target, skills: [.clone, .wall, .bounty])
+        options.night = true
+        options.banners = 2
+        options.mostBanners = 3
+        return options
+    }
+
+    /// Black closes rings round so many of the fallen, while red stands about.
+    private func holdFallen(_ count: Int, on model: GameModel) throws {
+        let fallen = model.board.fallen.sorted()
+        let kept = Set(fallen.flatMap(\.sideNeighbors))
+        for point in fallen.prefix(count).flatMap(\.sideNeighbors) where !model.board.isFinished {
+            model.place(at: point)
+            guard !model.board.isFinished else { return }
+            let idle = field(of: model).filter { !kept.contains($0) && ($0.column + $0.row).isMultiple(of: 2) }
+            model.place(at: try #require(idle.first))
+        }
+    }
+
     @Test func pauseAppears() async throws {
         let model = GameModel(options: MatchOptions(opponent: .friend))
         play(capture, on: model)
@@ -139,27 +313,35 @@ struct GameViewTests {
         #expect(stage.board.score(for: .black) == 1)
         try await keep("3 first ring", after: 1.2)
         try await wait(for: "the ring of the Brood") { stage.board.score(for: .red) == 4 }
-        let monster = try #require(stage.board.targets(for: .devour).min { ($0.row, $0.column) < ($1.row, $1.column) })
+        // Not the lone one at the edge, who comes next.
+        let brink = FirstMatch.scenes[Point(column: 0, row: 0)]?.brink
+        let monster = try #require(stage.board.targets(for: .devour).filter { $0 != brink }.min())
         // Does nothing before the player's turn.
         try await wait(for: "the skill to work") {
             stage.onSkill?(.devour, monster)
             return stage.board.score(for: .black) == 1
         }
-        try await wait(for: "the last soldier") { stage.acceptsMoves }
-        stage.onPlace?(Point(column: 3, row: 3))
+        for fighters in 1...3 {
+            try await wait(for: "the edge, \(fighters)") { stage.targets.count == 4 - fighters }
+            let square = try #require(stage.targets.min())
+            stage.onTarget?(square)
+            try await wait(for: "fighter \(fighters) at the edge") { stage.board.dot(at: square) == .black }
+        }
+        #expect(stage.board.score(for: .black) == 2)
+        try await keep("4 edge ring", after: 1.2)
         try await wait(for: "the end") { !stage.acceptsMoves }
-        try await keep("4 end", after: 3)
+        try await keep("5 end", after: 6)
     }
 
     // MARK: Skills on the board
 
     /// Red has a ghost, and black has just used Clone.
     @Test func matchShowsSkills() async throws {
-        let model = GameModel(options: MatchOptions(opponent: .friend, skills: Skill.allCases))
+        let model = GameModel(options: MatchOptions(opponent: .friend, skills: Skill.allCases, cooldowns: [:]))
         play(Array(capture.prefix(7)), on: model)
         model.use(.ghost, at: Point(column: 0, row: 0))
         #expect(model.board.ghosts.count == 1)
-        play([(3, 3), (-3, 3), (0, -4)], on: model)
+        play([(2, 3), (-3, 3), (0, -4)], on: model)
         model.use(.clone)
         #expect(model.recentSkill == .clone)
         try await showMatch(model, named: "9 skills match")
@@ -167,7 +349,7 @@ struct GameViewTests {
 
     /// Shows a wall, a bounty and the marks for picking a box.
     @Test func newSkillsAreDrawn() async throws {
-        var board = Board(target: 50, skills: [.wall, .bounty, .twist])
+        var board = Board(target: 50, skills: [.wall, .bounty, .twist], field: .named(.span), cooldowns: [:])
         for (column, row) in capture { board.place(at: Point(column: column, row: row)) }
         board.use(.wall, at: Point(column: 2, row: -1))
         board.place(at: Point(column: 3, row: 1))
@@ -181,16 +363,16 @@ struct GameViewTests {
 
     /// Dots that turn or disappear must not leave anything behind on screen.
     @Test func boardMatchesAfterTwistAndBomb() async throws {
-        let model = GameModel(options: MatchOptions(opponent: .friend, target: 50, skills: [.twist, .bomb, .wall]))
-        play([(0, -1), (1, -1), (0, 1), (4, 4)], on: model)
+        let model = GameModel(options: MatchOptions(opponent: .friend, target: 50, skills: [.twist, .bomb, .wall], cooldowns: [:]))
+        play([(0, -1), (1, -1), (0, 1), (-2, 3)], on: model)
         model.use(.wall, at: Point(column: -1, row: 0))
-        play([(5, 0)], on: model)
+        play([(3, -3)], on: model)
         try await showMatch(model, named: "9 skills after twist") {
             model.use(.twist, at: Point(column: 0, row: 0))
         }
         #expect(model.board.dot(at: Point(column: 1, row: 0)) == .black)
         #expect(model.board.walls == [Point(column: 0, row: -1)])
-        play([(5, 1)], on: model)
+        play([(3, -4)], on: model)
         try await showMatch(model, named: "9 skills after bomb") {
             model.use(.bomb, at: Point(column: 1, row: 1))
         }
@@ -198,16 +380,16 @@ struct GameViewTests {
     }
 
     @Test func targetsAreMarked() async throws {
-        let model = GameModel(options: MatchOptions(opponent: .friend, skills: Skill.allCases))
+        let model = GameModel(options: MatchOptions(opponent: .friend, skills: Skill.allCases, cooldowns: [:]))
         play(capture, on: model)
         try await showMatch(model, named: "9 skills targets") { model.select(.devour) }
         #expect(model.selectedSkill == .devour)
     }
 
-    /// A match that has outgrown the screen.
-    @Test func longMatchFitsWhenZoomedOut() async throws {
-        var board = Board(target: 50)
-        for _ in 0..<90 {
+    /// Hardly a square is left.
+    @Test func aCrowdedFieldAppears() async throws {
+        var board = Board(target: 50, field: .named(.crown))
+        for _ in 0..<34 where !board.isFinished {
             let move = await Task.detached { [board] in
                 ComputerPlayer.bestMove(on: board, level: .easy)
             }.value
@@ -215,8 +397,7 @@ struct GameViewTests {
         }
         let stage = BoardStage()
         stage.show(board, acceptsMoves: true)
-        stage.showAllDots()
-        try await showStage(stage, named: "8 long match")
+        try await showStage(stage, named: "8 crowded field")
     }
 
     // MARK: The renderer
@@ -226,14 +407,13 @@ struct GameViewTests {
         /// The same moment from the same place, so that only the fighter makes a difference.
         func stage(showing board: Board) -> BoardStage {
             let stage = BoardStage()
-            stage.size = SIMD2(200, 400)
+            stage.size = SIMD2(400, 800)
+            stage.insets = ScreenInsets(top: 10, bottom: 10)
             stage.reducesMotion = true
             // Even light: otherwise it gathers round the fighter and changes the other squares too.
             stage.increasesContrast = true
             stage.advance(by: 0.1)
             stage.show(board, acceptsMoves: true)
-            // The camera goes to a new fighter near the edge by itself.
-            stage.focus(on: Point(column: 0, row: 1))
             for _ in 0..<30 { stage.advance(by: 0.1) }
             return stage
         }
@@ -245,22 +425,22 @@ struct GameViewTests {
         let fullStage = stage(showing: board)
         try #require(emptyStage.screenPoint(of: point) == fullStage.screenPoint(of: point), "the camera moved")
 
-        let empty = try BoardRenderer.image(of: emptyStage, width: 200, height: 400)
-        let full = try BoardRenderer.image(of: fullStage, width: 200, height: 400)
+        let empty = try BoardRenderer.image(of: emptyStage, width: 400, height: 800)
+        let full = try BoardRenderer.image(of: fullStage, width: 400, height: 800)
         try save(UIImage(cgImage: empty), named: "9 renderer empty")
         try save(UIImage(cgImage: full), named: "9 renderer fighter")
         let before = try #require(brightness(of: empty), "the picture has no pixels")
         let after = try #require(brightness(of: full), "the picture has no pixels")
-        try #require(before.count == 200 * 400 && after.count == 200 * 400)
+        try #require(before.count == 400 * 800 && after.count == 400 * 800)
         let average = before.reduce(0, +) / Double(before.count)
         #expect(average > 40, "the empty field is \(average) of 765")
 
         /// How much changed on the lower half of whoever stands there, for each pixel.
         func change(at point: Point) throws -> Double {
             let place = try #require(fullStage.screenPoint(of: point), "\(point) is off screen")
-            let columns = (Int(place.x) - 8...Int(place.x) + 8).clamped(to: 0...199)
-            let rows = (Int(place.y) - 20...Int(place.y) + 4).clamped(to: 0...399)
-            let changes = rows.flatMap { y in columns.map { x in abs(after[y * 200 + x] - before[y * 200 + x]) } }
+            let columns = (Int(place.x) - 8...Int(place.x) + 8).clamped(to: 0...399)
+            let rows = (Int(place.y) - 20...Int(place.y) + 4).clamped(to: 0...799)
+            let changes = rows.flatMap { y in columns.map { x in abs(after[y * 400 + x] - before[y * 400 + x]) } }
             return changes.reduce(0, +) / Double(changes.count)
         }
         let model = point.look(for: .black)
@@ -309,13 +489,13 @@ struct GameViewTests {
     private func stageClosingARing(for winner: Player, target: Int) throws -> BoardStage {
         // Whoever goes second closes the ring on the last move.
         let moves = [
-            (0, 0), (0, -1), (1, 0), (1, -1), (2, 0), (2, -1), (1, 3), (3, 0), (-2, 2), (2, 1), (4, 2), (1, 1), (-3, 0),
-            (0, 1), (4, -1), (-1, 0),
+            (0, 0), (0, -1), (1, 0), (1, -1), (2, 0), (2, -1), (1, 3), (3, 0), (-2, 3), (2, 1), (3, 2), (1, 1), (-3, 0),
+            (0, 1), (3, -2), (-1, 0),
         ]
         let stage = pictureStage()
         // Loads the models and effects, whose times the stage goes by.
         _ = try picture(of: stage)
-        var board = Board(target: target, first: winner.opponent)
+        var board = Board(target: target, first: winner.opponent, field: .named(.pyre))
         for (index, move) in moves.enumerated() {
             if index == moves.count - 1 { stage.finishMovements() }
             board.place(at: Point(column: move.0, row: move.1))
@@ -341,7 +521,7 @@ struct GameViewTests {
         let stage = pictureStage()
         // Loads the models and the effects.
         _ = try picture(of: stage)
-        var board = Board(target: 50, skills: [skill])
+        var board = Board(target: 50, skills: [skill], field: .named(.span), cooldowns: [:])
         for move in [(0, 0), (1, 1), (2, 0), (0, 2), (-1, 1), (2, 2), (-1, 3), (1, 3)] {
             board.place(at: Point(column: move.0, row: move.1))
         }
@@ -364,6 +544,7 @@ struct GameViewTests {
 
     @Test func theCameraComesDownToANewMatch() throws {
         let stage = pictureStage()
+        stage.show(Board(field: .named(.span)), acceptsMoves: true)
         stage.isHero = true
         stage.cast = .duel
         stage.hero = MenuLayout(size: CGSize(width: stage.size.x, height: stage.size.y)).hero(for: .trials, phase: 0)
@@ -377,6 +558,51 @@ struct GameViewTests {
             try save(UIImage(cgImage: image), named: "3 opening \(part * 25)")
             #expect(try #require(brightness(of: image)).max() ?? 0 > 200)
         }
+    }
+
+    /// Every place, with what lies beyond its edges and a few fighters on it.
+    @Test(arguments: Field.Place.allCases)
+    func everyFieldIsDrawn(place: Field.Place) throws {
+        let stage = pictureStage()
+        _ = try picture(of: stage)
+        var board = Board(field: .named(place), colossus: place == .hill ? Field.named(place).summit : [])
+        for move in [(0, 1), (1, 0), (-1, 0), (2, -1), (1, 2), (0, -1), (2, 2)] {
+            let point = Point(column: move.0, row: move.1)
+            if board.isLegal(point) { board.place(at: point) }
+        }
+        stage.show(board, acceptsMoves: true)
+        stage.finishMovements()
+        let image = try picture(of: stage)
+        try save(UIImage(cgImage: image), named: "8 field \(place.rawValue)")
+        #expect(try #require(brightness(of: image)).max() ?? 0 > 200)
+    }
+
+    /// The camera goes from the map of a night down to a field without a cut.
+    @Test func theDiveEndsOnTheField() throws {
+        let stage = pictureStage()
+        stage.isHero = true
+        func island(_ id: Int, _ field: Field.Place, step: Int, lane: Int = 0, _ state: RoadIsland.State) -> RoadIsland {
+            RoadIsland(id: id, field: field, step: step, lane: lane, state: state, trial: nil, isGiant: false)
+        }
+        stage.road = RoadScene(
+            islands: [
+                island(100, .hill, step: 0, .here), island(0, .lake, step: 1, lane: -1, .open), island(1, .causeway, step: 1, lane: 1, .open),
+                island(202, .span, step: 2, .ahead),
+            ], focus: 0)
+        _ = try picture(of: stage)
+        stage.finishMovements()
+        try save(UIImage(cgImage: picture(of: stage)), named: "3 dive 0")
+        stage.dive(to: 0)
+        for part in 1...3 {
+            for _ in 0..<14 { stage.advance(by: stage.diveTime / 42) }
+            try save(UIImage(cgImage: picture(of: stage)), named: "3 dive \(part)")
+        }
+        stage.isHero = false
+        stage.show(Board(field: .named(.lake)), acceptsMoves: true)
+        #expect(stage.open() == 0)
+        let image = try picture(of: stage)
+        try save(UIImage(cgImage: image), named: "3 dive 4")
+        #expect(try #require(brightness(of: image)).max() ?? 0 > 200)
     }
 
     private func pictureStage() -> BoardStage {
@@ -427,6 +653,8 @@ struct GameViewTests {
         let library = try UnitLibrary(device: device)
         #expect(library.catalog.walls > 0, "no walls")
         #expect(library.catalog.props > 0, "no props")
+        #expect(library.catalog.slabs > 0, "no slabs")
+        #expect(library.catalog.ruins == Set(UnitModel.Ruin.allCases))
         #expect(library.sky.width > 1, "no sky")
         var surfaces = ["ground": library.ground, "mud": library.mud]
         surfaces["wall"] = library.assets[.wall(0)]?.surface
@@ -470,12 +698,15 @@ struct GameViewTests {
     }
 
     /// The whole app, open on a menu, for someone who has played for a while.
-    private func showMenu(_ path: [ContentView.Screen], named name: String) async throws {
+    private func showMenu(
+        _ path: [ContentView.Screen], named name: String, storing choices: [String: String] = [:]
+    ) async throws {
         let defaults = UserDefaults.standard
-        let stored: [String: Any] = [
+        var stored: [String: Any] = [
             StorageKey.trials: "1,2,3", StorageKey.seenRules: true, StorageKey.skills: Loadout.standard.rawValue,
             StorageKey.matches: 42, StorageKey.wins: 19,
         ]
+        for (key, value) in choices { stored[key] = value }
         for (key, value) in stored { defaults.set(value, forKey: key) }
         defer { for key in stored.keys { defaults.removeObject(forKey: key) } }
         // Drawing the scene keeps a simulator busy.
@@ -486,6 +717,7 @@ struct GameViewTests {
         _ model: GameModel, named name: String, wait: Double = 1.5, change: (() -> Void)? = nil
     ) async throws {
         let stage = BoardStage()
+        stage.show(model.board, acceptsMoves: false)
         stage.cast = model.options.trial.map { .lord(Lord(id: $0.id, isBeaten: false)) } ?? .duel
         stage.hero = MenuLayout(size: UIScreen.main.bounds.size).hero(for: .trials, phase: 0)
         try await show(

@@ -31,6 +31,9 @@ nonisolated struct FlashLimit: Sendable {
 
     /// The width in squares and the brightness, 1 for white, from which a layer counts.
     private static let width = 0.8
+    /// The width from which it counts in an effect that has nothing larger. Two or three of these
+    /// at once are a flash as well.
+    private static let smallWidth = 0.35
     private static let brightness: Float = 1
 
     /// The flashes of the last second that were seen in full.
@@ -73,7 +76,8 @@ nonisolated struct FlashLimit: Sendable {
 
     /// Whether something large lights up quickly and goes out again. `brightest` follows the layer's
     /// life in even steps.
-    static func flash(of layer: EffectFile.Layer, brightest: [Float]) -> Flash? {
+    static func flash(of layer: EffectFile.Layer, brightest: [Float], isSmall: Bool = false) -> Flash? {
+        let width = isSmall ? smallWidth : width
         guard layer.blend == .add, !layer.loop, layer.shape != .soul, layer.count <= 8, layer.spread <= 0.25,
               brightest.count > 1 else { return nil }
         let step = layer.life.least / Double(brightest.count - 1)

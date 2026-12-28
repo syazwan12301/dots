@@ -27,6 +27,8 @@ final class NightFlow {
         /// The islands ahead.
         case road
         case lord(Trial)
+        /// The last lord of the night, in stone against the first light.
+        case dawn(Trial)
         /// The soldier before the giant, in some light.
         case title(StageMood)
     }
@@ -36,7 +38,8 @@ final class NightFlow {
         case .roads(let roads):
             if let id = roads.first?.trial, let lord = Trial.all.first(where: { $0.id == id }) { return .lord(lord) }
             return roads.first?.encounter == .giant ? .title(.lastLight) : .road
-        case .won: return .title(.dawn)
+        // The light of the giant's scene is his own fire, so there is no dawn in it.
+        case .won: return run?.lordsBehind.last.map(Scene.dawn) ?? .title(.standard)
         case .lost: return .title(.lastLight)
         case .battle(let options): return options.trial.map(Scene.lord) ?? .road
         case .firstSkill, .gifts, nil: return .title(.standard)
@@ -114,4 +117,14 @@ extension StageMood {
     static let dawn = StageMood(
         sky: SIMD3(0.56, 0.62, 0.72), sun: SIMD3(1, 0.88, 0.70), sunDirection: SIMD3(0.5, 0.42, -0.76),
         sunStrength: 1.3, fog: 0.8, embers: 0)
+}
+
+nonisolated extension NightRun {
+    /// The lords beaten this night, in order.
+    var lordsBehind: [Trial] { trials(history.filter(\.isWon).compactMap(\.trial)) }
+
+    /// The lords still to come, in order.
+    var lordsAhead: [Trial] { trials(Array(lords.dropFirst(lordsBehind.count))) }
+
+    private func trials(_ ids: [Int]) -> [Trial] { ids.compactMap { id in Trial.all.first { $0.id == id } } }
 }

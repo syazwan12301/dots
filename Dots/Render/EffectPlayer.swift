@@ -129,8 +129,12 @@ nonisolated struct EffectPlayer: Sendable {
             return cut.time + (age - cut.age) / missing * cutTime
         }
 
-        func isDim(_ flash: FlashLimit.Flash?) -> Bool {
-            flash.flatMap(effect.number).map { flashes[$0].isDim } ?? false
+        /// Whether a layer or a light with this flash is one too many. All of a landing's light
+        /// gives way at once, but for its marks on the ground: what is left is still bright
+        /// among others.
+        func isDim(_ flash: FlashLimit.Flash?, isMark: Bool = false) -> Bool {
+            if !isMark, cue.name.rank == .landing, flashes.contains(where: \.isDim) { return true }
+            return flash.flatMap(effect.number).map { flashes[$0].isDim } ?? false
         }
 
         func strength(at time: Double) -> Double {
@@ -201,6 +205,14 @@ nonisolated struct EffectPlayer: Sendable {
         }
         let allowed = limit.allowed(coming.map { ($0.flash, runs[$0.run].cue.name.rank) })
         for (flash, isAllowed) in zip(coming, allowed) { runs[flash.run].flashes[flash.number].isDim = !isAllowed }
+    }
+
+    /// Asks whether something that isn't an effect may flash at these moments, soon. If so, they count.
+    mutating func reserve(_ times: [Double]) -> Bool {
+        limitFlashes()
+        guard limit.allowed(times.map { (FlashLimit.Flash(time: $0, amount: 0), .other) }).allSatisfy(\.self) else { return false }
+        for time in times { limit.show(at: time) }
+        return true
     }
 
     /// Lets everything that has begun run ahead to its rest phase.
@@ -324,7 +336,7 @@ nonisolated struct EffectPlayer: Sendable {
                 numbers.kind.y = Float((run.seed + Double(number) * 0.381966).truncatingRemainder(dividingBy: 1))
                 numbers.kind.z = Float(instances)
                 // Someone who asked for dim lights has them already.
-                numbers.sheet.w = Float(strength * (!dimsFlashes && run.isDim(layer.flash) ? FlashLimit.share : 1))
+                numbers.sheet.w = Float(strength * (!dimsFlashes && !layer.isOver && run.isDim(layer.flash, isMark: layer.isCalm) ? FlashLimit.share : 1))
                 if path == nil {
                     let count = min(run.cue.path.count, Self.mostPathPoints - frame.path.count)
                     path = (frame.path.count, count)

@@ -53,3 +53,15 @@ A state is JSON. All fields are optional:
 - `held` on a giant: `{clip, time, weight}`, a still pose mixed into its moving clip.
 - `props`: `[{name, at: [x, z, y], turn, scale}]`; `scatter`: names to strew where joints meet; `giants`: fighters placed freely, also with `stone`, `ghost`, `bounty` and `presence` from 0 to 1.
 - `time`, `quality` (0…2), `lod`, `reduceMotion`.
+
+A place of the Trials (`states/span.json`, `states/lake.json`):
+
+- `field`: `"span"`, `"lake"`, `"nave"`, `"crown"`, `"causeway"`, `"pyre"` or `"hill"`, with the plan, light and abyss read from the app's own
+  `Field.swift`, `StageMood.swift` and `PlaceLook.swift`. `{"place", "rows", "origin"}` gives another plan: `.` is ground, a space none.
+- With a field the camera fits all of it: `span` is where its far and near edge lie, from 1 at the top of the picture to -1,
+  `margin` the squares left free at the sides, and `tell` prints how large the near and far rows come out in points.
+- `rim`: `[near, far]` light of the turn on the lips. `matchPoint`, `lightning`: 0 to 1.
+- `cells` also take `crack` (above 0 a fighter would be captured here, below 0 the ground is about to fall), `notch` and `refused`.
+- `wishes`: `[[column, row, "e" | "s" | "se" | "sw", 1 to 2, below 0 for the Brood]]`: links the aimed fighter would make.
+- `slabs`: `[{of: [column, row], at, fall, turn, tumble, scale, presence}]`: pieces of the ground on their way down, and the map's islands.
+- `props` with `mirror` are drawn again upside down for still water. A giant that `lies` is under the ice.

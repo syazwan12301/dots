@@ -236,7 +236,8 @@ nonisolated struct SearchBoard: Sendable {
         if capture(from: cell, by: rival) { captured = true }
 
         if captured {
-            if releaseBrokenAreas() || wakeSworn() { settle(favoring: player) }
+            let woke = wakeSworn()
+            if releaseBrokenAreas() || woke { settle(favoring: player) }
             countScores()
             findPrey()
         } else {

@@ -492,7 +492,8 @@ struct GameView: View {
         stage.onMiss = miss
         stage.names = BoardNames(
             black: model.name(of: .black), red: model.name(of: .red),
-            viewer: model.options.opponent == .computer ? .black : nil)
+            viewer: model.options.opponent == .computer ? .black : nil,
+            ownFallen: model.options.ownFallen)
         model.onEvent = handle
         // Coming back to a finished match, there is nothing to wait for.
         showsResult = model.board.isFinished

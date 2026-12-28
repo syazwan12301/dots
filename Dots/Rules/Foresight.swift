@@ -2,7 +2,7 @@
 nonisolated struct MovePreview: Equatable, Sendable {
     /// The player's dots it would connect to.
     let links: [Point]
-    /// Enemy dots and fallen it would newly take.
+    /// What it would newly take: enemy dots, fallen, and the giant's squares.
     let captured: Set<Point>
     /// Everything inside the loops it would close.
     let ground: Set<Point>
@@ -16,7 +16,7 @@ nonisolated struct MovePreview: Equatable, Sendable {
 nonisolated struct Closing: Equatable, Sendable {
     let captor: Player
     let point: Point
-    /// Enemy dots and fallen it would newly take.
+    /// What it would newly take: enemy dots, fallen, and the giant's squares.
     let captured: Set<Point>
     let points: Int
 }
@@ -74,6 +74,7 @@ nonisolated extension Board {
         ground.filter {
             fallen.contains($0) && !heldFallen(by: player).contains($0)
                 || dots[$0] == player.opponent && !isCaptured($0)
+                || player == .black && colossus.contains($0)
         }
     }
 }

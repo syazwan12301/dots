@@ -1,3 +1,4 @@
+import Accessibility
 import SwiftUI
 
 /// The Night outside of its battles. What it shows follows from the phase of the run.
@@ -20,6 +21,7 @@ struct NightView: View {
             if let run = flow.run {
                 phase(of: run)
                     .id(key(of: run))
+                    .accessibilityHidden(showsPack)
                     .transition(.asymmetric(
                         insertion: .opacity.animation(.easeOut(duration: 0.35).delay(0.2)),
                         removal: .opacity.animation(.easeIn(duration: 0.2))))
@@ -35,6 +37,8 @@ struct NightView: View {
             }
         }
         .frame(width: layout.size.width, height: layout.size.height)
+        .announcesPage(flow.run.map(key))
+        .announcesPage(showsPack)
     }
 
     @ViewBuilder private func phase(of run: NightRun) -> some View {
@@ -117,6 +121,19 @@ struct NightView: View {
     }
 }
 
+extension View {
+    /// Moves VoiceOver to the new page when the value changes. The page has to be there first:
+    /// it comes in after 0.2 s, and what is still clear can't take the focus.
+    func announcesPage(_ page: some Equatable) -> some View {
+        onChange(of: page) {
+            Task {
+                try? await Task.sleep(for: .seconds(0.4))
+                AccessibilityNotification.ScreenChanged().post()
+            }
+        }
+    }
+}
+
 // MARK: - Dusk
 
 /// Before a night begins: what it is, and how hard it should be.
@@ -127,9 +144,10 @@ private struct DuskView: View {
     let onBegin: () -> Void
     let onBack: () -> Void
 
-    private static let rules: [LocalizedStringKey] = [
-        "Nine battles until dawn.", "Every lord brings one more skill.", "Only two banners stand.",
-        "The Brood moves first.", "From the second watch on, the Brood reads far ahead."
+    /// What each level adds to the one before, from the second on.
+    private static let additions: [LocalizedStringKey] = [
+        "Every lord brings one more skill.", "Only two banners stand.",
+        "The Brood moves first.", "After one watch, the Brood reads far ahead."
     ]
 
     var body: some View {
@@ -143,29 +161,50 @@ private struct DuskView: View {
                     .font(.display(50 * layout.scale, relativeTo: .largeTitle))
                     .foregroundStyle(Theme.bone)
                     .accessibilityAddTraits(.isHeader)
-                if record.openLevel > 1 { levels }
-                VStack(spacing: 8) {
-                    ForEach(0..<min(level, Self.rules.count), id: \.self) { index in
-                        Text(Self.rules[index])
+                Text("Nine battles until dawn.")
+                    .font(.display(19 * layout.scale, relativeTo: .title3))
+                    .foregroundStyle(Theme.bone.opacity(0.88))
+                    .padding(.top, -10 * layout.scale)
+                if record.openLevel > 1 {
+                    VStack(spacing: 10) {
+                        levels
+                        if level > 1 { harder }
                     }
+                    .padding(.vertical, 10)
+                    .frame(maxWidth: .infinity)
+                    .overlay(alignment: .top) { Hairline() }
+                    .overlay(alignment: .bottom) { Hairline() }
+                }
+                VStack(spacing: 8) {
                     Text("Lose a battle, and a banner falls. When the last one falls, the night is lost.")
                     Text("Win while your rings hold both of the fallen, and a banner rises again.")
                 }
                 .font(.ui(.callout))
                 .foregroundStyle(Theme.bone.opacity(0.88))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 340 * max(1, layout.controlScale))
-                .animation(.easeOut(duration: 0.25), value: level)
                 SoulsLine(souls: record.souls)
             }
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity)
+            .animation(.easeOut(duration: 0.25), value: level)
         } action: {
             Button("Begin", action: onBegin)
                 .buttonStyle(BronzeButtonStyle())
                 .keyboardShortcut(.defaultAction)
         }
         .onAppear { level = min(max(level, 1), record.openLevel) }
+    }
+
+    /// The newest one stands out, as the rest are known from the nights before.
+    private var harder: some View {
+        VStack(spacing: 3) {
+            ForEach(0..<min(level - 1, Self.additions.count), id: \.self) { index in
+                Text(Self.additions[index])
+                    .foregroundStyle(index == level - 2 ? Theme.corona : Theme.bone.opacity(0.8))
+            }
+        }
+        .font(.ui(.subheadline))
     }
 
     private var levels: some View {
@@ -238,14 +277,30 @@ private struct RoadView: View {
 
     private var road: Road { roads[min(selection, roads.count - 1)] }
     private var trial: Trial? { Trial.all.first { $0.id == road.trial } }
+    private var showsChoice: Bool { roads.count > 1 && typeSize.isAccessibilitySize }
+
+    /// Nothing counts the giant's battle, which nobody was told about.
+    private var count: Text? {
+        run.step < NightRun.giantStep ? Text("Battle \(run.step + 1) of \(NightRun.giantStep)") : nil
+    }
+
+    /// The lords along the road, which the map shows to the eye.
+    private func story(of run: NightRun) -> Text {
+        let fallen = run.lordsBehind.map(\.keeper).joined(separator: ", ")
+        let ahead = run.lordsAhead.map(\.keeper).joined(separator: ", ")
+        if fallen.isEmpty { return Text("Lords ahead: \(ahead)") }
+        if ahead.isEmpty { return Text("Fallen lords: \(fallen)") }
+        return Text("Fallen lords: \(fallen). Ahead: \(ahead)")
+    }
 
     var body: some View {
         ZStack {
             // A lord, or the giant, stands there himself.
             if road.encounter != .lord, road.encounter != .giant {
                 RoadMap(run: run, roads: roads, selection: $selection, isWide: layout.isWide, place: place)
+                    .accessibilityHidden(showsChoice)
             }
-            MenuScreen(title: run.watchTitle, layout: layout, onBack: onBack) {
+            MenuScreen(title: run.watchTitle, detail: count, story: story(of: run), layout: layout, onBack: onBack) {
                 Banners(standing: run.banners, most: run.mostBanners).padding(.trailing, 14)
             } top: {
                 EmptyView()
@@ -255,7 +310,7 @@ private struct RoadView: View {
                         .id(selection)
                         .transition(.smoke(leaving: 0.16, coming: 0.3))
                     // The largest type covers the islands, so the roads can be chosen here too.
-                    if roads.count > 1, typeSize.isAccessibilitySize { choice }
+                    if showsChoice { choice }
                     pack
                 }
                 .animation(.easeOut(duration: 0.3), value: selection)
@@ -393,11 +448,18 @@ private struct RoadView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel("What you carry")
-        .accessibilityValue(run.skills.reduce(Text("^[\(run.oaths.count) oath](inflect: true)")) { words, skill in
-            let left = run.cooldowns[skill] ?? 0
-            return left > 0 ? Text("\(words), \(Text(skill.title)) in \(left) moves") : Text("\(words), \(Text(skill.title)) ready")
-        })
+        .accessibilityValue(packStory)
         .accessibilityAction(.default, onPack)
+    }
+
+    private var packStory: Text {
+        let skills = run.skills.map { skill in
+            let left = run.cooldowns[skill] ?? 0
+            return left > 0
+                ? Text("\(Text(skill.title)) in ^[\(left) move](inflect: true)") : Text("\(Text(skill.title)) ready")
+        }
+        let oaths = run.oaths.map { run.isAwake($0) ? Text($0.title) : Text("\(Text($0.title)) asleep") }
+        return (skills + oaths).reduce(Text(verbatim: "")) { Text("\($0)\($1). ") }
     }
 }
 

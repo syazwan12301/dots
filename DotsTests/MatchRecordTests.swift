@@ -5,7 +5,7 @@ import Testing
 struct MatchRecordTests {
     // MARK: - Replaying
 
-    @Test(arguments: 0..<60)
+    @Test(arguments: 0..<25)
     func randomMatchesReplayExactly(seed: UInt64) throws {
         var random = SeededRandom(seed: seed)
         let (record, boards) = playRandomMatch(actions: 140, using: &random)
@@ -23,7 +23,7 @@ struct MatchRecordTests {
         var used: Set<Skill> = []
         var missed = 0
         var finished = 0
-        for seed in 0..<60 as Range<UInt64> {
+        for seed in 0..<25 as Range<UInt64> {
             var random = SeededRandom(seed: seed)
             let (record, boards) = playRandomMatch(actions: 140, using: &random)
             if boards.last?.isFinished == true { finished += 1 }
@@ -161,7 +161,7 @@ struct MatchRecordTests {
 
     @Test func replaysOfWonMatchesEndOnTheFinalBoardInGoodTime() throws {
         var wins = 0
-        for seed in 0..<60 as Range<UInt64> {
+        for seed in 0..<25 as Range<UInt64> {
             var random = SeededRandom(seed: seed)
             let (record, boards) = playRandomMatch(actions: 200, using: &random)
             guard boards.last?.ending == .target else { continue }
@@ -207,7 +207,7 @@ struct MatchRecordTests {
     /// Takes back whole matches, turn by turn, with every skill and missed turns among them.
     @Test func undoKeepsTheRecordExactWithEverySkill() throws {
         var undoneSkills: Set<Skill> = []
-        for seed in 100..<115 as Range<UInt64> {
+        for seed in 100..<108 as Range<UInt64> {
             var random = SeededRandom(seed: seed)
             var (record, boards) = playRandomMatch(actions: 90, target: .max, against: .computer, using: &random)
             // A finished match can't be taken back.

@@ -219,7 +219,11 @@ nonisolated struct Board: Equatable, Sendable {
             }
         }
         if capture(from: point, by: player.opponent) { captured = true }
-        if captured, releaseBrokenCaptures() || wakeSworn() { settle(favoring: player) }
+        if captured {
+            // A ghost still holds its loop, so it has to wake before broken loops open.
+            let woke = wakeSworn()
+            if releaseBrokenCaptures() || woke { settle(favoring: player) }
+        }
 
         updateWinner(favoring: player)
         if dotsLeft > 1, player == current, winner == nil {
@@ -253,7 +257,7 @@ nonisolated struct Board: Equatable, Sendable {
     func status(of skill: Skill) -> Skill.Status {
         let movesLeft = cooldown(of: skill, for: current)
         if movesLeft > 0 { return .cooling(movesLeft: movesLeft) }
-        if usedSkillThisTurn { return .usedThisTurn }
+        if usedSkillThisTurn || placedThisTurn { return .usedThisTurn }
         if skill == .double { return .ready }
         let hasTarget = candidates(for: skill).contains { canTarget($0, with: skill) }
         return hasTarget ? .ready : .noTarget

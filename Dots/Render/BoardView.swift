@@ -306,7 +306,6 @@ final class BoardMetalView: MTKView, UIGestureRecognizerDelegate {
     private func connectAccessibility() {
         let stage = stage
         access.locate = { stage.restingPoint(of: $0) }
-        access.pick = { stage.restingSquare(at: $0) }
         access.reveal = { stage.show($0) }
         access.tap = { stage.choose($0) }
         access.useSkill = { stage.onSkill?($0, $1) }

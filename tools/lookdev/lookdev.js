@@ -73,7 +73,7 @@ async function settle(state) {
 /// The camera that shows the whole field between the scores and the skills, unless the state has its own.
 /// `camera.span` is where its far and near edge come to lie, from 1 at the top of the picture to -1.
 function fit(state, middle, half) {
-  const camera = { tilt: 28, tangent: 0.24, yaw: 0, span: [0.44, -0.76], margin: 0.22, ...state.camera };
+  const camera = { tilt: 28, tangent: 0.20, yaw: 0, span: [0.44, -0.76], margin: 0.22, ...state.camera };
   if (camera.distance) return camera;
   const [width, height] = state.crop?.whole ?? state.size ?? [590, 1278];
   const across = camera.tangent * (width / height), tilt = (camera.tilt * Math.PI) / 180;
@@ -579,7 +579,7 @@ async function placeUnits(gl, state, maps, fx) {
   for (const s of state.slabs ?? []) {
     const shape = ['slab', 'slab-b', 'slab-c'][Math.floor(chance(s.of[0], s.of[1], 21) * 3)];
     const [x, z] = s.at ?? s.of;
-    add(shape, [x, -(s.fall ?? 0), z, ((s.turn ?? 0) * Math.PI) / 180, ...(s.tumble ?? [0, 0]), 1, s.scale ?? 1, s.of[0], 0, s.of[1], s.presence ?? 1, 4, chance(s.of[0], s.of[1], 22), 0, 0]);
+    add(shape, [x, -(s.fall ?? 0), z, ((s.turn ?? 0) * Math.PI) / 180, ...(s.tumble ?? [0, 0]), 1, s.scale ?? 1, s.of[0], 0, s.of[1], s.presence ?? 1, 4, chance(s.of[0], s.of[1], 22), s.place ?? 0, s.light ?? 0]);
   }
   for (const u of state.giants ?? []) {
     const made = await model(gl, u.name);

@@ -424,7 +424,6 @@ struct BoardStageTests {
         for square in board.field?.squares.sorted() ?? [] {
             let rest = try #require(stage.restingPoint(of: square))
             let spot = SIMD2(Double(rest.x), Double(rest.y))
-            #expect(stage.restingSquare(at: rest) == square)
             #expect(stage.square(at: spot) == square)
             #expect(stage.choice(at: spot) == (board.isLegal(square) ? square : nil))
             // Fingers aren't exact.
@@ -1076,6 +1075,24 @@ struct BoardStageTests {
         #expect(mark(0, 0, on: stage).z == 0)
     }
 
+    /// Never among the flashes of a move, and never cut off.
+    @Test func lightningWaitsForAQuietMoment() {
+        let (stage, _) = makeStage(on: .crown)
+        var light: [Float] = []
+        for _ in 0..<900 {
+            stage.advance(by: 1 / 60.0)
+            light.append(self.light(on: stage).place4.w)
+        }
+        #expect(light.max() ?? 0 > 0.9)
+        #expect(zip(light, light.dropFirst()).allSatisfy { abs($0 - $1) < 0.25 })
+        #expect(light.count { $0 > 0 } < 180)
+        stage.dimsFlashes = true
+        for _ in 0..<900 {
+            stage.advance(by: 1 / 60.0)
+            #expect(self.light(on: stage).place4.w == 0)
+        }
+    }
+
     @Test func theRimTellsWhoseTurnItIs() {
         var (stage, board) = makeStage(on: .span)
         for _ in 0..<5 { stage.advance(by: 0.1) }
@@ -1138,6 +1155,8 @@ struct BoardStageTests {
         #expect(stage.darkness == 0)
         stage.show(Board(field: field), acceptsMoves: true)
         #expect(stage.open() == 0)
+        // In the thick of the cloud, which then opens.
+        #expect(light(on: stage).place3.z == 2)
         let match = field.squares.map { stage.steadySight.screen($0.spot) }
         for (a, b) in zip(map, match) { #expect(abs(a.x - b.x) < 1 && abs(a.y - b.y) < 1) }
         #expect(stage.choice(at: spot(1, 1, on: stage)) == Point(column: 1, row: 1))

@@ -412,6 +412,20 @@ struct OathTests {
         #expect(board.score(for: .black) == 1)
     }
 
+    @Test func ulvenneWakesOnlyOneOfSeveralTakenAtOnce() {
+        var board = Board(target: 1_000, field: .named(.crown), oaths: [.black: [.ulvenne]])
+        let red = [(2, 0), (1, 1), (2, 2), (1, -1), (-1, -2), (-2, -3), (0, -2)]
+        let black = [2: (-1, 0), 4: (3, 0)]
+        for (turn, move) in red.enumerated() {
+            if let move = black[turn] { board.place(at: Point(column: move.0, row: move.1)) } else { board.pass() }
+            board.place(at: Point(column: move.0, row: move.1))
+        }
+        // The first in reading order.
+        #expect(board.ghosts == [Point(column: -1, row: 0)])
+        #expect(board.isActive(Point(column: -1, row: 0), for: .black))
+        #expect(board.isCaptured(Point(column: 3, row: 0)))
+    }
+
     @Test func greatCircleScoresOneExtraForThree() {
         var board = makeBoard(
             "RRRB..", "BB....", "......", "......", "......", "......", oaths: [.greatCircle])
@@ -430,11 +444,13 @@ struct OathTests {
 
     @Test func lastStandSendsTwoOnce() {
         var board = makeBoard(
-            "RB....", "......", "......", "......", "......", target: 2, redOaths: [.lastStand])
+            "RB....", "......", "......", "......", "......", target: 2, redSkills: [.bomb], redOaths: [.lastStand, .answeringBell])
         board.place(at: board.at(0, 1))
         #expect(board.current == .red)
         #expect(board.dotsLeft == 2)
-        for column in 2..<4 { board.place(at: board.at(column, 3)) }
+        board.place(at: board.at(2, 3))
+        #expect(board.status(of: .bomb) == .usedThisTurn, "a skill comes before the first fighter")
+        board.place(at: board.at(3, 3))
         #expect(board.current == .black)
         board.place(at: board.at(5, 4))
         #expect(board.dotsLeft == 1)
@@ -450,9 +466,14 @@ struct OathTests {
         #expect(board.colossus.allSatisfy { !board.isLegal($0) })
         let around = Set(board.colossus.flatMap(\.ring)).subtracting(board.colossus).filter(board.isLegal).sorted()
         for point in around where !board.isFinished {
-            let isHeld = board.land(of: .black).isSuperset(of: board.colossus)
-            #expect(!isHeld)
+            // The hints see the winning move coming, and only that one.
+            let closing = board.closing(at: point, by: .black)
+            let preview = board.current == .black ? board.preview(at: point) : nil
             board.place(at: point, by: .black)
+            let hasFallen = closing?.captured.isSuperset(of: board.colossus) ?? false
+            #expect(hasFallen == (board.winner == .black))
+            if let preview { #expect(preview.captured == closing?.captured ?? []) }
+            #expect(board.closing(at: point, by: .red) == nil)
         }
         #expect(board.land(of: .black).isSuperset(of: board.colossus))
         #expect(board.winner == .black)

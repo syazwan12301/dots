@@ -156,6 +156,7 @@ final class BoardStage {
         camera.goHome()
         camera.settle()
         dive = (island, clock)
+        glideLight(to: Field.named(island.field).mood)
     }
 
     // MARK: - For the renderer
@@ -273,8 +274,11 @@ final class BoardStage {
     @ObservationIgnored private var map = BoardCamera()
     @ObservationIgnored private var showsRoad = false
     @ObservationIgnored private var dive: (island: RoadIsland, start: Double)?
-    /// When lightning strikes next in the clouds, or has begun to.
+    /// When the last dive ended in a match.
+    @ObservationIgnored private var landing = -Double.infinity
+    /// When lightning may strike next in the clouds, and when the last bolt began.
     @ObservationIgnored private var lightning = 5.0
+    @ObservationIgnored private var bolt = -Double.infinity
     @ObservationIgnored private var light = Light(.standard)
     @ObservationIgnored private var lightMove: Crossfade<Light>?
     @ObservationIgnored private var heroNow = HeroFrame.standard
@@ -312,7 +316,7 @@ final class BoardStage {
         if showsHero { return player.isBusy || castNow != cast || castPresence.isMoving(at: clock) || lightingMove != nil }
         return blow != nil || player.isBusy || movingPieces.contains { pieces[$0]?.isBusy(at: clock) ?? true } || !movingGround.isEmpty || !movingLinks.isEmpty || camera.isMoving
             || twist != nil || press != nil || pulse != nil || newRing != nil || orbitStart != nil || poolMove != nil || opening != nil || arrival != nil
-            || endLight.isMoving(at: clock) || flicker > 0 || matchPoint.isMoving(at: clock) || refusal != nil || falling != nil
+            || clock < landing + Self.cloudTime || endLight.isMoving(at: clock) || flicker > 0 || matchPoint.isMoving(at: clock) || refusal != nil || falling != nil
             || turnLight.values.contains { $0.isMoving(at: clock) } || threats.values.contains { $0.isMoving(at: clock) }
     }
 
@@ -451,11 +455,6 @@ final class BoardStage {
     /// Where a square is once the camera has come to rest.
     func restingPoint(of point: Point) -> CGPoint? {
         place(of: point, in: camera.settledSight(at: camera.destination))
-    }
-
-    /// The square at a place in the view once the camera has come to rest.
-    func restingSquare(at place: CGPoint) -> Point {
-        Point(nearest: camera.settledSight(at: camera.destination).floor(at: SIMD2(place.x, place.y)))
     }
 
     /// Brings a square into the clear part of the view at once.
@@ -1370,7 +1369,7 @@ final class BoardStage {
         hold = max(0, hold - step)
         camera.advance(by: step)
         map.advance(by: step)
-        if clock > lightning + Self.lightningTime { lightning = clock + 6 + 5 * Point(column: Int(clock), row: 3).chance(35) }
+        strikeLightning()
         if let blow, clock >= blow.time - 1e-6 { strike() }
         if let time = player.hold(from: before, to: clock) { hold = time }
         player.update(at: clock)
@@ -1495,6 +1494,12 @@ final class BoardStage {
     private func showHero(_ isShown: Bool) {
         strike()
         player.clear()
+        if !isShown, dive != nil {
+            landing = clock
+            // The light of the match is already there when the cloud opens.
+            lightMove = nil
+            light = Light(mood)
+        }
         showsHero = isShown
         showsRoad = wantsRoad
         opening = nil
@@ -1512,7 +1517,7 @@ final class BoardStage {
         guard let road else { return islands = [:] }
         // The camera only marches on when the way does.
         let isSameWay = road.islands.filter { $0.state == .open } == old?.islands.filter { $0.state == .open }
-        if !isSameWay { overlookRoad(over: showsRoad ? 1.6 : 0) }
+        if !isSameWay { overlookRoad(over: showsRoad && old != nil ? 1.6 : 0) }
     }
 
     /// Looks at the islands the player can march to, clear of the words and the card.
@@ -2061,6 +2066,7 @@ final class BoardStage {
             uniforms.turn.z = 0
             uniforms.capture.w = -1
             uniforms.pulse.z = -1
+            uniforms.pool = roadPool
         }
         setPlace(in: &uniforms)
         uniforms.dim = player.dim(at: clock)
@@ -2090,7 +2096,7 @@ private extension BoardStage {
         }
         uniforms.place = SIMD4(look.fog, look.depth)
         uniforms.place2 = SIMD4(surface, abyss, mood.underlight, look.thickness)
-        uniforms.place3 = SIMD4(0, 0, 1, 0)
+        uniforms.place3 = SIMD4(0, 0, 1 + Float(cloud), 0)
         uniforms.place4 = SIMD4(look.below, 0)
         uniforms.place5 = SIMD4(look.smoke, look.air.rawValue)
         if showsRoad {
@@ -2107,15 +2113,40 @@ private extension BoardStage {
         uniforms.place4.w = Float(flicker)
     }
 
-    /// Lightning in the clouds below the Crown: two soft swells, never while effects flash.
+    /// Light lies on the way from where the player stands to where he can go.
+    var roadPool: SIMD4<Float> {
+        let spots = (road?.islands ?? []).filter { $0.state == .here || $0.state == .open }.map(RoadScene.spot(of:))
+        guard let first = spots.first else { return .zero }
+        let (low, high) = (spots.reduce(first, pointwiseMin), spots.reduce(first, pointwiseMax))
+        return SIMD4(lowHalf: SIMD2<Float>((low + high) / 2), highHalf: SIMD2<Float>((high - low) / 2))
+    }
+
+    /// How thick the cloud is that the camera falls through on its way from the map to a
+    /// field. It hides that one becomes the other.
+    var cloud: Double {
+        if let dive { return Easing.smooth((clock - dive.start - RoadScene.diveTime + 0.32) / 0.3) }
+        return 1 - Easing.smooth((clock - landing) / Self.cloudTime)
+    }
+
+    static let cloudTime = 0.5
+
+    /// Lightning in the clouds below the Crown: two soft swells. A bolt that has begun ends in
+    /// its own time, as going out at once would be one more flash.
     var flicker: Double {
-        guard laid?.id == .crown, !showsHero, !reducesMotion, !dimsFlashes, clock >= lightning, !player.isBusy else { return 0 }
-        let age = clock - lightning
+        guard laid?.id == .crown, !showsHero, !reducesMotion, !dimsFlashes, clock < bolt + 0.95 else { return 0 }
+        let age = clock - bolt
         func swell(_ start: Double, _ length: Double) -> Double { sin(.pi * ((age - start) / length).clamped(to: 0...1)) }
         return max(0.6 * swell(0, 0.16), swell(0.5, 0.45))
     }
 
-    static let lightningTime = 0.95
+    /// Begins a bolt every few seconds, if nothing else is going on and there is room for two
+    /// more flashes.
+    func strikeLightning() {
+        guard laid?.id == .crown, !showsHero, !reducesMotion, !dimsFlashes, clock >= lightning else { return }
+        guard !player.isBusy, player.reserve([clock + 0.08, clock + 0.725]) else { return lightning = clock + 0.5 }
+        bolt = clock
+        lightning = clock + 6 + 5 * Point(column: Int(clock), row: 3).chance(35)
+    }
 }
 
 /// The same memory layout as `BoardUniforms` in WorldCore.h. docs/DESIGN.md says what

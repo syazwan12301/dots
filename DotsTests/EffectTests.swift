@@ -234,9 +234,12 @@ struct EffectTests {
         let core = #""life": [0.2, 0.2], "alpha": [[0, 1], [1, 0]]"#
         #expect(flashes("{\(core)}") == [0])
         #expect(flashes("{\(core), \"start\": 0.3}, {\(core), \"start\": 0.34}, {\(core), \"start\": 0.8}") == [0.3, 0.8])
+        // Something small is a flash too, if there is nothing larger beside it.
+        #expect(flashes("{\(core), \"size\": [0.4, 0.5]}") == [0])
+        #expect(flashes("{\(core), \"size\": [0.4, 0.5]}, {\(core), \"start\": 0.4}") == [0.4])
         // Too small, too dark, smoke, a shower of sparks, too slow, and what stays.
         for calm in [
-            #""size": [0.2, 0.5]"#, #""color": [[0, "bronze", 0.5]]"#, #""blend": "over""#, #""count": 40"#,
+            #""size": [0.1, 0.3]"#, #""color": [[0, "bronze", 0.5]]"#, #""blend": "over""#, #""count": 40"#,
             #""alpha": [[0, 0], [1, 1]], "life": [2, 2]"#, #""alpha": 1, "life": [3, 3]"#, #""loop": true"#,
         ] {
             let base = calm.contains("life") ? "" : core + ", "

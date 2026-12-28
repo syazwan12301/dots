@@ -53,6 +53,12 @@ eight neighbours, and a ring links the middles of its squares.
 
 ## Field
 
+- A match has an edge: its field is a slab of paving afloat over an abyss, with chipped lips, side walls and pits. `Field.swift` holds
+  the plans, `StageMood.swift` the light and `PlaceLook.swift` what lies below. Without a plan the ground is endless.
+- Seven places, each with stone of its own tint: span (cold dawn, sea of fog), lake (ice; the giant sleeps under it), nave (still water, one
+  shaft of light), crown (stair pit, storm cloud), causeway (wet stone, dark sea, rain), pyre (dying coals, light in the joints), hill (last light, ash).
+  Ember belongs to the Brood, so no other place glows orange, and the coals stay darker than any sign.
+- The fallen are carved stone with thin gold in their cracks and a diamond at the foot, never a circle: they don't fight.
 - Ground: ancient paving, half drowned in ash and black mud, cracked and uneven, with puddles that hold the sky. The grid
   is the paving's own joints, with a worn metal stud where they meet: always readable, never loud.
 - Dressing at the corners of squares, low so it never hides a fighter: broken blades, shields, bones, rubble, dead grass. Far off, outside
@@ -124,8 +130,9 @@ files. So a lookdev picture is what the phone draws.
   plus samplers `SAMPLE(name, uv)`, `SKIN(int2)` and `SHADOW(float3)` (filtered compare).
 - Entry points: `skinUnit(…)` (vertex), `shadeUnit(…)`, `shadeGround(…)`, `shadeProp(…)`, `shadeSky(…)`, `shadeSpark(…)`, `finishFrame(…)`. All return linear HDR.
 
-Passes: shadow map (one, fitted to the view, about 2048²) → HDR colour + depth, 4× MSAA, memoryless where supported: ground, props,
-units, walls, sky, then blended light, fire, mist and particles → bloom → final.
+Passes: shadow map (one, fitted to the view, about 2048²) → HDR colour + depth, 4× MSAA, memoryless where supported: units, walls,
+props and slabs, sky, then the ground, then blended light, fire, mist and particles → bloom → final. The ground comes after the sky because
+its chipped lips blend into the abyss; it returns premultiplied colour and its own depth, always behind the plane it is drawn on.
 
 ## Space
 
@@ -163,8 +170,15 @@ the start of the blob; `first` and `count` count indices (`lods`) or skin rows (
 |---|---|
 | `place` | x, height above the ground, z, turn in radians: a turn of t takes the model's +z to (sin t, cos t) |
 | `pose` | row of `SKIN` now, row it blends from, weight of the first (1 = no blend), scale. Rows are absolute and fractional, and never run past a clip's last frame |
-| `state` | stone 0…1, spectre 0…1, bounty 0…1, presence 0…1 |
+| `state` | stone 0…1, spectre 0…1, bounty 0…1 (2 to 3: one of the fallen, 3 while a ring holds him), presence 0…1 |
 | `look` | force 1 or 2 (0 for walls and props), seed 0…1, flash 0…1, linked 0…1; below 0, down to -1: sunk into the dark on the winning screen |
+
+Some use the fields their own way, and none of these is in the shadow pass:
+
+- A slab of the field that falls: `look.x` 4, `state.xz` the square it came from (its pattern and signs), `place.y` how far it has
+  fallen, `pose.xy` its tumble. `placeSlab` and `shadeSlab` draw it, with the ground's textures.
+- The giant under the ice: `look.x` 5, `look.w` the light of his eyes. Outside the field the black water covers him.
+- A prop mirrored in still water: `pose.w` below 0, drawn with the other winding.
 
 `BoardStage.units()` makes them, for fighters, walls, dressing and the title scene:
 
@@ -187,14 +201,17 @@ round the camera up to date. Everything is `RGBA16Float`, read without filtering
 
 | Map | r | g | b | a |
 |---|---|---|---|---|
-| `CELL_A` | kind: 0 empty, 1 Onyx, 2 Ember, 3 wall | presence 0…1 (appearing, vanishing) | captured 0…1 | ghost 0…1 |
+| `CELL_A` | kind: 0 empty, 1 Onyx, 2 Ember, 3 wall, 4 no ground, 5 one of the fallen | presence 0…1 (appearing, vanishing) | captured 0…1 | ghost 0…1 |
 | `CELL_B` | bounty 0…1 | flash: 1 at impact, decays to 0 | target mark: 0 none, 0.5 small, 1 large; below 0, down to -1: the winning screen has let this fighter sink into the dark | pressed 0…1: the slab under the finger |
 | `GROUND` | Onyx patch code | Ember patch code | link bits | reveal 0…1 of the newest capture here |
 | `LINKS` | link to the east | south | south-east | south-west |
+| `MARK` | which neighbours have no ground, as bits: E 1, S 2, W 4, N 8, SE 16, SW 32, NW 64, NE 128 | above 0: a fighter placed here would be captured; below 0: this ground is about to fall | notches round a threatened fighter 0…1 | a refused tap 0…1 |
 
 `LINKS`: two free neighbors of one side, where no closed ring runs already and, for a
 diagonal, no straight links lead the same way. From 0 to 1 for the Vigil and from 0 to -1 for the Brood,
-fading in and out. Only the ground pass has it.
+fading in and out. From 1 to 2 (-1 to -2) it is a link that the aimed fighter would make, drawn dashed. Only the ground pass has
+`LINKS` and `MARK`. For kind 4, presence 1 means a pit inside the field and 0 the abyss around it.
+Where a ring leans on the edge, `GROUND` goes on over the abyss, and its light runs along the lip.
 
 A texel of `CELL_A` and `CELL_B` is one square, from n − 0.5 to n + 0.5 around its middle.
 
@@ -223,7 +240,12 @@ and 16, 32, 64, 128 for Ember. These come from `CaptureOutline`.
 | `access` | x increase contrast 0/1, y differentiate without colour 0/1, z dim flashing lights 0/1, w 0…1 the winning screen's light has closed in on the ring in `capture` |
 | `capture` | xy middle of the newest ring, z distance to its furthest fighter, w seconds since its first prisoner turned to stone (0 to 2, negative = none) |
 | `pool` | xy middle of the box around all fighters, zw half its size: the battle's light lies there and falls off over the next six squares |
-
+| `place` | xyz the abyss' fog colour, w how far below the field it lies |
+| `place2` | x surface (0 stone, 1 ice, 2 wet stone), y abyss (0 fog, 1 still water, 2 storm cloud, 3 coals, 4 sea), z light from below, w thickness of the slab |
+| `place3` | x the turn's light on the near lip, y on the far lip, z 1 if the field has an edge, w match point 0…1 |
+| `place4` | xyz colour of the light from below, w lightning 0…1 |
+| `place5` | xyz smoke colour, w air: 0 ash, 1 snow, 2 rain |
+| `place6` | xy middle of the field, zw half its size |
 
 ## Swift side
 

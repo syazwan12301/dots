@@ -17,6 +17,7 @@ struct TrialTests {
         #expect(trial.keeperSkills.count <= Loadout.slotCount)
         #expect(Set(trial.keeperSkills).count == trial.keeperSkills.count)
         #expect((3...8).contains(trial.target))
+        #expect(trial.oath?.skill == trial.skill)
         #expect(!trial.line.contains(/\b(dots?|stones|loops?|crossings?|Onyx|Ember)\b/))
 
         let mood = trial.mood
@@ -34,7 +35,7 @@ struct TrialTests {
         #expect(Set(levels).count == 3)
         #expect(Trial.all.count { $0.turnLimit != nil } <= 2)
         #expect(Set(Trial.all.map(\.mood.sunStrength)).count > 4, "each has its own weather")
-        for (trial, next) in zip(Trial.all, Trial.all.dropFirst()) { #expect(trial.mood != next.mood) }
+        for (trial, next) in zip(Trial.all, Trial.all.dropFirst()) { #expect(trial.mood != next.mood && trial.field != next.field) }
     }
 
     /// Easy never walls by itself, but a Trial is there to teach its skill.
@@ -63,6 +64,14 @@ struct TrialTests {
         #expect(model.board.current == trial.first)
         #expect(model.board.skills(of: .black) == [.clone])
         #expect(model.board.skills(of: .red) == trial.keeperSkills)
+        // On his field, with his oath, and his own skill ready from the start.
+        #expect(model.board.field == .named(trial.field))
+        #expect(model.board.oaths[.red] == Set([trial.oath].compactMap(\.self)))
+        #expect(model.board.oaths[.black]?.isEmpty == true)
+        #expect(model.board.cooldown(of: trial.skill, for: .red) == 0)
+        #expect(model.board.cooldown(of: .clone, for: .black) == Skill.clone.startCooldown)
+        #expect(model.options.mood.surface == Field.named(trial.field).mood.surface)
+        #expect(model.options.mood.sun == trial.mood.sun)
         #expect(!model.hasBeatenTrial)
     }
 }

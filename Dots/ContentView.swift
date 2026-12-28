@@ -217,7 +217,8 @@ struct ContentView: View {
     private func place(of screen: Screen?) -> MenuLayout.Place {
         switch screen {
         case nil: .home
-        case .night: .setup
+        // Few words at the end of a lost one, so he can stand closer.
+        case .night: night.run?.phase == .lost ? .home : .setup
         case .lords: .trials
         case .duel: .setup
         case .skills: .skills
@@ -233,6 +234,8 @@ struct ContentView: View {
             match?.options.trial
         } else if case .lord(let lord) = nightScene {
             lord
+        } else if case .dawn(let lord) = nightScene {
+            lord
         } else {
             path.last == .lords ? Trial.all.first { $0.id == chosenTrial } : nil
         }
@@ -240,12 +243,15 @@ struct ContentView: View {
         let isDuel = trial == nil && (isLearning || match?.board.dots.isEmpty == true)
         let mood: StageMood = if case .title(let mood) = nightScene {
             mood
+        } else if case .dawn(let lord) = nightScene {
+            .dawn.over(Field.named(lord.field).mood)
         } else {
             // His own light over his own ground, as in the battle that follows.
             trial.map { $0.mood.over(Field.named($0.field).mood) } ?? .standard
         }
         // In a night he stands there again, whatever happened to him in an earlier one.
-        let isBeaten = trial.map { !isNight && match?.options.night != true && progress.beaten.contains($0.id) } ?? false
+        let isDawn = if case .dawn = nightScene { true } else { false }
+        let isBeaten = isDawn || trial.map { !isNight && match?.options.night != true && progress.beaten.contains($0.id) } ?? false
         return Scene(
             hero: MenuLayout(size: size).hero(
                 for: trial != nil || isDuel ? .trials : place(of: path.last),

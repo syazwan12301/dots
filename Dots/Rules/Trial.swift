@@ -46,8 +46,8 @@ nonisolated struct Trial: Identifiable, Equatable, Sendable {
             id: 3, keeper: "Skaiv", epithet: "the Unfed",
             line: "That one was yours. I liked him.",
             skill: .devour, keeperSkills: [.devour],
-            level: .hard, field: .lake, target: 4, first: .black,
-            style: .aggressive,
+            level: .hard, field: .lake, target: 5, first: .black,
+            style: .patient,
             mood: StageMood(
                 sky: SIMD3(0.40, 0.44, 0.52), sun: SIMD3(1, 0.66, 0.40),
                 sunDirection: SIMD3(-0.78, 0.38, -0.48), sunStrength: 0.95, fog: 1.2, embers: 0.18)),
@@ -55,9 +55,9 @@ nonisolated struct Trial: Identifiable, Equatable, Sendable {
         Trial(
             id: 4, keeper: "Ostrel", epithet: "the Appraiser",
             line: "Every one of yours has a price. I set it.",
-            skill: .bounty, keeperSkills: [.bounty, .devour],
-            level: .hard, field: .crown, target: 6, first: .black,
-            style: .aggressive,
+            skill: .bounty, keeperSkills: [.bounty, .twist],
+            level: .hard, field: .crown, target: 5, first: .black,
+            style: .balanced,
             mood: StageMood(
                 sky: SIMD3(0.46, 0.50, 0.56), sun: SIMD3(1, 0.82, 0.48),
                 sunDirection: SIMD3(-0.60, 0.56, -0.56), sunStrength: 1.2, fog: 0.6, embers: 0.05)),
@@ -86,7 +86,7 @@ nonisolated struct Trial: Identifiable, Equatable, Sendable {
             id: 7, keeper: "Cavorn", epithet: "the Leveller",
             line: "It was a fine line. I remember it.",
             skill: .bomb, keeperSkills: [.bomb, .devour],
-            level: .master, field: .pyre, target: 5, first: .black,
+            level: .hard, field: .pyre, target: 5, first: .black,
             style: .aggressive,
             mood: StageMood(
                 sky: SIMD3(0.44, 0.40, 0.40), sun: SIMD3(1, 0.58, 0.34),

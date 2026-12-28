@@ -88,6 +88,10 @@ nonisolated struct EffectLibrary: Sendable {
 
         init(file: EffectFile, layers: [Layer], lights: [Light]) {
             self.file = file
+            var layers = layers
+            if layers.allSatisfy({ $0.flash == nil }), lights.allSatisfy({ $0.flash == nil }) {
+                for index in layers.indices { layers[index].flash = layers[index].glint }
+            }
             var flashes: [FlashLimit.Flash] = []
             for flash in (layers.compactMap(\.flash) + lights.compactMap(\.flash)).sorted(by: { $0.time < $1.time }) {
                 // What strikes together is one flash.
@@ -117,7 +121,9 @@ nonisolated struct EffectLibrary: Sendable {
         let count: Int
         let vertices: Int
         /// Set if it lights up large and bright, only to go out again.
-        let flash: FlashLimit.Flash?
+        fileprivate(set) var flash: FlashLimit.Flash?
+        /// The same for something smaller.
+        fileprivate let glint: FlashLimit.Flash?
         /// Its row in the ramp texture for each side.
         let rows: (vigil: Int, brood: Int)
     }
@@ -235,10 +241,12 @@ nonisolated struct EffectLibrary: Sendable {
 
         let vigil = addRows(for: layer, side: .black, palette)
         let brood = layer.color.usesForce ? addRows(for: layer, side: .red, palette) : vigil
+        let brightest = zip(light(vigil), light(brood)).map(max)
         return Layer(
             numbers: numbers, start: layer.start, end: layer.end, loops: layer.loop, isOver: layer.blend == .over,
             isCalm: layer.isCalm, count: layer.count, vertices: layer.shape.vertices,
-            flash: FlashLimit.flash(of: layer, brightest: zip(light(vigil), light(brood)).map(max)), rows: (vigil, brood))
+            flash: FlashLimit.flash(of: layer, brightest: brightest),
+            glint: FlashLimit.flash(of: layer, brightest: brightest, isSmall: true), rows: (vigil, brood))
     }
 
     /// Color with opacity in one row, and how much is eaten away and how hot it glows in the next.

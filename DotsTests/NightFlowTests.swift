@@ -79,4 +79,42 @@ struct NightFlowTests {
         flow.begin(trials: TrialProgress())
         #expect(flow.run?.level == 1)
     }
+
+    /// Every battle won: the lords pass from ahead to behind, and the last one is there at dawn.
+    @Test func aWonNightEndsBeforeItsLastLord() async throws {
+        let (flow, folder) = await flow()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        flow.begin(trials: TrialProgress())
+        guard case .firstSkill(let skills) = try #require(flow.run).phase else { return }
+        flow.take(firstSkill: skills[0])
+        let lords = try #require(flow.run).lords
+
+        for step in 0..<NightRun.giantStep {
+            let run = try #require(flow.run)
+            #expect(run.lordsBehind.map(\.id) == Array(lords.prefix(step / 3)))
+            #expect(run.lordsAhead.map(\.id) == Array(lords.dropFirst(step / 3)))
+            _ = try #require(flow.battle())
+            try win(in: flow)
+            flow.skipGift()
+        }
+        #expect(flow.run?.phase == .won)
+        #expect(flow.run?.lordsAhead.isEmpty == true)
+        guard case .dawn(let lord) = flow.scene else {
+            Issue.record("A won night ends at dawn")
+            return
+        }
+        #expect(lord.id == lords.last)
+    }
+
+    /// Ends the battle under way with a ring round one of the fallen.
+    private func win(in flow: NightFlow) throws {
+        var board = Board(target: Board.fallenValue, field: Field.named(.span))
+        let spot = try #require(board.fallen.min())
+        for point in spot.sideNeighbors { board.place(at: point, by: .black) }
+        try #require(board.winner == .black)
+        var run = try #require(flow.run)
+        let isFinished = run.finish(board: board)
+        #expect(isFinished)
+        flow.store.update(run)
+    }
 }

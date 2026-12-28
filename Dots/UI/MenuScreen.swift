@@ -4,6 +4,9 @@ import SwiftUI
 /// action resting on the dark ground, or beside the scene where the window is wide.
 struct MenuScreen<Trailing: View, Top: View, Words: View, Action: View>: View {
     let title: LocalizedStringKey
+    /// A small line under the title, and what VoiceOver adds to both.
+    var detail: Text?
+    var story: Text?
     let layout: MenuLayout
     let onBack: () -> Void
     @ViewBuilder let trailing: Trailing
@@ -37,7 +40,7 @@ struct MenuScreen<Trailing: View, Top: View, Words: View, Action: View>: View {
     }
 
     private var header: some View {
-        MenuHeader(title: title, isWide: layout.isWide, onBack: onBack) { trailing }
+        MenuHeader(title: title, detail: detail, story: story, isWide: layout.isWide, onBack: onBack) { trailing }
     }
 
     /// What lies under the title is on the bright mist, so both get a darker shade.
@@ -133,6 +136,8 @@ private struct ColumnEdges: ViewModifier {
 /// The way back, the screen's name, and room for one more thing.
 struct MenuHeader<Trailing: View>: View {
     let title: LocalizedStringKey
+    var detail: Text?
+    var story: Text?
     var isWide = false
     let onBack: () -> Void
     @ViewBuilder let trailing: Trailing
@@ -162,9 +167,16 @@ struct MenuHeader<Trailing: View>: View {
     }
 
     private var name: some View {
-        Text(title)
-            .font(.display(21, relativeTo: .headline))
-            .foregroundStyle(Theme.bone)
-            .accessibilityAddTraits(.isHeader)
+        VStack(alignment: isWide ? .leading : .center, spacing: 0) {
+            Text(title)
+                .font(.display(21, relativeTo: .headline))
+                .foregroundStyle(Theme.bone)
+            detail?
+                .font(.ui(.caption))
+                .foregroundStyle(Theme.bone.opacity(0.8))
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(story ?? Text(verbatim: ""))
+        .accessibilityAddTraits(.isHeader)
     }
 }

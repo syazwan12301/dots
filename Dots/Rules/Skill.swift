@@ -48,7 +48,7 @@ nonisolated enum Skill: String, CaseIterable, Identifiable, Sendable {
     enum Status: Equatable, Sendable {
         case ready
         case cooling(movesLeft: Int)
-        /// Only one skill can be used each turn.
+        /// Only one skill can be used each turn, before the first dot.
         case usedThisTurn
         case noTarget
     }

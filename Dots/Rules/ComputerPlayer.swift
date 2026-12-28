@@ -254,6 +254,9 @@ nonisolated enum ComputerPlayer {
                     abs($0.column - last.column) <= 4 && abs($0.row - last.row) <= 4
                 }
             }
+            // One who has sworn to build can wall up a gap in a ring instead of filling it.
+            let gaps = skill == .wall && isUnderstood && board.hasOath(.obrem, me)
+                ? gaps(inRingsOf: me, on: board) : []
             for target in board.needsTarget(skill) ? targets.sorted().map(Optional.some) : [nil] {
                 var after = board
                 after.use(skill, at: target)
@@ -267,6 +270,7 @@ nonisolated enum ComputerPlayer {
                     }
                     if skill == .clone, after.dots.count - board.dots.count >= 3 { value += 50 }
                 }
+                if let target, gaps.contains(target) { value += 55 }
                 if skill == .bounty, let target {
                     // Best right before a capture, or when one is close.
                     value += (bestReply(on: after, for: me).gain - chance) * 80
@@ -283,6 +287,16 @@ nonisolated enum ComputerPlayer {
             }
         }
         return best.map { ($0.skill, $0.target) }
+    }
+
+    /// The squares missing from the rings the player could close with two more dots.
+    private static func gaps(inRingsOf player: Player, on board: Board) -> Set<Point> {
+        prey(on: board).reduce(into: []) { gaps, prey in
+            guard prey.owner != player,
+                  let missing = LoopFinder.missingPoints(around: prey.point, by: player, on: board),
+                  missing.count == 2 else { return }
+            gaps.formUnion(missing)
+        }
     }
 
     /// The two dots that together capture the most, when one isn't enough.

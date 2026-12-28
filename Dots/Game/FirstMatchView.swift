@@ -343,12 +343,12 @@ struct FirstMatchView: View {
         try? await Task.sleep(for: .milliseconds(400))
         guard !Task.isCancelled, !hasLeft else { return }
         var words = String(localized: sentence)
-        if let last = match.board.lastMove, (1...3).contains(match.marks.count) {
+        if match.board.lastMove != nil, (1...3).contains(match.marks.count) {
             let places = match.marks
                 .sorted()
-                .map { BoardSpeech.steps(from: last, to: $0) }
+                .map { BoardSpeech.place(of: $0, on: match.board.field) }
                 .joined(separator: ", or ")
-            words += " \(places) from the last move."
+            words += " \(places)."
         }
         var announcement = AttributedString(words)
         announcement.accessibilitySpeechAnnouncementPriority = .low

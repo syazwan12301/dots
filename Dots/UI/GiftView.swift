@@ -18,9 +18,10 @@ struct GiftView: View {
     var onSkip: (() -> Void)?
     let onBack: () -> Void
 
-    @State private var chosen: Int?
+    // Open, so that a test can begin at the question.
+    @State var chosen: Int?
     /// Whether the question is now what to leave behind.
-    @State private var isReplacing = false
+    @State var isReplacing = false
     @State private var left: Skill?
 
     private var gift: Gift? { chosen.flatMap { gifts.indices.contains($0) ? gifts[$0] : nil } }
@@ -63,6 +64,7 @@ struct GiftView: View {
                 }
             }
         }
+        .announcesPage(isReplacing)
     }
 
     @ViewBuilder private var rows: some View {
@@ -138,6 +140,7 @@ struct PackRow: View {
         HStack(spacing: 18) {
             seal
                 .frame(width: size * 1.25)
+                .opacity(isAwake ? 1 : 0.45)
             VStack(alignment: .leading, spacing: 2) {
                 title
                     .font(.display(isCompact ? 20 : 22, relativeTo: .title3))
@@ -155,7 +158,6 @@ struct PackRow: View {
         }
         .padding(.vertical, isCompact ? 8 : 12)
         .frame(minHeight: 60)
-        .opacity(isAwake ? 1 : 0.6)
         .overlay(alignment: .top) { Hairline() }
         .contentShape(.rect)
         .animation(.easeOut(duration: 0.2), value: isChosen)

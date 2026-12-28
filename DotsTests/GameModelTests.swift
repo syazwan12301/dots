@@ -205,7 +205,7 @@ struct GameModelTests {
         #expect(model.board.dots.isEmpty)
         model.isPaused = false
         try await waitForPlayer(model)
-        model.place(at: Point(column: 1, row: 1))
+        model.place(at: Point(column: 3, row: 2))
         model.isPaused = true
         try await Task.sleep(for: .milliseconds(1_600))
         #expect(model.board.dots.count == 2)

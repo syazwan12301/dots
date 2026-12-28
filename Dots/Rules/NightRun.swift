@@ -283,10 +283,9 @@ nonisolated extension NightRun {
     /// Oaths no lord had to teach.
     private static let openOaths: Set<Oath> = [.greatCircle, .answeringBell, .lastStand, .lordsEve]
 
-    /// The oath a lord fights with: the one that bends his own skill.
+    /// The oath a lord fights with, by the number of his Trial.
     static func oath(of trial: Int) -> Oath? {
-        guard let skill = Trial.all.first(where: { $0.id == trial })?.skill else { return nil }
-        return Oath.allCases.first { $0.skill == skill }
+        Trial.all.first { $0.id == trial }?.oath
     }
 
     private static func mostBanners(at level: Int) -> Int { level >= 3 ? 2 : 3 }
@@ -338,7 +337,7 @@ nonisolated extension NightRun {
         var skills = trial.keeperSkills
         if level >= 2 {
             var chance = chance(3)
-            skills += Skill.allCases.filter { !skills.contains($0) }.shuffled(using: &chance).prefix(1)
+            skills += Skill.allCases.filter { !skills.contains($0) }.shuffled(using: &chance).prefix(2)
         }
         return Road(
             field: trial.field, encounter: .lord, trial: trial.id,
@@ -352,13 +351,13 @@ nonisolated extension NightRun {
             target: 5, level: broodLevel, skills: [], oath: nil, opening: [:])
     }
 
-    /// How well the Brood fights now.
+    /// How well the Brood fights now. The giant is hard enough without a master's eye.
     private var broodLevel: ComputerPlayer.Level {
-        if level >= 5, watch >= 1 { return .master }
+        if level >= 5, watch == 2 { return .master }
         switch watch {
         case 0: return .easy
         case 1: return .hard
-        default: return step % 3 == 2 || step >= Self.giantStep ? .master : .hard
+        default: return step == Self.giantStep - 1 ? .master : .hard
         }
     }
 

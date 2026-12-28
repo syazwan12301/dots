@@ -714,8 +714,6 @@ import UIKit
 final class BoardAccessibility {
     /// The point in the view where a square is, or nil if it is off screen.
     var locate: (Point) -> CGPoint? = { _ in nil }
-    /// The square nearest to a point in the view.
-    var pick: (CGPoint) -> Point? = { _ in nil }
     /// Brings a square on screen if it isn't there.
     var reveal: (Point) -> Void = { _ in }
     /// Does what a tap on the square does.

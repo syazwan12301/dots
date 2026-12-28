@@ -79,6 +79,7 @@ Each page was checked for its licence when the recording was fetched. All are cu
 | [PiedraDesmoronandose.wav](https://freesound.org/people/Trancox/sounds/391919/), Freesound 391919 | Bomb, the fallen held, the giant climbing, the giant falling, ambience of the fields | Trancox | CC0 | On its page |
 | [Low frequency whoosh](https://freesound.org/people/DianneLaChauveSouris/sounds/398638/), Freesound 398638 | The march | DianneLaChauveSouris | CC0 | On its page |
 | [Man gasp of breath](https://freesound.org/people/ckvoiceover/sounds/401333/), Freesound 401333 | Soldiers breathing again | ckvoiceover | CC0 | On its page |
+| [Drops in the small cave](https://freesound.org/people/Selector/sounds/402929/), Freesound 402929 | Ambience of the fields | Selector | CC0 | On its page |
 | [enemy death.mp3](https://freesound.org/people/Loyalty_Freak_Music/sounds/407474/), Freesound 407474 | The Brood together | Loyalty_Freak_Music | CC0 | On its page |
 | [Bellowing deer - Animal - Nature - Hirsch - Röhren - Tiere - Wald](https://freesound.org/people/IchBinChrist/sounds/407631/), Freesound 407631 | Match ambience | IchBinChrist | CC0 | On its page |
 | [Slow Sword Draw.mp3](https://freesound.org/people/FunWithSound/sounds/417033/), Freesound 417033 | Oaths | FunWithSound | CC0 | On its page |
@@ -159,6 +160,7 @@ Each page was checked for its licence when the recording was fetched. All are cu
 | [chainmail on metal](https://freesound.org/people/itinerantmonk108/sounds/740037/), Freesound 740037 | Soldiers brought home, Clone, soldiers hitting the ground, the fallen held, Vigil landing, undo | itinerantmonk108 | CC0 | On its page |
 | [Thunder 08](https://freesound.org/people/Emulius/sounds/744723/), Freesound 744723 | Ambience of the fields | Emulius | CC0 | On its page |
 | [Cyan Titan - Giant or Monster death sound 1A](https://freesound.org/people/CyanKingstonLBP/sounds/748550/), Freesound 748550 | Dying monsters | CyanKingstonLBP | CC0 | On its page |
+| [Water lapping at shore on McClintock Bay](https://freesound.org/people/SoundsLikeYukon/sounds/758708/), Freesound 758708 | Ambience of the fields | SoundsLikeYukon | CC0 | On its page |
 | [Footsteps Knight - Fight, courtyard](https://freesound.org/people/Vrymaa/sounds/770072/), Freesound 770072 | Soldiers brought home, Clone, the march, Vigil landing, undo | Vrymaa | CC0 | On its page |
 | [Footsteps Knight team - Walk & run, castle hall](https://freesound.org/people/Vrymaa/sounds/770083/), Freesound 770083 | Clone, out of a match | Vrymaa | CC0 | On its page |
 | [Alphorn](https://freesound.org/people/ChaliceWell/sounds/784885/), Freesound 784885 | A banner falling, a banner rising, dawn, dusk, the fallen held, full field, the march, a night lost, a watch passed | ChaliceWell | CC0 | On its page |
