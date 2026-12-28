@@ -318,6 +318,7 @@ struct NightRunTests {
                 run.choose(road: 0)
                 guard case .battle(let options) = run.phase else { Issue.record(); return }
                 if options.encounter == .lord {
+                    #expect(options.first == options.trial?.first)
                     lords[level, default: []].append(options)
                 } else {
                     #expect((options.first == .red) == (level == 5))
@@ -330,7 +331,7 @@ struct NightRunTests {
         let skills = lords.mapValues { $0.map { $0.redSkills?.count ?? 0 } }
         let first = try #require(skills[1])
         try #require(first.count == 3)
-        for level in 2...5 { #expect(skills[level] == first.map { $0 + 1 }) }
+        for level in 2...5 { #expect(skills[level] == first.map { level >= 3 ? $0 + 1 : $0 }) }
         #expect(lords[1]?.map(\.level) == [.easy, .hard, .master])
         for level in 2...5 { #expect(lords[level]?.map(\.level) == [.hard, .hard, .master]) }
         #expect(NightRun(seed: 1, level: 99).level == 5 && NightRun(seed: 1, level: 0).level == 1)

@@ -338,7 +338,7 @@ nonisolated extension NightRun {
 
     private func lordRoad(_ trial: Trial) -> Road {
         var skills = trial.keeperSkills
-        if level >= 2 {
+        if level >= 3 {
             var chance = chance(3)
             skills += Skill.allCases.filter { !skills.contains($0) }.shuffled(using: &chance).prefix(1)
         }
@@ -391,7 +391,7 @@ nonisolated extension NightRun {
         let trial = Trial.all.first { $0.id == road.trial }
         let isLordly = road.encounter == .lord || road.encounter == .giant
         var options = MatchOptions(opponent: .computer, level: road.level, target: road.target)
-        options.first = level >= 5 ? .red : trial?.first ?? .black
+        options.first = trial?.first ?? (level >= 5 && !isLordly ? .red : .black)
         options.skills = skills
         options.redSkills = road.skills
         options.turnLimit = road.encounter == .storm ? MatchOptions.frenzyLimit : trial?.turnLimit

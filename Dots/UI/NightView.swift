@@ -146,8 +146,10 @@ private struct DuskView: View {
 
     /// What each level adds to the one before, from the second on.
     private static let additions: [LocalizedStringKey] = [
-        "Lords bring one more skill, the last lord two.", "The night begins with two banners.",
-        "The Brood moves first.", "In the last watch, the Brood reads far ahead."
+        "Even the first lord fights hard.",
+        "The Brood fights hard from dusk, and lords bring one more skill.",
+        "The night begins with two banners.",
+        "The Brood moves first on the roads, and in the last watch it reads far ahead."
     ]
 
     var body: some View {
@@ -198,13 +200,14 @@ private struct DuskView: View {
 
     /// The newest one stands out, as the rest are known from the nights before.
     private var harder: some View {
-        VStack(spacing: 3) {
+        VStack(spacing: 6) {
             ForEach(0..<min(level - 1, Self.additions.count), id: \.self) { index in
                 Text(Self.additions[index])
                     .foregroundStyle(index == level - 2 ? Theme.corona : Theme.bone.opacity(0.8))
             }
         }
         .font(.ui(.subheadline))
+        .frame(maxWidth: 340 * max(1, layout.controlScale))
     }
 
     private var levels: some View {

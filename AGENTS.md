@@ -42,8 +42,8 @@ fighter, ring, square and edge, never dot, loop, stone (for a fighter) or crossi
 - Touch and slide to aim, lift to place, slide off the field to cancel. Pinch to zoom.
 - Each player brings up to 3 skills. A turn allows one, used before placing the dot; it doesn't use
   up the turn and can be taken back until then, except in Frenzy. Cooldowns count the owner's own
-  turns with a placed dot, so the two dots of Double count once. They start half cooled; a lord's
-  own skill starts ready.
+  turns with a placed dot, so the two dots of Double count once. They start half cooled, and two turns
+  less for whoever moves second; a lord's own skill starts ready. No skill comes before the first dot.
   - Clone (9): summons dots on the four corners around the player's last dot.
   - Devour (13): turns one free enemy dot into the player's.
   - Ghost (6): the player's captured dots in one area can form loops again but still count as
@@ -69,7 +69,8 @@ The Night (`NightRun.swift`):
 - A lost battle costs one of three banners, and a lord must be fought again. Without banners the
   night is lost. Winning while holding both fallen raises a banner again.
 - Cooldowns carry over between battles. One undo a battle. Saved after every move.
-- Five levels; each night won opens the next. Once all nine lords have fallen in nights, the giant
+- Five levels; each night won opens the next. A hard computer in the player's place wins about 53, 33, 21, 10
+  and 2% of them: measure again after changing a rule, a skill or a lord. Once all nine lords have fallen in nights, the giant
   (`Board.colossus`, 3×3 squares) comes after the ninth battle. Only a loop around all of him beats
   him. **He is a surprise: never mention him in menus, How to play or store text.**
 

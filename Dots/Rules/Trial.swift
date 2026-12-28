@@ -105,7 +105,7 @@ nonisolated struct Trial: Identifiable, Equatable, Sendable {
         Trial(
             id: 9, keeper: "Ulvenne", epithet: "the Remaining",
             line: "Turn them to stone. They still hear me.",
-            skill: .ghost, keeperSkills: [.ghost, .devour, .clone],
+            skill: .ghost, keeperSkills: [.ghost, .bounty],
             level: .master, field: .hill, target: 7, first: .red,
             style: .balanced,
             mood: StageMood(
