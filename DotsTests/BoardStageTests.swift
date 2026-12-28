@@ -548,6 +548,40 @@ struct BoardStageTests {
         }
     }
 
+    /// The camera looks at a ring only while nobody can aim. A player who already knows his square
+    /// taps it the moment he may, and must not hit the one beside it.
+    @Test(arguments: Device.allCases, [Player.black, .red])
+    func squaresStayWhereTheyAreOnAPlayersTurn(device: Device, captor: Player) throws {
+        let (stage, start) = makeStage(on: .span, device)
+        var board = start
+        func show(for seconds: Double, tapping: Bool) throws {
+            for _ in 0..<Int((seconds * 60).rounded()) {
+                stage.advance(by: 1 / 60.0)
+                guard tapping else { continue }
+                for square in board.field?.squares.filter(board.isLegal) ?? [] {
+                    let rest = try #require(stage.restingPoint(of: square))
+                    try #require(stage.choice(at: SIMD2(Double(rest.x), Double(rest.y))) == square)
+                }
+            }
+        }
+        // The computer is red. With one more move first, it is the one who closes the ring.
+        if captor == .red { board.place(at: Point(column: 3, row: 3)) }
+        for (column, row) in capture.dropLast(2) { board.place(at: Point(column: column, row: row)) }
+        stage.show(board, acceptsMoves: captor == .black)
+        stage.finishMovements()
+        board.place(at: Point(column: 0, row: 1))
+        #expect(board.captures.count == 1 && !board.isFinished)
+        stage.show(board, acceptsMoves: captor == .red)
+        guard captor == .black else { return try show(for: 3, tapping: true) }
+
+        try show(for: 0.7, tapping: false)
+        #expect(stage.camera.pose.zoom < stage.camera.home.zoom, "the ring is worth a look")
+        try show(for: 1.15, tapping: false)
+        board.place(at: Point(column: 2, row: 3))
+        stage.show(board, acceptsMoves: true)
+        try show(for: 2, tapping: true)
+    }
+
     @Test func aimingShowsWhatTheMoveWouldDo() {
         var (stage, board) = makeStage(on: .span)
         // One short of a ring round (0, 0).
@@ -984,14 +1018,14 @@ struct BoardStageTests {
         for _ in 0..<Int((seconds * 60).rounded(.up)) { stage.advance(by: 1 / 60.0) }
     }
 
-    /// The camera looks at a ring that closes, comes back, and squares can be hit all along.
+    /// The camera looks at a ring that closes and comes back.
     @Test(arguments: [Device.phone, .tabletOnItsSide])
     func aClosingRingGetsALookFromCloser(device: Device) throws {
         var (stage, board) = makeStage(on: .span, device)
         play(Array(capture.dropLast(2)), on: &board, stage: stage)
         stage.finishMovements()
         board.place(at: Point(column: 0, row: 1))
-        stage.show(board, acceptsMoves: true)
+        stage.show(board, acceptsMoves: false)
         run(stage, for: BoardTiming.capture(stones: 1).hit + 0.1)
         #expect(stage.camera.pose.zoom < stage.camera.home.zoom)
         #expect(stage.camera.pose.tilt > stage.camera.home.tilt)
@@ -999,7 +1033,6 @@ struct BoardStageTests {
             let place = try #require(stage.screenPoint(of: Point(column: point.0, row: point.1)))
             #expect(place.x > 0 && place.x < device.size.x)
         }
-        #expect(stage.choice(at: spot(1, -1, on: stage)) == Point(column: 1, row: -1))
         run(stage, for: 3)
         #expect(stage.camera.pose == stage.camera.home)
     }
@@ -1213,6 +1246,31 @@ struct BoardStageTests {
         // Span and lake, here, open and ahead, and the stepping stones between them.
         #expect(looks.isSuperset(of: [SIMD2(2, 1), SIMD2(1, 1), SIMD2(2, 0.4), SIMD2(2, 0), .zero]))
         #expect(stage.effects(quality: 2).draws.isEmpty)
+    }
+
+    /// Title, map and words lie one below the other. The numbers are where they are on the
+    /// simulators: the end of the title and the beginning of the words, in points.
+    @Test(arguments: [
+        (SIMD2(402.0, 874.0), 105.0, 555.0), (SIMD2(393, 852), 102, 533), (SIMD2(470, 684), 44, 375), (SIMD2(834, 1210), 80, 850),
+    ])
+    func theMapLiesBetweenTheTitleAndTheWords(size: SIMD2<Double>, title: Double, words: Double) throws {
+        let stage = makeStage(width: size.x, height: size.y)
+        stage.isHero = true
+        for step in 0...1 {
+            let roads = [island(0, step: step, lane: -1, .open), island(1, step: step, lane: 1, .open)]
+            let lord = island(202, step: 2, .ahead, trial: 1)
+            stage.road = RoadScene(
+                islands: [island(99, step: step - 1, .here)] + roads + [island(201, step: 1, .ahead), lord].filter { $0.step > step },
+                focus: 0)
+            stage.finishMovements()
+            let here = try #require(stage.place(ofIsland: 99)), end = try #require(stage.place(ofIsland: 202))
+            // A lord is about 30 points tall there.
+            #expect(end.y - 30 > title && here.y < words, "\(end.y) \(here.y)")
+            for road in roads {
+                let place = try #require(stage.place(ofIsland: road.id))
+                #expect(place.y > end.y && place.y + 50 < words && place.x > 40 && place.x < size.x - 40)
+            }
+        }
     }
 
     /// The lord who ends the watch stands clear of the smoke, and those after him don't.

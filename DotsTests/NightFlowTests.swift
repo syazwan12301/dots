@@ -57,6 +57,10 @@ struct NightFlowTests {
         guard case .firstSkill(let skills) = try #require(flow.run).phase else { return }
         flow.take(firstSkill: skills[0])
         let first = try #require(flow.battle())
+        // Its page shows the road that was taken, and no other.
+        #expect(flow.scene == .road)
+        #expect(flow.roads.map(\.field) == [first.options.field])
+        #expect(flow.islands?.islands.filter { $0.state == .open }.map(\.id) == [0])
         let run = flow.run
         flow.road = 1
         #expect(flow.battle()?.options == first.options)

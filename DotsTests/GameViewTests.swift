@@ -25,7 +25,35 @@ struct GameViewTests {
     }
 
     @Test func duskAppears() async throws {
+        // Another test may have left a night under way.
+        let store = NightStore()
+        await store.load()
+        store.abandon()
+        await store.finishWriting()
         try await showMenu([.night], named: "2 night dusk")
+    }
+
+    /// The hardest night, which has the most words.
+    @Test func duskOfTheLastLevelAppears() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let saved = #"{"record": {"nightsWon": 4, "openLevel": 5, "lordsBeaten": [1, 4, 7], "souls": 19, "hasFelledGiant": false}}"#
+        try Data(saved.utf8).write(to: MatchFiles(folder: folder).night)
+        let flow = NightFlow(store: NightStore(folder: folder))
+        await flow.store.load()
+        try #require(flow.store.record.openLevel == 5)
+        flow.level = 5
+        try await showNight(flow, named: "2 night dusk, level V")
+    }
+
+    /// A battle that was left before its first move.
+    @Test func aBattleLeftAtOnceAppears() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let flow = try await nightAfterDusk(in: folder)
+        try #require(flow.battle() != nil)
+        try await showNight(flow, named: "2 night battle left")
     }
 
     /// The first skill of a night, and the fork that follows.
@@ -618,9 +646,14 @@ struct GameViewTests {
         stage.isHero = false
         stage.show(Board(field: .named(.lake)), acceptsMoves: true)
         #expect(stage.open() == 0)
-        let image = try picture(of: stage)
-        try save(UIImage(cgImage: image), named: "3 dive 4")
-        #expect(try #require(brightness(of: image)).max() ?? 0 > 200)
+        // The way down ends in a cloud, and the match begins in the same one.
+        let cloud = try picture(of: stage)
+        try save(UIImage(cgImage: cloud), named: "3 dive 4")
+        #expect(try #require(brightness(of: cloud)).max() ?? 0 < 200)
+        for _ in 0..<60 { stage.advance(by: 1 / 60.0) }
+        let field = try picture(of: stage)
+        try save(UIImage(cgImage: field), named: "3 dive 5")
+        #expect(try #require(brightness(of: field)).max() ?? 0 > 200)
     }
 
     private func pictureStage() -> BoardStage {

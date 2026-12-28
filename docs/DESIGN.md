@@ -192,7 +192,7 @@ Some use the fields their own way, and none of these is in the shadow pass:
 - In a twist, `place` already holds the turned spot. `twist` in the uniforms is for the ground only.
 - Reduce Motion: no `arrive` or `strike`, loops stand still, everything fades in.
 - Fighters are scaled by 1.05 to 1.13, by seed. Walls and props stay at 1 and 0.8 to 1.15.
-- Camera: the whole field between the bars, on every screen. Tilt 24° to 32° in play, whichever leaves the furthest row at least 41 points deep; 38° when a match opens and while a ring is held. Tangent of half the vertical view 0.32. Two fingers zoom in from there.
+- Camera: the whole field between the bars, on every screen. Tilt 24° to 32° in play, whichever leaves the furthest row at least 41 points deep; 38° when a match opens and while a ring is held. It goes to a ring only while nobody can aim, so after the player's own against the computer, and is home before the answer (`BoardTiming.visit`): otherwise a tap lands on the square beside the one that was meant. Tangent of half the vertical view 0.32. Two fingers zoom in from there.
 - `DrawList` culls, picks the level of detail and sorts into batches of one model and level. Shadows use one level coarser.
 
 ## Maps

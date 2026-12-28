@@ -17,6 +17,10 @@ nonisolated enum BoardTiming {
     /// How long a box turns, fast at first.
     static let twist = 0.35
 
+    /// How long the camera may be away at a ring. The computer answers a capture after 1.85 s at the
+    /// earliest (`GameModel.captureBeat` and a moment), and by then every square is back in its place.
+    static let visit = 1.8
+
     /// When the captured fighters turn to stone one by one, and when the floor gives way, counted
     /// from the move, or from the tap on the skill that closes the ring. The one that closes the
     /// ring lands first.

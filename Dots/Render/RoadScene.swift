@@ -59,6 +59,22 @@ nonisolated struct RoadScene: Equatable, Sendable {
         ]
     }
 
+    /// The lord who ends this watch, while other battles come before his.
+    private var nextLord: RoadIsland? {
+        islands.filter { $0.state == .ahead && $0.trial != nil }.min { $0.step < $1.step }
+    }
+
+    /// What has to be seen of the map: every way that is open, the player before it, and the lord
+    /// behind it, from the ground to his head.
+    func outline(in sight: Sight) -> [SIMD2<Double>] {
+        var places = islands.filter { $0.state == .open }.flatMap { Self.outline(of: $0, in: sight) }
+        if let here = islands.first(where: { $0.state == .here }) {
+            places.append(sight.screen(Self.spot(of: here) + SIMD2(0, 0.25)))
+        }
+        if let nextLord { places += [0, 0.8].map { sight.screen(Self.spot(of: nextLord), height: $0) } }
+        return places
+    }
+
     /// The lords who show, as far as they have models of their own.
     var lords: Set<Int> { Set(islands.compactMap { $0.state == .lost ? nil : $0.trial }) }
 
@@ -67,7 +83,7 @@ nonisolated struct RoadScene: Equatable, Sendable {
     var clearing: SIMD4<Float> {
         let here = islands.filter { $0.state == .here || $0.state == .open }.map(\.step)
         let first = here.min() ?? 0
-        let last = islands.filter { $0.state == .ahead && $0.trial != nil }.map(\.step).min() ?? here.max() ?? 0
+        let last = nextLord?.step ?? here.max() ?? 0
         let (near, far) = (-Double(first) * Self.stride, -Double(max(first, last)) * Self.stride)
         return SIMD4(0, Float((near + far) / 2), 3.5, Float((near - far) / 2) + 1.6)
     }

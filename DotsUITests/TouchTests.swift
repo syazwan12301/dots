@@ -136,8 +136,13 @@ final class TouchTests: XCTestCase {
             let (row, column) = places.removeFirst()
             // The computer may stand there by now.
             guard square(row, column, holding: "empty", in: app).exists else { continue }
-            middle(of: square(row, column, in: app)).tap()
-            XCTAssert(square(row, column, holding: "fighter", in: app).waitForExistence(timeout: 10), "A tap sent nobody")
+            // Also right after the computer has closed a ring: every square is where it was.
+            let target = square(row, column, in: app)
+            let aim = "\(target.label) at \(target.frame)"
+            middle(of: target).tap()
+            XCTAssert(
+                square(row, column, holding: "fighter", in: app).waitForExistence(timeout: 10),
+                "A tap sent nobody. It was meant for \(aim). \(situation(in: app))")
             XCTAssert(side("You", in: app).waitForExistence(timeout: 20), "The computer didn't answer")
         }
         clone.tap()
@@ -233,6 +238,17 @@ final class TouchTests: XCTestCase {
         let holds = content.isEmpty ? NSPredicate(value: true) : NSPredicate(format: "label CONTAINS[c] %@", content)
         return app.descendants(matching: .any)
             .matching(NSCompoundPredicate(andPredicateWithSubpredicates: [isThere, holds])).firstMatch
+    }
+
+    /// What is on the screen, for the message of a test that fails.
+    @MainActor private func situation(in app: XCUIApplication) -> String {
+        save(app, named: "0 touch failed")
+        let taken = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS 'row ' AND label CONTAINS 'column ' AND NOT label BEGINSWITH 'Empty'"))
+        let scores = app.descendants(matching: .any).matching(NSPredicate(format: "label IN {'You', 'Vigil', 'Brood', 'Computer'}"))
+        let squares = taken.allElementsBoundByIndex.map(\.label), words = app.staticTexts.allElementsBoundByIndex.map(\.label)
+        let sides = scores.allElementsBoundByIndex.map { "\($0.label) \($0.value ?? "")" }
+        return "Scores: \(sides). Words: \(words). Squares: \(squares)"
     }
 
     /// For a touch at this place on the screen, whatever is in front there.

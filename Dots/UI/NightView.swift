@@ -61,21 +61,11 @@ struct NightView: View {
                     answer(.back) { flow.skipGift() }
                     soundWatch()
                 }, onBack: onBack)
-        case .roads(let roads):
+        // One page for both, so that its words stay away while the battle begins.
+        case .roads, .battle:
             RoadView(
-                layout: layout, run: run, roads: roads, selection: Bindable(flow).road, place: place, roar: roar,
+                layout: layout, run: run, roads: flow.roads, selection: Bindable(flow).road, place: place, roar: roar,
                 onPack: { showPack(true) }, onMarch: onMarch, onBack: onBack)
-        case .battle:
-            // Left before its first move.
-            MenuScreen(title: "", layout: layout, onBack: onBack) {
-                EmptyView()
-            } top: {
-                EmptyView()
-            } words: {
-                EmptyView()
-            } action: {
-                Button("Go on", action: onMarch).buttonStyle(BronzeButtonStyle())
-            }
         case .won, .lost:
             NightEndView(layout: layout, run: run, record: flow.store.record, onLeave: leave)
         }
@@ -301,7 +291,7 @@ private struct RoadView: View {
             // A lord, or the giant, stands there himself.
             if road.encounter != .lord, road.encounter != .giant {
                 RoadMap(run: run, roads: roads, selection: $selection, isWide: layout.isWide, place: place)
-                    .accessibilityHidden(showsChoice)
+                    .accessibilityHidden(showsChoice || roads.count < 2)
             }
             MenuScreen(title: run.watchTitle, detail: count, story: story(of: run), layout: layout, onBack: onBack) {
                 Banners(standing: run.banners, most: run.mostBanners).padding(.trailing, 14)
@@ -318,7 +308,7 @@ private struct RoadView: View {
                 }
                 .animation(.easeOut(duration: 0.3), value: selection)
             } action: {
-                Button(action: march) { Text(road.encounter == .giant ? "Climb" : "March") }
+                Button(action: march) { marchTitle }
                     .buttonStyle(BronzeButtonStyle())
                     .keyboardShortcut(.defaultAction)
             }
@@ -333,6 +323,11 @@ private struct RoadView: View {
         Feedback.shared.play(.march)
         withAnimation(.easeIn(duration: MenuBeat.screenLeaves)) { isMarching = true }
         onMarch()
+    }
+
+    private var marchTitle: Text {
+        if case .battle = run.phase { return Text("Go on") }
+        return road.encounter == .giant ? Text("Climb") : Text("March")
     }
 
     private var choice: some View {

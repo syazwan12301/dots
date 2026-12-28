@@ -22,6 +22,15 @@ final class NightFlow {
     /// Everything the menus offer beyond the seven usual fields waits for the ninth lord to fall.
     var hasMetGiant: Bool { store.record.lordsBeaten.count == Trial.all.count }
 
+    /// The roads to choose from, or the one already taken if its battle hasn't been fought.
+    var roads: [Road] {
+        switch run?.phase {
+        case .roads(let roads): roads
+        case .battle(let options): [Road(to: options)]
+        default: []
+        }
+    }
+
     /// Who stands behind the words.
     enum Scene: Equatable {
         /// The islands ahead.
@@ -35,13 +44,12 @@ final class NightFlow {
 
     var scene: Scene {
         switch run?.phase {
-        case .roads(let roads):
+        case .roads, .battle:
             if let id = roads.first?.trial, let lord = Trial.all.first(where: { $0.id == id }) { return .lord(lord) }
             return roads.first?.encounter == .giant ? .title(.lastLight) : .road
         // The light of the giant's scene is his own fire, so there is no dawn in it.
         case .won: return run?.lordsBehind.last.map(Scene.dawn) ?? .title(.standard)
         case .lost: return .title(.lastLight)
-        case .battle(let options): return options.trial.map(Scene.lord) ?? .road
         case .firstSkill, .gifts, nil: return .title(.standard)
         }
     }
@@ -49,7 +57,7 @@ final class NightFlow {
     /// The night as the stage draws it: what is behind, the roads, and what lies ahead. The
     /// roads are numbered by their place in the list, like `road`.
     var islands: RoadScene? {
-        guard let run, case .roads(let roads) = run.phase else { return nil }
+        guard let run, !roads.isEmpty else { return nil }
         var islands = roads.enumerated().map { index, road in
             RoadIsland(
                 id: index, field: road.field, step: run.step, lane: roads.count < 2 ? 0 : index * 2 - 1, state: .open,
@@ -117,6 +125,16 @@ extension StageMood {
     static let dawn = StageMood(
         sky: SIMD3(0.56, 0.62, 0.72), sun: SIMD3(1, 0.88, 0.70), sunDirection: SIMD3(0.5, 0.42, -0.76),
         sunStrength: 1.3, fog: 0.8, embers: 0)
+}
+
+nonisolated extension Road {
+    /// The road behind a battle that has begun. Its gifts aren't known any more, so it promises none.
+    init(to battle: MatchOptions) {
+        self.init(
+            field: battle.field, encounter: battle.encounter, trial: battle.trial?.id, gift: .skill, giftCount: 0,
+            target: battle.target, level: battle.level, skills: battle.redSkills ?? [], oath: battle.redOaths.first,
+            opening: battle.opening)
+    }
 }
 
 nonisolated extension NightRun {

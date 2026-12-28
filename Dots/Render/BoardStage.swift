@@ -334,6 +334,7 @@ final class BoardStage {
         var old = self.board
         guard board != old || acceptsMoves != self.acceptsMoves else { return }
         self.acceptsMoves = acceptsMoves
+        if acceptsMoves { camera.endVisit() }
         self.board = board
         defer { onChange?() }
         guard board != old else { return }
@@ -525,8 +526,9 @@ final class BoardStage {
             let origin = isMove ? board.lastMove?.spot : nil
             pulse = Pulse(
                 center: origin ?? middle, start: clock + delay, kind: capture.player == .black ? .onyx : .ember)
-            if !isSwift, !board.isFinished {
-                camera.visit(gained.flatMap(ring(of:)) + capture.region.map(\.spot), over: delay, holding: 0.9)
+            // Whoever is next may tap at once, and must find every square where it was.
+            if !isSwift, !board.isFinished, !acceptsMoves {
+                camera.visit(gained.flatMap(ring(of:)) + capture.region.map(\.spot), over: delay, holding: max(0.3, BoardTiming.visit - BoardCamera.returnTime - delay))
             }
             camera.lean(towards: middle, prisoners: prisoners, after: delay)
             if let first = BoardTiming.capture(stones: prisoners).dims.first, prisoners > 0 {
@@ -1547,21 +1549,27 @@ final class BoardStage {
     /// Looks at the islands the player can march to, clear of the words and the card.
     private func overlookRoad(over duration: Double) {
         guard let road else { return }
-        let open = road.islands.filter { $0.state == .open }
-        guard !open.isEmpty else { return }
+        guard road.islands.contains(where: { $0.state == .open }) else { return }
         let isWide = MenuLayout(size: CGSize(width: size.x, height: size.y)).isWide
-        // On a phone the lord who ends the watch would stand behind the title any higher up.
-        let low = isWide ? SIMD2(size.x * 0.05, size.y * 0.16) : SIMD2(16, size.y * 0.24)
-        let high = isWide ? SIMD2(size.x * 0.52, size.y * 0.78) : SIMD2(size.x - 16, size.y * 0.55)
-        map.overlook(in: (low, high), over: max(duration, 0.01)) { sight in
-            open.flatMap { RoadScene.outline(of: $0, in: sight) }
-        }
+        let (low, high) = isWide
+            ? (SIMD2(size.x * 0.05, size.y * 0.16), SIMD2(size.x * 0.52, size.y * 0.78)) : roomForRoad
+        map.overlook(in: (low, high), over: max(duration, 0.01), places: road.outline)
         if duration == 0 { map.settle() }
         let sight = map.settledSight(at: map.destination)
         islands = Dictionary(road.islands.map { island in
             let place = sight.screen(RoadScene.spot(of: island))
             return (island.id, CGPoint(x: place.x, y: place.y))
         }) { first, _ in first }
+    }
+
+    /// On an upright screen the map lies between the title and the words of `NightView`. A long
+    /// screen has a camera at the top, so its title stands lower.
+    private var roomForRoad: (low: SIMD2<Double>, high: SIMD2<Double>) {
+        let title = size.y * (size.y > size.x * 1.9 ? 0.13 : 0.075)
+        // A lord has more to say than a field.
+        let facesLord = road?.islands.contains { $0.state == .open && $0.trial != nil } ?? false
+        let words = (facesLord ? 400 : 330) * (size.x > 700 ? 1.3 : 1)
+        return (SIMD2(16, title), SIMD2(size.x - 16, max(title + 120, size.y - words)))
     }
 
     /// Whether the change can be seen, and so has to be gradual.

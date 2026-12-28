@@ -455,7 +455,7 @@ nonisolated struct BoardCamera: Sendable {
         if let visit, !isHeld {
             let left = visit.left - seconds
             self.visit = (visit.back, left)
-            if left <= 0 { go(to: visit.back, duration: 0.8) }
+            if left <= 0 { go(to: visit.back, duration: Self.returnTime) }
         }
         if let push {
             let time = push.time + seconds
@@ -563,7 +563,7 @@ nonisolated struct BoardCamera: Sendable {
     }
 
     /// Goes to a ring that closes, low and close enough to see faces, and back where it was after
-    /// a while. Nobody has to wait for it: taps count all along.
+    /// a while. Only for a moment when nobody aims, because every square moves on the screen.
     mutating func visit(_ ring: [SIMD2<Double>], over duration: Double, holding hold: Double) {
         guard !reducesMotion, !isHeld, !ring.isEmpty else { return }
         let back = destination
@@ -574,6 +574,15 @@ nonisolated struct BoardCamera: Sendable {
         }
         go(to: target, duration: max(0.3, duration))
         visit = (back, duration + hold)
+    }
+
+    /// How long the way back from a ring takes.
+    static let returnTime = 0.5
+
+    /// Goes back from a ring at once, if it is still there or on its way.
+    mutating func endVisit() {
+        guard let visit else { return }
+        go(to: visit.back, duration: 0.35)
     }
 
     /// The room fighters take up on the screen, from their feet to their heads.
