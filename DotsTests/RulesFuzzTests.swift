@@ -73,17 +73,16 @@ struct RulesFuzzTests {
         }
     }
 
-    /// A captor's ring must not open before the fighter in it that Ulvenne's oath wakes does.
+    /// Whoever Ulvenne's oath wakes still holds his ring, so it must not open first. It shows
+    /// when both sides have sworn it, as when its lord meets a player who knows it.
     @Test func aSwornGhostKeepsHisRingClosed() {
-        var options = MatchOptions(target: 1_000, field: .crown)
+        var options = MatchOptions(target: 1_000, field: .lake)
         options.oaths = [.ulvenne]
+        options.redOaths = [.ulvenne]
         var board = options.board
         var rules = WrittenRules(options)
-        let moves: [(Int, Int)?] = [
-            nil, (2, 0), nil, (1, 1), (-1, 0), (2, 2), nil, (1, -1), (3, 0), (-1, -2), nil, (-2, -3), nil, (0, -2),
-        ]
-        for move in moves {
-            let action = move.map { MatchRecord.Action.place(Point(column: $0.0, row: $0.1)) } ?? .missTurn
+        for (column, row) in [(2, 1), (3, 1), (3, 2), (2, 0), (3, 0), (3, -1)] {
+            let action = MatchRecord.Action.place(Point(column: column, row: row))
             #expect(board.apply(action) && rules.apply(action))
             #expect(matches(board, rules))
         }

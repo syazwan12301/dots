@@ -8,7 +8,7 @@ never see that word, or "dot". Working title on screen: **Vigil and Brood** ("Vi
 
 **The last army on earth fights the way hunters do: it surrounds.**
 
-Two forces take turns sending one fighter onto an endless ruined field. Fighters next to each
+Two forces take turns sending one fighter onto a ruined field over an abyss. Fighters next to each
 other, in all eight directions, hold the line together. Close a ring round the enemy and everyone inside is
 turned to stone, and the ground is yours. The moment a ring closes is what the game is about: light, camera,
 sound, haptics and interface exist to make it land.
@@ -191,7 +191,7 @@ Some use the fields their own way, and none of these is in the shadow pass:
 - In a twist, `place` already holds the turned spot. `twist` in the uniforms is for the ground only.
 - Reduce Motion: no `arrive` or `strike`, loops stand still, everything fades in.
 - Fighters are scaled by 1.05 to 1.13, by seed. Walls and props stay at 1 and 0.8 to 1.15.
-- Camera: tilt 38°, tangent of half the vertical view 0.32, 6.2 columns on a phone (63 to 72 points a step, distance about 21), 92 points a step on a tablet or an unfolded phone. Fingers zoom out to 24 (34 on a tablet), "show all" to 16.
+- Camera: the whole field between the bars, on every screen. Tilt 24° to 32° in play, whichever leaves the furthest row at least 41 points deep; 38° when a match opens and while a ring is held. Tangent of half the vertical view 0.32. Two fingers zoom in from there.
 - `DrawList` culls, picks the level of detail and sorts into batches of one model and level. Shadows use one level coarser.
 
 ## Maps
@@ -242,7 +242,7 @@ and 16, 32, 64, 128 for Ember. These come from `CaptureOutline`.
 | `pool` | xy middle of the box around all fighters, zw half its size: the battle's light lies there and falls off over the next six squares |
 | `place` | xyz the abyss' fog colour, w how far below the field it lies |
 | `place2` | x surface (0 stone, 1 ice, 2 wet stone), y abyss (0 fog, 1 still water, 2 storm cloud, 3 coals, 4 sea), z light from below, w thickness of the slab |
-| `place3` | x the turn's light on the near lip, y on the far lip, z 1 if the field has an edge, w match point 0…1 |
+| `place3` | x the turn's light on the near lip, y on the far lip, z 1 if the field has an edge, up to 2 while the camera falls through a cloud, w match point 0…1 |
 | `place4` | xyz colour of the light from below, w lightning 0…1 |
 | `place5` | xyz smoke colour, w air: 0 ash, 1 snow, 2 rain |
 | `place6` | xy middle of the field, zw half its size |
@@ -253,13 +253,13 @@ and 16, 32, 64, 128 for Ember. These come from `CaptureOutline`.
   unit instances, maps and uniforms, no Metal), `BoardRenderer` (Metal), `BoardView` (SwiftUI view with gestures).
 - `LordBody` holds the bodies of the nine lords: model, scale, turn, held pose, company. `BoardStage.cast` shows one instead of the title's
   soldier and giant, against the fire until he is beaten and in his Trial's weather afterwards. A model named `lord-<name>` replaces the
-  body from the table. Only the lord on stage is loaded, and none during play.
+  body from the table. Only the lords on stage or on the map are loaded, and none during play.
 - `WinningShot` works out the end of a match: the last ring, its prisoners, who steps out of the way, and the angle to start from.
 - `UnitFile` and `TextureFile` read `Dots/Models/` (plain Swift), `UnitLibrary` puts them on the GPU. For a missing or damaged
   fighter another of its side stands in, a missing wall or prop isn't drawn, a missing texture becomes a plain colour. Models named `wall*` and `prop-*` are picked up by themselves.
 - `BoardView(stage: BoardStage)`; `BoardStage`:
   `show(_ board: Board, acceptsMoves: Bool)`, `showTargets(_:small:)`, `showBox(around:turning:)`,
-  `hero: HeroFrame` (centre of the soldier, half the soldier's height, both as shares of the view, and phase; glides when set), `showAllDots()`, `onPlace`, `onTarget`, `controlsHeight`, `mood: StageMood`, `isHero`,
-  `cast` (title, a lord, or a duel), `open()` (begins a match: the camera comes down), `isResting` (all still behind Pause, at 45 % of the light).
+  `hero: HeroFrame` (centre of the soldier, half the soldier's height, both as shares of the view, and phase; glides when set), `onPlace`, `onTarget`, `onMiss` (a tap that sends nobody, and why), `pressedSquare` (where a finger aims), `insets` (what the bars cover), `mood: StageMood`, `isHero`,
+  `cast` (title, a lord, or a duel), `open()` (begins a match: the camera comes down), `road: RoadScene?` (the map of the Night) and `dive(to:)`, `isResting` (all still behind Pause, at 45 % of the light).
 - `StageMood` (plain Swift, in `Dots/Rules/`): the numbers behind `mood`, `mood2` and `sun`, one for each Keeper.
 - `Theme` holds every colour, font and control style.

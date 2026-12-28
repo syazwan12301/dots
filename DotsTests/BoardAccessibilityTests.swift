@@ -282,6 +282,26 @@ struct BoardAccessibilityTests {
         #expect(idle.usableSkills(at: at(-1, 0)).isEmpty)
     }
 
+    @Test func cloneAsksForAFighterUnderIvaunsOath() {
+        let rows = [".....", ".B...", ".....", "...B.", "....."]
+        let sworn = makeBoard(rows, skills: [.clone], oaths: [.black: [.ivaun]])
+        let speech = BoardSpeech(board: sworn, names: solo)
+        #expect(speech.usableSkills(at: at(-1, -1)) == [.clone])
+        #expect(speech.usableSkills(at: at(1, 1)) == [.clone])
+        #expect(speech.usableSkills(at: at(0, 0)).isEmpty)
+        let choosing = BoardSpeech(board: sworn, names: solo, selectedSkill: .clone)
+        #expect(choosing.announcement(from: speech) == "Clone, 2 places to use it.")
+        #expect(choosing.value(for: at(-1, -1)) == "Clone can be used here")
+        var after = sworn
+        let isUsed = after.use(.clone, at: at(-1, -1))
+        #expect(isUsed)
+        #expect(change(sworn, after, solo) == "You used Clone, 4 new fighters. Now send your fighter.")
+
+        // Without the oath it works around the last fighter, from its seal alone.
+        let plain = makeBoard(rows, skills: [.clone])
+        #expect(BoardSpeech(board: plain, names: solo).usableSkills(at: at(-1, -1)).isEmpty)
+    }
+
     @Test func waitingAndTakenSquaresAreRefused() {
         let board = makeBoard([".....", ".....", "..B..", ".....", "....."], first: .red)
         let waiting = BoardSpeech(board: board, names: solo, acceptsMoves: false)

@@ -51,11 +51,12 @@ jobs:
 
       # Always, even for an IPA alone: nobody should get an app that can't be touched.
       - name: Play with real touches
-        timeout-minutes: 12
+        timeout-minutes: 20
         run: |
           set -o pipefail
           TEST_RUNNER_SNAPSHOT_DIR="$RUNNER_TEMP/shots" xcodebuild test \
-            -project Dots.xcodeproj -scheme Dots -only-testing:DotsUITests -destination "id=$REGULAR" \
+            -project Dots.xcodeproj -scheme Dots -only-testing:DotsUITests \
+            -destination "id=$REGULAR" -destination "id=$IPAD" \
             -derivedDataPath build -resultBundlePath "$RUNNER_TEMP/touches.xcresult" CODE_SIGN_IDENTITY=-
 
       # "[ipa only]" in the commit message skips these: a few minutes instead of 15.

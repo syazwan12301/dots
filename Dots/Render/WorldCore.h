@@ -1099,8 +1099,10 @@ FN float4 shadeUnit(UnitPoint p, SURFACE_ARGS) {
             float split = veins(p.local * 1.5 + 3.0);
             split *= split * (0.40 + 0.75 * flow) * (0.25 + 0.75 * near);
             // His face stays whole, so that two eyes look up and not a web of cracks.
-            split *= 0.12 + 0.88 * smoothstep(0.55, 1.25, length(fromHead));
-            heat = mix(heat * 0.12, max(heat * mix(1.25, 4.6, smoothstep(1.15, 0.65, length(fromHead))), split) * breath, bright);
+            float face = smoothstep(0.62, 0.67, p.local.y) * smoothstep(0.23, 0.17, abs(p.local.x));
+            float eyes = smoothstep(0.75, 0.78, p.local.y) * smoothstep(0.19, 0.15, abs(p.local.x));
+            split *= 1.0 - 0.90 * face;
+            heat = mix(heat * 0.12, max(mix(min(heat, 0.66), 5.5 * heat, eyes), min(split, 0.62)) * breath, bright);
             // His own fire blinds: around it the hide falls dark.
             s.albedo *= 1.0 - 0.72 * bright * near;
             s.front *= 1.0 - 0.60 * bright * near;

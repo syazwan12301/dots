@@ -481,7 +481,7 @@ final class Feedback {
 
 extension Field.Place {
     /// What is heard around the field when nobody moves.
-    var ambience: String {
+    nonisolated var ambience: String {
         switch self {
         case .span: "ambience-fog"
         case .lake: "ambience-lake"

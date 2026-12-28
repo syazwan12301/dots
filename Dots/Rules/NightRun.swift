@@ -337,7 +337,7 @@ nonisolated extension NightRun {
         var skills = trial.keeperSkills
         if level >= 2 {
             var chance = chance(3)
-            skills += Skill.allCases.filter { !skills.contains($0) }.shuffled(using: &chance).prefix(2)
+            skills += Skill.allCases.filter { !skills.contains($0) }.shuffled(using: &chance).prefix(1)
         }
         return Road(
             field: trial.field, encounter: .lord, trial: trial.id,
