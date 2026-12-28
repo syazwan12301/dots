@@ -53,7 +53,8 @@ struct GameViewTests {
         var hasShownFullHands = false
         for step in 0..<NightRun.giantStep {
             let battle = try #require(flow.battle())
-            #expect((battle.options.encounter == .giant) == (step == NightRun.giantStep - 1))
+            // He only comes once all nine lords have fallen.
+            #expect(battle.options.encounter != .giant)
             try finishBattle(of: flow, wonBy: .black)
             guard case .gifts(let gifts) = flow.run?.phase else { continue }
             if step == 0 { try await showNight(flow, named: "2 night gifts") }
@@ -210,7 +211,7 @@ struct GameViewTests {
     /// One ring more wins, and the giant under the ice knows it.
     @Test func theLakeAtMatchPointAppears() async throws {
         let field = Field.named(.lake)
-        var options = nightOptions(target: Board.fallenValue + 1)
+        var options = nightOptions(target: Board.fallenValue + 2)
         options.field = .lake
         let model = GameModel(options: options)
         if field.fallen.isEmpty {
@@ -256,6 +257,23 @@ struct GameViewTests {
             let idle = field(of: model).filter { !kept.contains($0) && ($0.column + $0.row).isMultiple(of: 2) }
             model.place(at: try #require(idle.first))
         }
+    }
+
+    /// The next match appears before the last one has gone, on the same stage.
+    @Test func theNextMatchStillHearsMissedTaps() async throws {
+        let stage = BoardStage()
+        func view(_ model: GameModel) -> some View {
+            GameView(model: model, stage: stage, onSettings: {}, onExit: {}).id(ObjectIdentifier(model))
+        }
+        let models = [GameModel(options: MatchOptions(opponent: .friend)), GameModel(options: MatchOptions(opponent: .friend))]
+        let controller = UIHostingController(rootView: view(models[0]))
+        let window = try window(showing: controller)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(stage.onMiss != nil)
+        controller.rootView = view(models[1])
+        try await Task.sleep(for: .milliseconds(800))
+        #expect(stage.onMiss != nil)
+        withExtendedLifetime(window) {}
     }
 
     @Test func pauseAppears() async throws {
@@ -366,17 +384,17 @@ struct GameViewTests {
         let model = GameModel(options: MatchOptions(opponent: .friend, target: 50, skills: [.twist, .bomb, .wall], cooldowns: [:]))
         play([(0, -1), (1, -1), (0, 1), (-2, 3)], on: model)
         model.use(.wall, at: Point(column: -1, row: 0))
-        play([(3, -3)], on: model)
+        play([(3, -3), (-2, 2)], on: model)
         try await showMatch(model, named: "9 skills after twist") {
             model.use(.twist, at: Point(column: 0, row: 0))
         }
         #expect(model.board.dot(at: Point(column: 1, row: 0)) == .black)
         #expect(model.board.walls == [Point(column: 0, row: -1)])
-        play([(3, -4)], on: model)
+        play([(3, -4), (-3, 1)], on: model)
         try await showMatch(model, named: "9 skills after bomb") {
             model.use(.bomb, at: Point(column: 1, row: 1))
         }
-        #expect(model.board.dots.count == 4)
+        #expect(model.board.dots.count == 6)
     }
 
     @Test func targetsAreMarked() async throws {

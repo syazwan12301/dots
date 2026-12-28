@@ -146,8 +146,8 @@ private struct DuskView: View {
 
     /// What each level adds to the one before, from the second on.
     private static let additions: [LocalizedStringKey] = [
-        "Every lord brings one more skill.", "Only two banners stand.",
-        "The Brood moves first.", "After one watch, the Brood reads far ahead."
+        "Lords bring one more skill, the last lord two.", "The night begins with two banners.",
+        "The Brood moves first.", "In the last watch, the Brood reads far ahead."
     ]
 
     var body: some View {
@@ -358,6 +358,8 @@ private struct RoadView: View {
                 terms
                     .font(.ui(.callout, weight: .semibold))
                     .foregroundStyle(Theme.bone)
+                if road.encounter == .giant { Text("Only the Brood can win on points, at \(road.target).") }
+                if let oath = road.oath { OathLine(oath: oath) }
                 if road.giftCount > 0 { Text(road.promise) }
                 if let lord = run.lord, trial == nil, road.encounter != .giant {
                     Text("\(lord.keeper), \(lord.epithet), ends this watch")

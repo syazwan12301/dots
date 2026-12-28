@@ -212,6 +212,8 @@ private nonisolated struct WrittenRules {
     private var cooldowns: [Player: [Skill: Int]] = [.black: [:], .red: [:]]
     private var hasUsedSkill = false
     private var hasPlacedDot = false
+    /// Whether anyone has moved yet. Before that, nobody can use a skill.
+    private var hasBegun = false
     private var spentOaths: [Player: Set<Oath>] = [.black: [], .red: []]
     /// Who has closed a ring since the skill was used.
     private var closers: Set<Player> = []
@@ -224,8 +226,10 @@ private nonisolated struct WrittenRules {
         giant = options.encounter == .giant ? field.summit : []
         skills = [.black: options.skills, .red: options.redSkills ?? options.skills]
         oaths = [.black: options.oaths, .red: options.redOaths]
-        // Skills begin half cooled.
-        for (player, skills) in skills { for skill in skills { cooldowns[player]?[skill] = skill.cooldown / 2 } }
+        // Skills begin half cooled, and those of the second player two turns further along.
+        for (player, skills) in skills {
+            for skill in skills { cooldowns[player]?[skill] = max(0, skill.cooldown / 2 - (player == first ? 0 : 2)) }
+        }
     }
 
     // MARK: Reading the field
@@ -405,6 +409,7 @@ private nonisolated struct WrittenRules {
         let player = current
         dots[point] = player
         lastDots[player] = point
+        hasBegun = true
         // All the dots of one turn count as one.
         if !hasPlacedDot { cooldowns[player] = cooldowns[player]?.mapValues { max(0, $0 - 1) } }
         hasPlacedDot = true
@@ -419,14 +424,14 @@ private nonisolated struct WrittenRules {
         dotsLeft = 1
         hasUsedSkill = false
         hasPlacedDot = false
-        if has(.lastStand, current), !isSpent(.lastStand, current), score(for: current.opponent) == target - 1 {
+        if has(.lastStand, current), !isSpent(.lastStand, current), score(for: current.opponent) >= target - 2 {
             spentOaths[current]?.insert(.lastStand)
             dotsLeft = 2
         }
     }
 
     func canUse(_ skill: Skill) -> Bool {
-        winner == nil && !hasUsedSkill && !hasPlacedDot && skills[current]?.contains(skill) == true
+        winner == nil && hasBegun && !hasUsedSkill && !hasPlacedDot && skills[current]?.contains(skill) == true
             && movesLeft(for: skill, of: current) == 0
     }
 

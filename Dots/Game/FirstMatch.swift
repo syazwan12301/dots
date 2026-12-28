@@ -61,6 +61,8 @@ struct FirstMatch: Equatable {
 
     static let skill = Skill.devour
     nonisolated static let field = Field.named(.span)
+    /// Where the first soldier is asked to go. Any square of `scenes` will do.
+    nonisolated static let suggestion = Point(column: 0, row: 0)
 
     /// The squares the first soldier can go to, and the scene each leads to.
     nonisolated static let scenes: [Point: Scene] = {
@@ -141,7 +143,7 @@ struct FirstMatch: Equatable {
         switch step {
         case .first:
             // One is enough, unless the player is after another.
-            needsLight ? Set(Self.scenes.keys) : [Point(column: 0, row: 0)]
+            needsLight ? Set(Self.scenes.keys) : [Self.suggestion]
         case .join, .around, .close:
             // Every soldier of the ring touches the ones beside them, so any order works.
             Set(circle.filter { square in

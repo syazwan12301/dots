@@ -133,7 +133,7 @@ nonisolated struct NightRun: Equatable, Sendable {
         self.level = min(max(level, Self.levels.lowerBound), Self.levels.upperBound)
         self.fallenLords = fallenLords
         self.knownOaths = knownOaths.union(Self.openOaths).union(fallenLords.compactMap(Self.oath(of:)))
-        banners = self.level >= 3 ? 2 : Self.mostBanners
+        banners = self.level >= 4 ? 2 : Self.mostBanners
 
         // Someone new each night, until all have been met.
         var chance = SeededRandom(seed: seed)
@@ -321,12 +321,15 @@ nonisolated extension NightRun {
             [.clash, [.clash, .outnumbered, .outnumbered, .storm, .storm].randomElement(using: &chance) ?? .clash]
                 .shuffled(using: &chance)
         }
-        let kinds = [Gift.Kind.skill, .oath].shuffled(using: &chance)
+        let counts = encounters.map { $0 == .clash ? 3 : 5 }
+        // One road leads to oaths, if there are enough for it.
+        let usable = usableOaths.count
+        let oathRoad = [0, 1].shuffled(using: &chance).first { Self.canPromiseOaths(counts[$0], of: usable) }
         return (0..<2).map { index in
             let encounter = encounters[index]
             return Road(
                 field: fields[index], encounter: encounter, trial: nil,
-                gift: kinds[index], giftCount: encounter == .clash ? 3 : 5,
+                gift: index == oathRoad ? .oath : .skill, giftCount: counts[index],
                 target: 5, level: broodLevel,
                 skills: Array(Skill.allCases.shuffled(using: &chance).prefix(watch)), oath: nil,
                 opening: encounter == .outnumbered ? Self.monsters(on: fields[index], using: &chance) : [:])
@@ -337,27 +340,39 @@ nonisolated extension NightRun {
         var skills = trial.keeperSkills
         if level >= 2 {
             var chance = chance(3)
-            skills += Skill.allCases.filter { !skills.contains($0) }.shuffled(using: &chance).prefix(watch == 2 ? 2 : 1)
+            skills += Skill.allCases.filter { !skills.contains($0) }.shuffled(using: &chance).prefix(1)
         }
+        let oath = Self.oath(of: trial.id)
+        // His own counts as known, so that the promise stays the same once he has fallen.
+        let usable = usableOaths.union([oath].compactMap(\.self).filter(isUsable)).count
+        let giftCount = step == Self.giantStep - 1 && !endsWithGiant ? 0 : 3
         return Road(
             field: trial.field, encounter: .lord, trial: trial.id,
-            gift: .oath, giftCount: step == Self.giantStep - 1 && !endsWithGiant ? 0 : 3,
-            target: trial.target, level: broodLevel, skills: skills, oath: Self.oath(of: trial.id), opening: [:])
+            gift: Self.canPromiseOaths(giftCount, of: usable) ? .oath : .skill, giftCount: giftCount,
+            target: trial.target, level: broodLevel, skills: skills, oath: oath, opening: [:])
     }
+
+    /// Whether the player could carry this oath, awake, from now on.
+    private func isUsable(_ oath: Oath) -> Bool { !oaths.contains(oath) && isAwake(oath) }
+
+    private var usableOaths: Set<Oath> { knownOaths.filter(isUsable) }
+
+    /// Whether most of the gifts can be oaths.
+    private static func canPromiseOaths(_ giftCount: Int, of usable: Int) -> Bool { usable * 2 > giftCount }
 
     private var giantRoad: Road {
         Road(
             field: .hill, encounter: .giant, trial: nil, gift: .skill, giftCount: 0,
-            target: 5, level: broodLevel, skills: [], oath: nil, opening: [:])
+            target: 5, level: .master, skills: [], oath: nil, opening: [:])
     }
 
-    /// How well the Brood fights now. The giant is hard enough without a master's eye.
+    /// How well the Brood fights now. Only the first two nights begin gently, and on the
+    /// second their first lord is no longer gentle.
     private var broodLevel: ComputerPlayer.Level {
-        if level >= 5, watch == 2 { return .master }
         switch watch {
-        case 0: return .easy
-        case 1: return .hard
-        default: return step == Self.giantStep - 1 ? .master : .hard
+        case 0: level >= 3 || (level == 2 && step == 2) ? .hard : .easy
+        case 1: .hard
+        default: level >= 5 || step == Self.giantStep - 1 ? .master : .hard
         }
     }
 
@@ -376,7 +391,7 @@ nonisolated extension NightRun {
         let trial = Trial.all.first { $0.id == road.trial }
         let isLordly = road.encounter == .lord || road.encounter == .giant
         var options = MatchOptions(opponent: .computer, level: road.level, target: road.target)
-        options.first = level >= 4 ? .red : trial?.first ?? .black
+        options.first = level >= 5 ? .red : trial?.first ?? .black
         options.skills = skills
         options.redSkills = road.skills
         options.turnLimit = road.encounter == .storm ? MatchOptions.frenzyLimit : trial?.turnLimit
@@ -400,8 +415,7 @@ nonisolated extension NightRun {
     private func gifts(after road: Road) -> [Gift] {
         var chance = chance(4)
         let newSkills = Skill.allCases.filter { !skills.contains($0) }.shuffled(using: &chance).map(Gift.skill)
-        var known = Oath.allCases.filter { knownOaths.contains($0) && !oaths.contains($0) && isAwake($0) }
-            .shuffled(using: &chance)
+        var known = Oath.allCases.filter(usableOaths.contains).shuffled(using: &chance)
         if let own = road.oath, let index = known.firstIndex(of: own) { known.swapAt(0, index) }
         let newOaths = known.map(Gift.oath)
 
@@ -418,7 +432,7 @@ nonisolated extension NightRun {
 /// Only the answers are saved. The offers follow from them and the seed.
 nonisolated extension NightRun: Codable {
     /// Raise this when the same seed would make other offers.
-    static let version = 1
+    static let version = 2
 
     private enum CodingKeys: String, CodingKey {
         case version, seed, level, step, banners, skills, oaths, cooldowns, history, lords, knownOaths, fallenLords

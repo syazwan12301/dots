@@ -59,7 +59,7 @@ extension Road {
         case .clash, .lord: "First to \(target)"
         case .outnumbered: "Two monsters are there already"
         case .storm: "Two seconds a move"
-        case .giant: "Close one ring around him"
+        case .giant: "Close one ring around him before the field is full."
         }
     }
 

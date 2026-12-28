@@ -45,4 +45,21 @@ struct MissedTapTests {
         #expect(times.hit + ResultBeat.pause + ResultBeat.buttons - BoardTiming.fall <= 1.3)
         #expect(ResultBeat.quietPause + ResultBeat.buttons <= 1.2)
     }
+
+    /// The lord's skill is ready, but a tap on its seal must not use it for him.
+    @MainActor @Test(arguments: Trial.all)
+    func aSealDoesNothingOnTheOthersTurn(trial: Trial) {
+        var options = MatchOptions(trial: trial, skills: Skill.allCases)
+        options.first = .red
+        let model = GameModel(options: options)
+        #expect(model.isComputerTurn)
+        for skill in Skill.allCases {
+            model.select(skill)
+            model.use(skill, at: Point(column: 0, row: 0))
+            model.use(skill)
+        }
+        #expect(model.selectedSkill == nil)
+        #expect(model.recentSkill == nil)
+        #expect(model.record.actions.isEmpty)
+    }
 }

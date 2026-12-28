@@ -52,6 +52,34 @@ final class TouchTests: XCTestCase {
         save(app, named: "0 touch 3 close")
     }
 
+    /// Nothing may lie over the field: ten rows are the most there are.
+    @MainActor func testTheTallestFieldFitsBetweenTheBars() throws {
+        continueAfterFailure = false
+        let app = launch()
+        beginDuel(against: "A friend", first: "Vigil", on: "The Causeway", in: app)
+        save(app, named: "0 touch 9 tallest field")
+
+        let far = square(1, 3, in: app).frame, near = square(10, 3, in: app).frame
+        XCTAssertGreaterThan(far.height, 0, "The far row isn't on the screen")
+        for name in ["Vigil", "Brood"] {
+            let score = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label == %@ AND value BEGINSWITH '0'", name)).firstMatch
+            XCTAssert(score.exists, "There is no score for \(name)")
+            XCTAssertGreaterThanOrEqual(far.minY, score.frame.maxY, "The far row lies under the score")
+        }
+        for title in ["Pause", "Clone"] {
+            let button = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+            XCTAssert(button.exists, "There is no button for \(title)")
+            XCTAssertLessThanOrEqual(near.maxY, button.frame.minY, "The near row lies under \(title)")
+        }
+
+        middle(of: square(1, 1, in: app)).tap()
+        XCTAssert(square(1, 1, holding: "fighter", in: app).waitForExistence(timeout: 10), "The far corner can't be tapped")
+        XCTAssert(side("Brood", in: app).waitForExistence(timeout: 10))
+        middle(of: square(10, 5, in: app)).tap()
+        XCTAssert(square(10, 5, holding: "fighter", in: app).waitForExistence(timeout: 10), "The near corner can't be tapped")
+    }
+
     /// From the first tap to the result and on to the next match.
     @MainActor func testAShortMatchCanBePlayedToItsEnd() throws {
         continueAfterFailure = false
@@ -177,13 +205,14 @@ final class TouchTests: XCTestCase {
             .matching(NSPredicate(format: "label == %@ AND value CONTAINS 'to move'", name)).firstMatch
     }
 
-    /// Opens Duel, chooses and begins on the Broken Span. Returns when the board asks for its first tap.
+    /// Opens Duel, chooses and begins. Returns when the board asks for its first tap.
     @MainActor private func beginDuel(
-        against opponent: String, first: String, score: String = "Standard", in app: XCUIApplication
+        against opponent: String, first: String, on field: String = "The Broken Span", score: String = "Standard",
+        in app: XCUIApplication
     ) {
         let begin = app.buttons["Begin"]
         press("Duel", in: app, until: begin)
-        for choice in [opponent, "The Broken Span", score, "Calm", first] {
+        for choice in [opponent, field, score, "Calm", first] {
             let button = app.buttons[choice]
             XCTAssert(button.waitForExistence(timeout: 5), "\(choice) can't be chosen")
             button.tap()

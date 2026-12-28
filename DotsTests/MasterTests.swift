@@ -75,6 +75,10 @@ struct MasterTests {
                 }
             }
             #expect(distances(on: compact) == distances(on: try #require(SearchBoard(board))))
+            // A ring it believes to be one dot away really is, also along the edge.
+            for prey in compact.prey where prey.distance == 1 && !board.isFinished {
+                prey.forEachMissing { #expect(compact.closesLoop(at: $0, for: 1 - prey.owner)) }
+            }
         }
         #expect(board.ending != nil)
     }

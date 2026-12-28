@@ -244,14 +244,21 @@ struct ResultView: View {
 
     /// How this battle of the Night went.
     private var battle: LocalizedStringKey {
+        if !model.board.colossus.isEmpty { return giantBattle }
         if case .fullField(let isLevel) = ending { return fullField(isLevel: isLevel) }
         if winner == .red {
             return model.board.score(for: .black) == model.options.target - 1
                 ? "You were one point short." : "The field is lost."
         }
-        if !model.board.colossus.isEmpty { return "The night is over." }
         if let trial = model.options.trial { return "\(trial.keeper) has fallen." }
         return "The way is open."
+    }
+
+    /// Only a ring round the giant beats him, so the player's own points explain nothing here.
+    private var giantBattle: LocalizedStringKey {
+        guard winner == .red else { return "The night is over." }
+        if case .fullField = ending { return "No square is left. The giant still stands." }
+        return "The Brood has its \(model.options.target) points. The giant still stands."
     }
 
     /// What it means for the banners and the fallen.

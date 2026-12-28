@@ -237,6 +237,19 @@ struct OathSeal: View {
     }
 }
 
+/// What a lord has sworn to, in one sentence. Without it his rings look like a mistake.
+struct OathLine: View {
+    let oath: Oath
+
+    var body: some View {
+        Text("\(Text(oath.title).fontWeight(.semibold).foregroundStyle(Theme.corona)): \(Text(oath.summary))")
+            .font(.ui(.subheadline))
+            .foregroundStyle(Theme.bone.opacity(0.88))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 /// Everything the player carries through the night.
 struct PackView: View {
     let run: NightRun

@@ -222,6 +222,10 @@ final class BoardStage {
     @ObservationIgnored private var movingLinks: Set<Point> = []
     @ObservationIgnored private var hasSmallTargets = false
     @ObservationIgnored private var press: Press?
+    /// Whether a finger is down, and whether it no longer counts, because the board has changed
+    /// under it. What it was about to do was meant for another moment, or another player.
+    @ObservationIgnored private var isTouched = false
+    @ObservationIgnored private var isTouchVoid = false
     /// What sending the fighter under the finger would do.
     @ObservationIgnored private var foresight: (point: Point, move: MovePreview)?
     /// Whether the finger that is down has been on the field.
@@ -248,6 +252,8 @@ final class BoardStage {
     @ObservationIgnored private var player = EffectPlayer()
     @ObservationIgnored private var frame = EffectPlayer.Frame()
     /// A skill whose change to the board comes with the next `show`.
+    /// Whether the next board is an older one.
+    @ObservationIgnored private var isTakingBack = false
     @ObservationIgnored private var announced: Spell?
     /// A skill on its way to its blow, and the board as it still shows.
     @ObservationIgnored private var blow: (spell: Spell, old: Board, time: Double)?
@@ -324,15 +330,25 @@ final class BoardStage {
 
     func show(_ board: Board, acceptsMoves: Bool) {
         // Whatever still waits for its blow shows at once when the next thing happens.
-        if board != self.board { strike() }
-        let old = self.board
+        if board != self.board, !isTakingBack { strike() }
+        var old = self.board
         guard board != old || acceptsMoves != self.acceptsMoves else { return }
         self.acceptsMoves = acceptsMoves
         self.board = board
         defer { onChange?() }
         guard board != old else { return }
         liftPress()
+        if isTouched {
+            pressedSquare = nil
+            isTouchVoid = true
+        }
         if board.field != old.field { enterField() }
+        if isTakingBack, let blow {
+            // Taken back before it struck, so nobody ever sees it.
+            player.callOff(startedAt: blow.time - BoardTiming.cast)
+            old = blow.old
+            self.blow = nil
+        }
 
         var spell = announced
         announced = nil
@@ -351,6 +367,13 @@ final class BoardStage {
         announced = Spell(skill: skill, player: player, target: target)
     }
 
+    /// Call before `show(_:acceptsMoves:)` with the board as it was before a move or a skill that
+    /// is taken back. A skill leaves the last move alone, so the boards don't tell.
+    func takeBack() {
+        announced = nil
+        isTakingBack = true
+    }
+
     /// The blow of the skill that is under way.
     private func strike() {
         guard let blow else { return }
@@ -364,16 +387,17 @@ final class BoardStage {
         // A position that was already there when the stage first sees it just appears.
         let isAnimated = !old.dots.isEmpty || board.dots.count <= 1
 
-        // Taking a move back returns to a last move that was already on the board.
-        let isUndo = spell == nil && board.lastMove != old.lastMove
+        // A replay goes back without a word, to a last move that was already on the board.
+        let isUndo = isTakingBack || spell == nil && board.lastMove != old.lastMove
             && (board.lastMove.map { old.dot(at: $0) != nil } ?? true)
+        isTakingBack = false
         if spell?.skill == .twist, let center = spell?.target { turn(around: center) }
         let isMove = !isUndo && board.lastMove != old.lastMove && spell == nil
         if isMove { player.cut(at: clock) }
 
-        let prisoners = board.dots.keys.filter { board.isCaptured($0) && !old.isCaptured($0) }
+        let prisoners = isUndo ? [] : board.dots.keys.filter { board.isCaptured($0) && !old.isCaptured($0) }
         let gained = isUndo ? [] : board.captures.filter { !old.captures.contains($0) }
-        let hit = isUndo || prisoners.isEmpty ? 0 : BoardTiming.capture(stones: prisoners.count).hit
+        let hit = prisoners.isEmpty ? 0 : BoardTiming.capture(stones: prisoners.count).hit
         let outlines = board.captures.map { CaptureOutline($0, on: board.field) }
         ending = WinningShot(board: board, canTurn: !reducesMotion)
         endLight.go(to: ending == nil ? 0 : 1, at: clock + (ending == nil ? 0 : hit + 0.2), over: 0.8)
@@ -1526,7 +1550,8 @@ final class BoardStage {
         let open = road.islands.filter { $0.state == .open }
         guard !open.isEmpty else { return }
         let isWide = MenuLayout(size: CGSize(width: size.x, height: size.y)).isWide
-        let low = isWide ? SIMD2(size.x * 0.05, size.y * 0.16) : SIMD2(16, size.y * 0.15)
+        // On a phone the lord who ends the watch would stand behind the title any higher up.
+        let low = isWide ? SIMD2(size.x * 0.05, size.y * 0.16) : SIMD2(16, size.y * 0.24)
         let high = isWide ? SIMD2(size.x * 0.52, size.y * 0.78) : SIMD2(size.x - 16, size.y * 0.55)
         map.overlook(in: (low, high), over: max(duration, 0.01)) { sight in
             open.flatMap { RoadScene.outline(of: $0, in: sight) }
@@ -1675,6 +1700,7 @@ final class BoardStage {
 
     /// A finger is down here: show what lifting it would do.
     func pressBegan(at spot: SIMD2<Double>) {
+        (isTouched, isTouchVoid) = (true, false)
         guard isTouchable else { return }
         hasAimed = false
         // The squares stay under the finger from now on.
@@ -1684,7 +1710,7 @@ final class BoardStage {
 
     /// The finger slides. The fighter follows from square to square.
     func pressMoved(to spot: SIMD2<Double>) {
-        guard isTouchable, camera.isHeld else { return }
+        guard isTouchable, camera.isHeld, !isTouchVoid else { return }
         aim(at: spot)
     }
 
@@ -1711,6 +1737,7 @@ final class BoardStage {
         press?.letGo(at: clock)
         pressedSquare = nil
         camera.isHeld = false
+        isTouched = false
     }
 
     /// Takes away whatever a finger has shown.
@@ -1735,6 +1762,7 @@ final class BoardStage {
 
     /// The finger lifted here, so that is the choice.
     func tap(at spot: SIMD2<Double>) {
+        guard !isTouchVoid else { return pressEnded() }
         let choice = choice(at: spot)
         let square = square(at: spot)
         let isRetreat = hasAimed && square == nil
@@ -1749,13 +1777,16 @@ final class BoardStage {
         }
     }
 
-    /// Does what a tap on a square does.
+    /// Does what a tap on a square does. A touch only comes here with a square that can be chosen,
+    /// VoiceOver with any free one.
     func choose(_ point: Point) {
         guard acceptsMoves, isTouchable, !board.isFinished else { return }
         if targets.isEmpty {
             if board.isLegal(point) { onPlace?(point) }
         } else if targets.contains(point) {
             onTarget?(point)
+        } else {
+            onMiss?(point)
         }
     }
 
@@ -2100,8 +2131,7 @@ private extension BoardStage {
         uniforms.place4 = SIMD4(look.below, 0)
         uniforms.place5 = SIMD4(look.smoke, look.air.rawValue)
         if showsRoad {
-            let middle = road?.island(road?.focus).map(RoadScene.spot(of:)) ?? .zero
-            uniforms.place6 = SIMD4(Float(middle.x), Float(middle.y), 3, 4)
+            uniforms.place6 = road?.clearing ?? .zero
             return
         }
         let box = camera.field

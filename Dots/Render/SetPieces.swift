@@ -54,7 +54,7 @@ nonisolated enum SetPieces {
     private static func spots(of field: Field) -> [Spot] {
         switch field.id {
         case .span: [
-            Spot(ruin: .pier, x: -1.9, z: -7.4, y: -0.75, turn: 4), Spot(ruin: .standard, x: -2.7, z: -7.6, y: -0.4, turn: 20, scale: 0.42),
+            Spot(ruin: .pier, x: -1.9, z: -7.4, y: -1.75, turn: 4), Spot(ruin: .standard, x: -2.7, z: -7.6, y: -1.4, turn: 20, scale: 0.42),
             Spot(ruin: .pier, x: 1.9, z: -9.8, y: -1.6, turn: -6), Spot(ruin: .gate, x: 1.9, z: -10, y: -1.2, turn: -6, scale: 0.55),
         ]
         case .lake: [
@@ -81,7 +81,7 @@ nonisolated enum SetPieces {
         let three = [SIMD2(-0.5, -0.5), SIMD2(0.5, -0.5), SIMD2(-0.5, 0.5)]
         switch place {
         case .span: return [
-            Islet(x: -1.9, z: -7.4, y: -0.4, turn: 4, squares: [
+            Islet(x: -1.9, z: -7.4, y: -1.4, turn: 4, squares: [
                 SIMD2(-1, -0.5), SIMD2(0, -0.5), SIMD2(1, -0.5), SIMD2(-1, 0.5), SIMD2(0, 0.5), SIMD2(1, 0.5),
             ]),
             Islet(x: 1.9, z: -9.8, y: -1.25, turn: -6, squares: [

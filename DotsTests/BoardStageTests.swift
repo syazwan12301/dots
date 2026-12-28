@@ -497,6 +497,43 @@ struct BoardStageTests {
         #expect(placed.count == 1 && missed.isEmpty)
     }
 
+    /// In a duel against the clock the other side may be next by the time the finger lifts.
+    @Test func aTouchEndsWhenTheBoardChangesUnderIt() {
+        let (stage, start) = makeStage(on: .span)
+        var board = start
+        var (placed, missed): ([Point], Int) = ([], 0)
+        stage.onPlace = { placed.append($0) }
+        stage.onMiss = { _ in missed += 1 }
+        stage.pressBegan(at: spot(1, 1, on: stage))
+        board.pass()
+        stage.show(board, acceptsMoves: true)
+        #expect(stage.pressedSquare == nil)
+        stage.pressMoved(to: spot(0, 1, on: stage))
+        #expect(stage.pressedSquare == nil)
+        stage.tap(at: spot(0, 1, on: stage))
+        #expect(placed.isEmpty && missed == 0)
+        // The next touch counts again.
+        stage.pressBegan(at: spot(0, 1, on: stage))
+        stage.tap(at: spot(0, 1, on: stage))
+        #expect(placed == [Point(column: 0, row: 1)])
+    }
+
+    /// VoiceOver can choose any free square, a touch only one that is marked.
+    @Test func anUnmarkedSquareIsRefusedOnce() {
+        let (stage, _) = makeStage(on: .span)
+        var (chosen, missed): ([Point], [Point?]) = ([], [])
+        stage.onTarget = { chosen.append($0) }
+        stage.onMiss = { missed.append($0) }
+        stage.showTargets([Point(column: 0, row: 0)])
+        stage.choose(Point(column: 1, row: 1))
+        #expect(missed == [Point(column: 1, row: 1)])
+        stage.pressBegan(at: spot(1, 1, on: stage))
+        stage.tap(at: spot(1, 1, on: stage))
+        #expect(missed.count == 2 && chosen.isEmpty)
+        stage.choose(Point(column: 0, row: 0))
+        #expect(missed.count == 2 && chosen.count == 1)
+    }
+
     @Test func aSquareStaysUnderTheFingerWhileARingCloses() {
         var (stage, board) = makeStage(on: .span)
         play(Array(capture.dropLast(2)), on: &board, stage: stage)
@@ -727,6 +764,34 @@ struct BoardStageTests {
         #expect(stage.maps.ground.allSatisfy { $0 == .zero })
         #expect(stage.maps.cellA.filter { $0 != .zero }.count == 6)
         #expect(cell(0, 0, on: stage).a == SIMD4(2, 1, 0, 0))
+    }
+
+    /// A bomb opens a ring and is taken back, after its blow or before it. The ring is simply there again.
+    @Test(arguments: [0.1, 2])
+    func takingBackASkillIsNoNewCapture(wait: Double) throws {
+        let stage = makeStage()
+        var board = Board(target: 5, skills: [.bomb])
+        play(capture, on: &board, stage: stage)
+        run(stage, for: 6)
+        let before = board
+        #expect(!before.captures.isEmpty)
+        let used = board.use(.bomb, at: Point(column: 2, row: 0))
+        try #require(used && board.captures.isEmpty)
+        #expect(board.lastMove == before.lastMove)
+        stage.use(.bomb, by: before.current, at: Point(column: 2, row: 0))
+        stage.show(board, acceptsMoves: true)
+        run(stage, for: wait)
+        stage.takeBack()
+        stage.show(before, acceptsMoves: true)
+        run(stage, for: 0.6)
+        let light = light(on: stage)
+        #expect(light.capture.w < 0, "no new ring")
+        #expect(!stage.effects(quality: 2).draws.contains { $0.instances > 0 } || wait > 1, "a skill that never struck")
+        stage.finishMovements()
+        for (point, player) in before.dots {
+            let state = cell(point.column, point.row, on: stage).a
+            #expect(state.x == (player == .black ? 1 : 2) && state.z == (before.isCaptured(point) ? 1 : 0))
+        }
     }
 
     /// After any mix of moves, skills and frames, the maps show exactly the board.
@@ -1146,8 +1211,23 @@ struct BoardStageTests {
         let stage = roadStage()
         let looks = Set(stage.units().filter { $0.instance.look.x == 4 }.map { SIMD2($0.instance.look.z, $0.instance.look.w) })
         // Span and lake, here, open and ahead, and the stepping stones between them.
-        #expect(looks.isSuperset(of: [SIMD2(2, 1), SIMD2(1, 0.75), SIMD2(2, 0.75), SIMD2(2, 0), .zero]))
+        #expect(looks.isSuperset(of: [SIMD2(2, 1), SIMD2(1, 1), SIMD2(2, 0.4), SIMD2(2, 0), .zero]))
         #expect(stage.effects(quality: 2).draws.isEmpty)
+    }
+
+    /// The lord who ends the watch stands clear of the smoke, and those after him don't.
+    @Test func theSmokeOpensUpToTheNextLord() {
+        let road = RoadScene(
+            islands: [
+                island(99, step: -1, .here), island(0, step: 0, lane: -1, .open), island(1, step: 0, lane: 1, .open),
+                island(201, step: 1, .ahead), island(202, step: 2, .ahead, trial: 1), island(205, step: 5, .ahead, trial: 2),
+            ], focus: 0)
+        func isClear(_ island: RoadIsland) -> Bool {
+            let spot = RoadScene.spot(of: island)
+            return abs(spot.x - Double(road.clearing.x)) < Double(road.clearing.z)
+                && abs(spot.y - Double(road.clearing.y)) < Double(road.clearing.w)
+        }
+        #expect(road.islands.map(isClear) == [true, true, true, true, true, false])
     }
 
     /// The last picture of the way down is the first one of the match.

@@ -17,7 +17,8 @@ enum StorageKey {
     static let matches = "matches"
     static let wins = "wins"
     static let trials = "trials"
-    static let seenRules = "seenRules"
+    /// New with the edge and the fallen, so that those who learned the first rules are shown these too.
+    static let seenRules = "seenRules2"
     static let showThreats = "showThreats"
     static let battleSpeed = "battleSpeed"
     static let field = "field"

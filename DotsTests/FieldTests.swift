@@ -256,13 +256,45 @@ struct FieldTests {
 
     // MARK: - Skills
 
+    /// The second player's wait two turns less, as moving first is worth something.
     @Test func skillsStartHalfCooled() {
-        let board = Board(skills: [.clone, .devour], field: .named(.span))
-        #expect(board.cooldown(of: .clone, for: .black) == 4)
-        #expect(board.cooldown(of: .devour, for: .red) == 6)
-        let ready = Board(skills: [.clone], field: .named(.span), cooldowns: [:])
-        #expect(ready.cooldown(of: .clone, for: .black) == 0)
-        #expect(ready.cooldown(of: .clone, for: .red) == 4)
+        for first in [Player.black, .red] {
+            let board = Board(first: first, skills: [.clone, .devour, .wall], field: .named(.span))
+            #expect(board.cooldown(of: .clone, for: first) == 4)
+            #expect(board.cooldown(of: .devour, for: first) == 6)
+            #expect(board.cooldown(of: .clone, for: first.opponent) == 2)
+            #expect(board.cooldown(of: .devour, for: first.opponent) == 4)
+            #expect(board.cooldown(of: .wall, for: first.opponent) == 0)
+        }
+    }
+
+    /// What is carried over from the battle before counts as it is.
+    @Test func carriedCooldownsGetNoHeadStart() {
+        for first in [Player.black, .red] {
+            var options = MatchOptions(opponent: .computer, first: first, skills: [.clone, .bomb], cooldowns: [.clone: 3])
+            options.night = true
+            #expect(options.board.cooldown(of: .clone, for: .black) == 3)
+            #expect(options.board.cooldown(of: .bomb, for: .black) == 0)
+            #expect(options.board.cooldown(of: .clone, for: .red) == (first == .red ? 4 : 2))
+        }
+    }
+
+    @Test func noSkillBeforeTheFirstFighter() {
+        var board = Board(skills: Skill.allCases, field: .named(.span), cooldowns: [:])
+        for skill in Skill.allCases {
+            let used = board.use(skill, at: skill.needsTarget ? Point(column: 0, row: 0) : nil)
+            #expect(!used && board.status(of: skill) == .noTarget)
+        }
+        #expect(ComputerPlayer.bestSkill(on: board, level: .master) == nil)
+        board.place(at: Point(column: 0, row: 0))
+        board.place(at: Point(column: 1, row: 0))
+        #expect(board.status(of: .double) == .ready)
+        // A field a bomb has emptied is another matter.
+        let bombed = board.use(.bomb, at: Point(column: 0, row: 0))
+        #expect(bombed && board.dots.isEmpty)
+        board.place(at: Point(column: 3, row: 2))
+        board = Board(skills: [.double], field: .named(.span), cooldowns: [:], opening: [Point(column: 0, row: 0): .red])
+        #expect(board.status(of: .double) == .ready, "a monster already stands")
     }
 
     @Test func suicideTakesTheEnemiesOnItsFourSidesAlong() {
@@ -392,6 +424,8 @@ struct OathTests {
 
     @Test func keshtSendsThree() {
         var board = makeBoard("......", "......", "......", "......", skills: [.double], oaths: [.kesht])
+        board.place(at: board.at(0, 3))
+        board.place(at: board.at(5, 3))
         let used16 = board.use(.double)
         #expect(used16)
         for column in 0..<3 {
@@ -484,6 +518,31 @@ struct OathTests {
         #expect(board.current == .black)
         board.place(at: board.at(5, 4))
         #expect(board.dotsLeft == 1)
+    }
+
+    /// Two monsters on the shoulders of the hill once made a ring round the giant impossible.
+    @Test func monstersOnBothShouldersDontSaveTheGiant() throws {
+        var options = MatchOptions(opponent: .computer, target: 5)
+        options.field = .hill
+        options.encounter = .giant
+        options.opening = [Point(column: -2, row: -4): .red, Point(column: 2, row: -4): .red]
+        var board = options.board
+        let giant = try #require(board.giant)
+        #expect(giant == Point(column: 0, row: -4))
+        let ring = [(-2, -3), (-1, -2), (0, -2), (1, -2), (2, -3)].map { Point(column: $0.0, row: $0.1) }
+        #expect(LoopFinder.missingPoints(around: giant, by: .black, on: board)?.count == ring.count)
+        for point in ring.dropLast() { board.place(at: point, by: .black) }
+        #expect(!board.isFinished)
+        // The computer sees the last gap from both sides.
+        for player in [Player.black, .red] {
+            var turn = board
+            if turn.current != player { turn.pass() }
+            let move = ComputerPlayer.bestMove(on: turn, level: .master, seed: 1)
+            #expect(move == ring.last)
+        }
+        board.place(at: ring[4], by: .black)
+        #expect(board.winner == .black && board.ending == .target)
+        #expect(board.land(of: .black).isSuperset(of: board.colossus.union(options.opening.keys)))
     }
 
     @Test func theGiantFallsOnlyToARingRoundAllOfHim() {

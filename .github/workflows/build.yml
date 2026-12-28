@@ -16,7 +16,7 @@ permissions:
 jobs:
   build:
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
 
@@ -61,7 +61,7 @@ jobs:
 
       # "[ipa only]" in the commit message skips these: a few minutes instead of 15.
       - name: Test
-        if: "!contains(github.event.head_commit.message, '[ipa only]')"
+        if: "!cancelled() && !contains(github.event.head_commit.message, '[ipa only]')"
         run: |
           set -o pipefail
           TEST_RUNNER_SNAPSHOT_DIR="$RUNNER_TEMP/shots" xcodebuild test \

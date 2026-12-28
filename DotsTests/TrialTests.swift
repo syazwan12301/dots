@@ -69,7 +69,9 @@ struct TrialTests {
         #expect(model.board.oaths[.red] == Set([trial.oath].compactMap(\.self)))
         #expect(model.board.oaths[.black]?.isEmpty == true)
         #expect(model.board.cooldown(of: trial.skill, for: .red) == 0)
-        #expect(model.board.cooldown(of: .clone, for: .black) == Skill.clone.startCooldown)
+        // The lord moves first here, so the player's skills wait two turns less.
+        #expect(trial.first == .red)
+        #expect(model.board.cooldown(of: .clone, for: .black) == Skill.clone.startCooldown - Board.secondPlayerLead)
         #expect(model.options.mood.surface == Field.named(trial.field).mood.surface)
         #expect(model.options.mood.sun == trial.mood.sun)
         #expect(!model.hasBeatenTrial)

@@ -224,6 +224,11 @@ nonisolated struct EffectPlayer: Sendable {
         limitFlashes()
     }
 
+    /// Takes away what began at a time, and with it whatever it was leading up to.
+    mutating func callOff(startedAt time: Double) {
+        runs.removeAll { $0.cue.loop == nil && abs($0.cue.time - time) < 1e-6 }
+    }
+
     /// Ends the loops that aren't wanted any more.
     mutating func stopLoops(at time: Double, except isWanted: (Loop) -> Bool) {
         for index in runs.indices where runs[index].stop == nil {

@@ -47,8 +47,9 @@ struct GameView: View {
     @State private var screen = CGRect.zero
     @State private var free = Edges()
 
+    /// Nil where nothing covers the screen, or where it isn't laid out yet.
     private struct Edges: Equatable {
-        var top = 0.0, left = 0.0, bottom = 0.0, right = 0.0
+        var top: Double?, left: Double?, bottom: Double?, right: Double?
     }
 
     var body: some View {
@@ -122,8 +123,10 @@ struct GameView: View {
     private var settingsConnected: some View {
         layers
             .background {
-                Color.clear.ignoresSafeArea()
+                // Measured inside, because outside of it there is only the safe area.
+                Color.clear
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { screen = $0 }
+                    .ignoresSafeArea()
             }
             // The whole field fits between the scores and the seals.
             .onChange(of: insets) { if let insets { stage.insets = insets } }
@@ -246,7 +249,7 @@ struct GameView: View {
             scores(only: nil)
                 .padding(.horizontal, 20)
                 .onGeometryChange(for: Double.self) { $0.frame(in: .global).maxY } action: {
-                    free = Edges(top: $0, left: screen.minX, bottom: free.bottom, right: screen.maxX)
+                    free = Edges(top: $0, bottom: free.bottom)
                 }
             Spacer(minLength: 0)
             if !model.board.isFinished {
@@ -293,8 +296,8 @@ struct GameView: View {
                 }
             }
             .frame(width: 180 * scale)
-            .onGeometryChange(for: Double.self) { $0.frame(in: .global).maxX } action: { left in
-                free = Edges(top: screen.minY + 12, left: left, bottom: screen.maxY - 12, right: free.right)
+            .onGeometryChange(for: Double.self) { $0.frame(in: .global).maxX } action: {
+                free = Edges(left: $0, right: free.right)
             }
             Spacer(minLength: 0)
             VStack(alignment: .trailing, spacing: 20) {
@@ -446,10 +449,14 @@ struct GameView: View {
 
     /// What the interface covers, once all of it has been laid out.
     private var insets: ScreenInsets? {
-        guard free.bottom > free.top, free.right > free.left, screen.width > 0 else { return nil }
-        return ScreenInsets(
-            top: free.top - screen.minY, left: free.left - screen.minX,
-            bottom: screen.maxY - free.bottom, right: screen.maxX - free.right)
+        guard screen.width > 0 else { return nil }
+        if let top = free.top, let bottom = free.bottom, bottom > top {
+            return ScreenInsets(top: top - screen.minY, left: 0, bottom: screen.maxY - bottom, right: 0)
+        }
+        if let left = free.left, let right = free.right, right > left {
+            return ScreenInsets(top: 12, left: left - screen.minX, bottom: 12, right: screen.maxX - right)
+        }
+        return nil
     }
 
     /// Nil when the board and the scores already say it all.
@@ -502,9 +509,8 @@ struct GameView: View {
 
     private func disappear() {
         model.stop()
-        stage.onMiss = nil
         // The stage outlives the match. When the next Trial follows, its view is already
-        // here and has set this for itself.
+        // here and has set everything for itself. In the menus no tap reaches the board.
         if stage.isHero { stage.isCovered = false }
     }
 
@@ -535,6 +541,9 @@ struct GameView: View {
     }
 
     private func tap(_ skill: Skill) {
+        guard !model.board.isFinished else { return }
+        // Answers as the board does.
+        guard !model.isComputerTurn else { return refuse(MissedTap.waiting.words(opponent: opponent)) }
         notice = nil
         explained = nil
         let wasSelected = model.selectedSkill == skill
@@ -676,7 +685,9 @@ struct GameView: View {
                 skill: skill, player: model.board.current, name: isOther ? model.name(of: .red) : nil, start: .now)
         case .missedTurn: feedback.play(.timeout)
         case .freed: feedback.play(.freed)
-        case .undone: feedback.play(.undo)
+        case .undone:
+            feedback.play(.undo)
+            stage.takeBack()
         case .captured(let player):
             if let impact = model.lastImpact {
                 feedback.play(impact, isLoss: isLoss(for: player), isPlaced: model.recentSkill == nil)

@@ -86,7 +86,7 @@ nonisolated struct SearchBoard: Sendable {
         let sides: [Rows]
         /// Squares that touch the edge, if only at a corner.
         let edge: Rows
-        /// For each corner of the field, the squares beyond the edge that a loop may use.
+        /// See `Field.leans`.
         let leans: [Rows]
     }
 
@@ -158,18 +158,13 @@ nonisolated struct SearchBoard: Sendable {
         if let field = board.field {
             let squares = bits(field.squares)
             for row in Self.rowRange { closed[row] |= ~squares[row] }
-            let around = Set(field.ground.flatMap(\.sideNeighbors)).subtracting(field.ground)
             self.field = Ground(
                 squares: bits(field.ground),
                 sides: [Field.Sides.left, .right, .top, .bottom].map { side in
                     bits(field.ground.filter { field.sides(of: $0).contains(side) })
                 },
                 edge: bits(field.ground.filter(field.touchesEdge)),
-                leans: Field.Sides.corners.map { corner in
-                    bits(around.filter { point in
-                        point.sideNeighbors.allSatisfy { corner.isSuperset(of: field.sides(of: $0)) }
-                    })
-                })
+                leans: field.leans.map { bits($0) })
             for (row, squares) in bits(field.ground).enumerated() where squares != 0 {
                 (top, bottom) = (min(top, row), max(bottom, row))
                 columns |= squares

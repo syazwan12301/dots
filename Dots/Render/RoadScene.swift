@@ -62,6 +62,16 @@ nonisolated struct RoadScene: Equatable, Sendable {
     /// The lords who show, as far as they have models of their own.
     var lords: Set<Int> { Set(islands.compactMap { $0.state == .lost ? nil : $0.trial }) }
 
+    /// What the smoke leaves clear, as its middle and half its size: the way from the player to
+    /// the lord who ends this watch. Whatever comes after him stays hidden.
+    var clearing: SIMD4<Float> {
+        let here = islands.filter { $0.state == .here || $0.state == .open }.map(\.step)
+        let first = here.min() ?? 0
+        let last = islands.filter { $0.state == .ahead && $0.trial != nil }.map(\.step).min() ?? here.max() ?? 0
+        let (near, far) = (-Double(first) * Self.stride, -Double(max(first, last)) * Self.stride)
+        return SIMD4(0, Float((near + far) / 2), 3.5, Float((near - far) / 2) + 1.6)
+    }
+
     // MARK: - What stands there
 
     /// Everything on the map. `sunk` runs from 0 to 1 while the camera dives, and the figures
@@ -87,11 +97,12 @@ nonisolated struct RoadScene: Equatable, Sendable {
     private func ground(of island: RoadIsland, catalog: UnitCatalog) -> [PlacedUnit] {
         guard catalog.slabs > 0 else { return [] }
         let middle = Self.spot(of: island)
-        // Each place has stone of its own, and light lies where the player stands or can go.
+        // Each place has stone of its own. The most light lies where the player stands and
+        // where he is about to go.
         let stone = Float((Field.Place.allCases.firstIndex(of: island.field) ?? 0) + 1)
         let light: Float = switch island.state {
         case .here: 1
-        case .open: 0.75
+        case .open: island.id == focus ? 1 : 0.4
         default: 0
         }
         return Field.named(island.field).squares.sorted().map { point in

@@ -57,6 +57,7 @@ struct FirstMatchTests {
     }
 
     @Test func aFirstFighterElsewhereIsShownWhereToGo() {
+        #expect(Self.firstSquares.contains(FirstMatch.suggestion))
         for square in FirstMatch.field.squares.subtracting(Self.firstSquares) {
             var match = FirstMatch()
             #expect(match.place(at: square) == nil)

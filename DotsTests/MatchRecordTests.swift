@@ -320,6 +320,62 @@ struct MatchRecordTests {
         #expect(store.saved == nil)
     }
 
+    /// The fighter must not be back after the player has taken it back and left.
+    @Test func takingBackTheFirstMoveIsSaved() async throws {
+        try await withFolder { folder in
+            let model = GameModel(options: MatchOptions(opponent: .computer, level: .easy))
+            let store = MatchStore(folder: folder)
+            model.place(at: Point(column: 0, row: 0))
+            store.update(model.record, board: model.board)
+            #expect(store.saved?.actions.count == 1)
+            model.undo()
+            store.update(model.record, board: model.board)
+            #expect(store.saved == model.record)
+            await store.finishWriting()
+
+            let next = MatchStore(folder: folder)
+            await next.load()
+            let saved = try #require(next.saved)
+            #expect(saved.actions.isEmpty)
+            #expect(GameModel(record: saved)?.board == saved.start)
+        }
+    }
+
+    /// Taking back a skill costs no undo, so the record is empty again.
+    @Test func takingBackTheFirstSkillIsSaved() async throws {
+        try await withFolder { folder in
+            let options = MatchOptions(
+                opponent: .friend, skills: [.wall], cooldowns: [.wall: 0], opening: [Point(column: 2, row: 2): .red])
+            let model = GameModel(options: options)
+            let store = MatchStore(folder: folder)
+            model.use(.wall, at: Point(column: 1, row: 1))
+            store.update(model.record, board: model.board)
+            #expect(store.saved?.actions == [.use(.wall, at: Point(column: 1, row: 1))])
+            model.undo()
+            #expect(model.record == MatchRecord(options: options))
+            store.update(model.record, board: model.board)
+            await store.finishWriting()
+
+            let next = MatchStore(folder: folder)
+            await next.load()
+            let saved = try #require(next.saved)
+            #expect(saved.board()?.walls.isEmpty == true)
+        }
+    }
+
+    /// Opening another duel, even one with the same choices, must not cost the player the first.
+    @Test func aNewMatchLeavesTheSavedOneAlone() {
+        let options = MatchOptions(opponent: .friend, skills: [.wall], cooldowns: [.wall: 0])
+        var played = MatchRecord(options: options)
+        played.actions = [.use(.wall, at: Point(column: 1, row: 1)), .place(Point(column: 1, row: 0))]
+        let store = MatchStore(folder: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+        store.update(played, board: options.board)
+        for new in [options, MatchOptions(opponent: .computer)] {
+            store.update(MatchRecord(options: new), board: new.board)
+            #expect(store.saved == played)
+        }
+    }
+
     @Test(arguments: ["", "{", "[]", "null", "\u{0}\u{1}", #"{"version":99}"#])
     func damagedFilesReadAsEmpty(text: String) async throws {
         try await withFolder { folder in

@@ -28,14 +28,9 @@ nonisolated enum LoopFinder {
         }
         var tried: Set<[Int?]> = []
         var best: [Int]?
-        for corner in Field.Sides.corners {
+        for lean in board.field?.leans ?? [[]] {
             var costs = costs
-            if let field = board.field {
-                for (index, cell) in cells.enumerated() where !field.ground.contains(cell) {
-                    let sides = cell.sideNeighbors.filter(field.ground.contains).map(field.sides)
-                    if !sides.isEmpty, sides.allSatisfy(corner.isSuperset) { costs[index] = 0 }
-                }
-            }
+            for (index, cell) in cells.enumerated() where lean.contains(cell) { costs[index] = 0 }
             guard tried.insert(costs).inserted else { continue }
             if let missing = missing(costs, fewerThan: best?.count ?? .max) { best = missing }
         }

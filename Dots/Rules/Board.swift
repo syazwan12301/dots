@@ -74,8 +74,13 @@ nonisolated struct Board: Equatable, Sendable {
     static let bountyValue = 3
     static let fallenValue = 2
 
+    /// How many turns less the second player's skills wait at the start. Without it, whoever
+    /// moves first wins 57% of matches.
+    static let secondPlayerLead = 2
+
     /// Red gets the same skills as black unless given its own. On a field, skills start half
-    /// cooled, but for those in `ready`, or for black as `cooldowns` says.
+    /// cooled, less a little for the second player, but for those in `ready`, or for black as
+    /// `cooldowns` says.
     init(
         target: Int = 5, first: Player = .black, skills: [Skill] = [], redSkills: [Skill]? = nil,
         field: Field? = nil, oaths: [Player: Set<Oath>] = [:], cooldowns: [Skill: Int]? = nil, ready: [Player: Skill] = [:],
@@ -91,7 +96,7 @@ nonisolated struct Board: Equatable, Sendable {
         if field != nil {
             for player in [Player.black, .red] {
                 let usual = Dictionary(uniqueKeysWithValues: Set(self.skills(of: player)).map {
-                    ($0, ready[player] == $0 ? 0 : $0.startCooldown)
+                    ($0, ready[player] == $0 ? 0 : max(0, $0.startCooldown - (player == first ? 0 : Self.secondPlayerLead)))
                 })
                 self.cooldowns[player] = player == .black ? cooldowns ?? usual : usual
             }
@@ -258,6 +263,8 @@ nonisolated struct Board: Equatable, Sendable {
         let movesLeft = cooldown(of: skill, for: current)
         if movesLeft > 0 { return .cooling(movesLeft: movesLeft) }
         if usedSkillThisTurn || placedThisTurn { return .usedThisTurn }
+        // Nobody opens a match with a skill. Only Double could, as the others need a dot.
+        if field != nil, dots.isEmpty, lastMove == nil { return .noTarget }
         if skill == .double { return .ready }
         let hasTarget = candidates(for: skill).contains { canTarget($0, with: skill) }
         return hasTarget ? .ready : .noTarget

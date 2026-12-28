@@ -102,7 +102,10 @@ nonisolated enum ComputerPlayer {
         var search = MasterSearch(for: compact, style: style, deadline: deadline)
         let moves = search.search(compact)
         guard let best = moves.first else { return nil }
-        let equals = moves.filter { $0.value >= best.value - 3 }
+        // Between lost moves every step counts: the last to lose gives the enemy the most chances
+        // to slip.
+        let slack = abs(best.value) > MasterSearch.win / 2 ? 0 : 3
+        let equals = moves.filter { $0.value >= best.value - slack }
         let rivals = moves.count { $0.value > best.value - 25 }
         return equals.randomElement(using: &chance).map {
             Choice(point: compact.point($0.cell), doubt: min(1, Double(rivals - 1) / 6))

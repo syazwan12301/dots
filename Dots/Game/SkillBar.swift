@@ -11,6 +11,7 @@ struct SkillBar: View {
     var showsNames = true
     /// One below the other, for the side of a wide screen.
     var isUpright = false
+    /// Also called while the bar isn't enabled, so that a tap never goes unanswered.
     let onTap: (Skill) -> Void
     /// A long press asks what a skill does.
     let onHold: (Skill) -> Void
@@ -68,7 +69,7 @@ struct SkillBar: View {
         let isBright = phase == .ready || phase == .chosen
 
         return Button {
-            if !wasHeld, isEnabled { onTap(skill) }
+            if !wasHeld { onTap(skill) }
         } label: {
             VStack(spacing: size < 60 ? 4 : 6) {
                 SkillSealView(skill: skill, phase: phase, light: Theme.color(for: player), size: size,

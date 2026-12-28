@@ -33,6 +33,8 @@ struct FirstMatchView: View {
     @State private var hit = 0.0
     /// The scores mean nothing before there is a point.
     @State private var showsScores = false
+    /// How often a square was refused, so that VoiceOver hears each time what to do instead.
+    @State private var refusals = 0
     /// The screen, and what the interface covers of it, in points of the window.
     @State private var screen = CGRect.zero
     @State private var scoresEnd = 0.0
@@ -44,6 +46,13 @@ struct FirstMatchView: View {
         let match: FirstMatch
         let hasBegun: Bool
         let isPaused: Bool
+    }
+
+    /// What to say aloud, and again after every refusal.
+    private struct Speech: Equatable {
+        let step: FirstMatch.Step
+        let needsLitSquare: Bool
+        let refusals: Int
     }
 
     var body: some View {
@@ -91,9 +100,10 @@ struct FirstMatchView: View {
         }
         .background { MatchPointEdge(players: pressed, delay: lastSoul) }
         .background {
+            // Measured inside, because outside of it there is only the safe area.
             Color.clear
-                .ignoresSafeArea()
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { screen = $0 }
+                .ignoresSafeArea()
         }
         .animation(.easeOut(duration: 0.5), value: hasBegun)
         .animation(.easeOut(duration: 0.5), value: match.step)
@@ -103,7 +113,9 @@ struct FirstMatchView: View {
         .onChange(of: insets) { if let insets, !hasLeft { stage.insets = insets } }
         .onChange(of: match, initial: true) { showBoard() }
         .onChange(of: hasBegun) { showBoard() }
-        .task(id: hasBegun ? match.step : nil) { await speak() }
+        .task(id: hasBegun ? Speech(step: match.step, needsLitSquare: needsLitSquare, refusals: refusals) : nil) {
+            await speak()
+        }
         .task(id: Pause(match: match, hasBegun: hasBegun, isPaused: isPaused)) { await wait() }
         .accessibilityAction(.escape) { leave(for: .home) }
     }
@@ -140,9 +152,16 @@ struct FirstMatchView: View {
             .accessibilityHidden(!showsScores)
     }
 
+    /// The first fighter was sent too close to the edge, or nobody has been sent for a while.
+    private var needsLitSquare: Bool { match.step == .first && match.needsLight }
+
+    private var currentSentence: LocalizedStringResource? {
+        needsLitSquare ? "Choose a lit square." : match.step.sentence
+    }
+
     private var sentence: some View {
         ZStack {
-            if hasBegun, let sentence = match.step.sentence {
+            if hasBegun, let sentence = currentSentence {
                 Text(sentence)
                     .font(.display(26, relativeTo: .title2))
                     .foregroundStyle(Theme.bone)
@@ -182,6 +201,8 @@ struct FirstMatchView: View {
             selected: match.step == .target ? FirstMatch.skill : nil,
             size: (isShort ? 52 : 68) * scale, showsNames: !isShort,
             onTap: { _ in
+                // It stays in sight after its use, but there is nothing left to pick up.
+                guard match.step == .skill || match.step == .target else { return refuse() }
                 Feedback.shared.play(.tap)
                 match.toggleSkill()
             },
@@ -243,23 +264,30 @@ struct FirstMatchView: View {
         stage.isHero = true
         stage.names = BoardNames(black: "You", red: "Brood", viewer: .black)
         stage.onPlace = { point in
-            report(match.place(at: point))
+            guard let event = match.place(at: point) else { return refuse() }
+            report(event)
         }
         stage.onTarget = { point in
             // The same tap means a soldier or the skill, whichever the player is holding.
-            if match.step == .target {
-                report(match.useSkill(at: point), at: point)
-            } else {
-                stage.onPlace?(point)
-            }
+            guard match.step == .target else { stage.onPlace?(point); return }
+            guard let event = match.useSkill(at: point) else { return refuse() }
+            report(event, at: point)
         }
         // VoiceOver can pick the skill and the monster in one go.
         stage.onSkill = { skill, point in
             guard skill == FirstMatch.skill else { return }
             if match.step == .skill { match.toggleSkill() }
-            report(match.useSkill(at: point), at: point)
+            guard let event = match.useSkill(at: point) else { return refuse() }
+            report(event, at: point)
         }
-        stage.onMiss = { _ in match.askForLight() }
+        stage.onMiss = { _ in refuse() }
+    }
+
+    /// Nobody can go there now. Heard as well as seen, and the way on lights up.
+    private func refuse() {
+        Feedback.shared.play(.denied)
+        match.askForLight()
+        refusals += 1
     }
 
     private func open() {
@@ -336,14 +364,17 @@ struct FirstMatchView: View {
 
     /// Says the sentence aloud, and where the marks are. The board says what happened by itself.
     private func speak() async {
-        guard isVoiceOverOn, hasBegun, let sentence = match.step.sentence else { return }
+        guard isVoiceOverOn, hasBegun, let sentence = currentSentence else { return }
         // Said already.
         guard match.step != .answer, match.step != .held else { return }
         // The board speaks first.
         try? await Task.sleep(for: .milliseconds(400))
         guard !Task.isCancelled, !hasLeft else { return }
         var words = String(localized: sentence)
-        if match.board.lastMove != nil, (1...3).contains(match.marks.count) {
+        if needsLitSquare {
+            // Light means nothing without sight, so name a square that will do.
+            words += " For example, \(BoardSpeech.place(of: FirstMatch.suggestion, on: match.board.field))."
+        } else if match.board.lastMove != nil, (1...3).contains(match.marks.count) {
             let places = match.marks
                 .sorted()
                 .map { BoardSpeech.place(of: $0, on: match.board.field) }

@@ -61,6 +61,11 @@ struct TrialsView: View {
                 .frame(maxWidth: 310 * layout.scale)
                 .padding(.vertical, 14 * layout.scale)
             facts
+            if let oath = trial.oath {
+                OathLine(oath: oath)
+                    .frame(maxWidth: 340 * layout.scale)
+                    .padding(.top, 8)
+            }
         }
         .frame(maxWidth: .infinity)
         // Each lord is a new page. His words blow away with him, and the next gather with the next.

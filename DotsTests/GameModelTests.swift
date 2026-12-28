@@ -80,12 +80,13 @@ struct GameModelTests {
 
     @Test func doubleGivesTwoDotsThenTheTurnPasses() {
         let model = GameModel(options: MatchOptions(opponent: .friend, skills: [.double], redSkills: [], cooldowns: [:]))
+        play([(3, 2), (-3, 2)], on: model)
         model.use(.double)
         model.place(at: Point(column: 0, row: 0))
         #expect(model.board.current == .black)
         model.place(at: Point(column: 1, row: 0))
         #expect(model.board.current == .red)
-        #expect(model.board.dots.count == 2)
+        #expect(model.board.dots.count == 4)
         model.use(.double)
         #expect(model.recentSkill == nil, "red didn't bring it")
     }
@@ -293,7 +294,10 @@ struct GameModelTests {
         }
         let frenzy = GameModel(options: MatchOptions(
             opponent: .friend, skills: [.double], turnLimit: .seconds(60), cooldowns: [:]))
+        play([(0, 0), (3, 2)], on: frenzy)
         frenzy.use(.double)
+        #expect(frenzy.recentSkill == .double)
+        frenzy.stop()
         #expect(!frenzy.offersUndo && !frenzy.canUndo)
     }
 

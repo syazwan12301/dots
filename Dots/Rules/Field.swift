@@ -21,7 +21,7 @@ nonisolated struct Field: Identifiable, Equatable, Hashable, Sendable {
         /// Whether an area on these sides reaches across the field, so that no ring can hold it.
         var isAcross: Bool { isSuperset(of: [.left, .right]) || isSuperset(of: [.top, .bottom]) }
 
-        /// The pairs of sides that meet, which are the most a ring can lean on.
+        /// The pairs of sides that meet, which are the most a loop can lean on.
         static let corners: [Sides] = [[.left, .top], [.right, .top], [.left, .bottom], [.right, .bottom]]
     }
 
@@ -34,6 +34,9 @@ nonisolated struct Field: Identifiable, Equatable, Hashable, Sendable {
     let fallen: Set<Point>
     /// The squares and the pits: everything a ring can close round.
     let ground: Set<Point>
+    /// For each corner of the field, the squares beyond the edge that a loop may use, as if they
+    /// held the player's own dots: a loop leans on two sides that meet at most.
+    let leans: [Set<Point>]
     private let rim: [Point: Sides]
     private let edge: Set<Point>
 
@@ -96,9 +99,27 @@ nonisolated struct Field: Identifiable, Equatable, Hashable, Sendable {
                 (.top, point.row - highest), (.bottom, lowest - point.row),
             ]
             let nearest = steps.map(\.1).min()
-            rim[point] = steps.reduce(into: Sides()) { if $1.1 == nearest { $0.insert($1.0) } }
+            var sides = steps.reduce(into: Sides()) { if $1.1 == nearest { $0.insert($1.0) } }
+            // On the hill a broken corner is only top or bottom. If it were left or right too, two
+            // monsters beside the giant would be enough to make a ring round him impossible.
+            if id == .hill, !sides.isDisjoint(with: [.top, .bottom]) { sides.subtract([.left, .right]) }
+            rim[point] = sides
         }
         self.rim = rim
+
+        let beyond = Set(ground.flatMap(\.sideNeighbors)).subtracting(ground)
+        leans = Sides.corners.map { corner in
+            func isOnCorner(_ point: Point) -> Bool { corner.isSuperset(of: rim[point] ?? []) }
+            let near = beyond.filter { $0.sideNeighbors.contains { ground.contains($0) && isOnCorner($0) } }
+            // Inside a loop, a square on another side has to be stopped by a square beyond it
+            // that isn't here. If it has none, the loop can't use the ones it does have.
+            return near.filter { point in
+                point.sideNeighbors.allSatisfy { square in
+                    !ground.contains(square) || isOnCorner(square)
+                        || square.sideNeighbors.contains { beyond.contains($0) && !near.contains($0) }
+                }
+            }
+        }
     }
 
     private static func plan(of place: Place) -> [String] {

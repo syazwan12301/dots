@@ -32,7 +32,6 @@ struct ContentView: View {
     @Environment(\.legibilityWeight) private var legibilityWeight
     @AppStorage(StorageKey.trials) private var progress = TrialProgress()
     @AppStorage(StorageKey.seenRules) private var hasSeenRules = false
-    @AppStorage(StorageKey.matches) private var matches = 0
     @AppStorage(StorageKey.skills) private var loadout = Loadout.standard
     @State private var stage = BoardStage()
     @State private var store = MatchStore()
@@ -276,8 +275,7 @@ struct ContentView: View {
 
     /// Doesn't wait for the saved night to be read. Continue takes the line over by then.
     private var lead: HomeView.Lead {
-        let isNew = !hasSeenRules && matches == 0 && progress.beaten.isEmpty && night.run == nil
-        return isNew ? .firstLight : .night(night.run)
+        !hasSeenRules && night.run == nil ? .firstLight : .night(night.run)
     }
 
     private func followLead() {
@@ -308,6 +306,8 @@ struct ContentView: View {
         stage.dive(to: night.road)
         Task {
             try? await Task.sleep(for: .seconds(stage.diveTime))
+            // The player may have gone back while the camera fell.
+            guard path.last == .night else { return }
             enterBattle()
         }
     }

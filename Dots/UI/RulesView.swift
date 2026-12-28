@@ -94,7 +94,7 @@ struct RulesContent: View {
                 }
                 RuleSection(
                     title: "Use your skills",
-                    text: "One a turn, before your fighter. They begin half ready, and cool as you send fighters. In Frenzy a move has 2 seconds, and no skill can be taken back."
+                    text: "One a turn, before your fighter. They begin half ready, and whoever moves second waits two turns less. They cool as you send fighters. In Frenzy a move has 2 seconds, and no skill can be taken back."
                 ) {
                     HStack(alignment: .top, spacing: 26) {
                         seal(.clone, .ready, "Ready")

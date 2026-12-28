@@ -44,7 +44,7 @@ struct NightRunTests {
                 #expect(roads.count == 2)
                 #expect(roads.contains { $0.encounter == .clash }, "a storm is never the only way")
                 #expect(Set(roads.map(\.field)).count == 2)
-                #expect(Set(roads.map(\.gift)).count == 2)
+                #expect(roads.contains { $0.gift == .skill })
                 let before = run.history.last { $0.step < run.step }?.field
                 #expect(!roads.contains { $0.field == before || $0.field == run.lord?.field || $0.field == .hill })
             }
@@ -181,7 +181,7 @@ struct NightRunTests {
         while run.step < NightRun.giantStep { try win(&run) }
         run.choose(road: 0)
         guard case .battle(let options) = run.phase else { Issue.record(); return }
-        #expect(options.encounter == .giant && options.field == .hill && options.target == 5)
+        #expect(options.encounter == .giant && options.level == .master && options.field == .hill && options.target == 5)
         #expect(options.board.colossus.count == 9)
         run.finish(board: try board(wonBy: .black))
         #expect(run.phase == .won && run.history.count == 10)
@@ -258,6 +258,34 @@ struct NightRunTests {
         #expect(met > 5)
     }
 
+    /// "Mostly oaths" and "mostly skills" are true whenever a road says so.
+    @Test(arguments: 0..<4)
+    func roadsKeepTheirPromise(batch: Int) throws {
+        let won = try board(wonBy: .black)
+        var oathRoads = 0
+        for seed in UInt64(batch * 1_000)..<UInt64(batch * 1_000 + 1_000) {
+            var chance = SeededRandom(seed: seed)
+            var run = NightRun(
+                seed: seed, fallenLords: seed % 4 == 0 ? Set(1...9) : [],
+                knownOaths: seed % 3 == 0 ? Set(Oath.allCases) : [])
+            while !run.isOver {
+                guard case .roads(let roads) = run.phase else {
+                    try answer(&run, using: &chance)
+                    continue
+                }
+                let index = Int.random(in: roads.indices, using: &chance)
+                run.choose(road: index)
+                run.finish(board: won)
+                guard case .gifts(let gifts) = run.phase else { continue }
+                let road = roads[index]
+                let kept = gifts.count { $0.kind == road.gift }
+                #expect(gifts.count == road.giftCount && kept * 2 > gifts.count, "seed \(seed), step \(run.step)")
+                if road.gift == .oath { oathRoads += 1 }
+            }
+        }
+        #expect(oathRoads > 1_000, "oaths are still offered")
+    }
+
     @Test func aLordsEveFindsAllSkillsReady() throws {
         var met = 0
         for seed in 0..<60 as Range<UInt64> {
@@ -285,15 +313,15 @@ struct NightRunTests {
         var lords: [Int: [MatchOptions]] = [:]
         for level in NightRun.levels {
             var run = try nightAtTheRoads(level: level)
-            #expect(run.banners == (level >= 3 ? 2 : 3) && run.mostBanners == 3)
+            #expect(run.banners == (level >= 4 ? 2 : 3) && run.mostBanners == 3)
             for step in 0..<9 {
                 run.choose(road: 0)
                 guard case .battle(let options) = run.phase else { Issue.record(); return }
                 if options.encounter == .lord {
                     lords[level, default: []].append(options)
                 } else {
-                    #expect((options.first == .red) == (level >= 4))
-                    #expect((options.level == .master) == (level == 5 && step >= 6))
+                    #expect((options.first == .red) == (level == 5))
+                    #expect(options.level == (step < 3 && level < 3 ? .easy : step >= 6 && level == 5 ? .master : .hard))
                 }
                 run.finish(board: try board(wonBy: .black))
                 run.skipGift()
@@ -302,7 +330,9 @@ struct NightRunTests {
         let skills = lords.mapValues { $0.map { $0.redSkills?.count ?? 0 } }
         let first = try #require(skills[1])
         try #require(first.count == 3)
-        for level in 2...5 { #expect(skills[level] == [first[0] + 1, first[1] + 1, first[2] + 2]) }
+        for level in 2...5 { #expect(skills[level] == first.map { $0 + 1 }) }
+        #expect(lords[1]?.map(\.level) == [.easy, .hard, .master])
+        for level in 2...5 { #expect(lords[level]?.map(\.level) == [.hard, .hard, .master]) }
         #expect(NightRun(seed: 1, level: 99).level == 5 && NightRun(seed: 1, level: 0).level == 1)
     }
 
@@ -326,7 +356,7 @@ struct NightRunTests {
     }
 
     @Test(arguments: [
-        (#""version":1"#, #""version":2"#), (#""level":1"#, #""level":6"#), (#""step":0"#, #""step":10"#),
+        (#""version":2"#, #""version":1"#), (#""level":1"#, #""level":6"#), (#""step":0"#, #""step":10"#),
         (#""step":0"#, #""step":-1"#), (#""banners":3"#, #""banners":4"#), (#""banners":3"#, #""banners":0"#),
         (#""stage":"roads""#, #""stage":"camp""#), (#""stage":"roads""#, #""stage":"battle","road":2"#),
         (#""stage":"roads""#, #""stage":"firstSkill""#),
@@ -404,6 +434,81 @@ struct NightRunTests {
             await next.load()
             #expect(next.battle == nil)
             #expect(next.run?.history.count == 1)
+        }
+    }
+
+    /// The app may be closed on the last page. It is still there, until the player leaves it.
+    @Test(arguments: [Player.black, .red])
+    func theEndOfTheNightWaitsForThePlayer(winner: Player) async throws {
+        try await withFolder { folder in
+            let store = NightStore(folder: folder)
+            await store.load()
+            store.begin(level: 1, seed: 7)
+            var run = try #require(store.run)
+            guard case .firstSkill(let skills) = run.phase else { throw CancellationError() }
+            run.choose(firstSkill: skills[0])
+            while !run.isOver {
+                run.choose(road: 0)
+                run.finish(board: try board(wonBy: winner))
+                run.skipGift()
+            }
+            store.update(run)
+            await store.finishWriting()
+
+            let next = NightStore(folder: folder)
+            await next.load()
+            #expect(next.run == run && next.battle == nil)
+            #expect(next.run?.phase == (winner == .black ? .won : .lost))
+            next.abandon()
+            await next.finishWriting()
+
+            let last = NightStore(folder: folder)
+            await last.load()
+            #expect(last.run == nil)
+        }
+    }
+
+    /// Cooldowns carry over, so a battle can open with a skill. Taken back, it must not return.
+    @Test func takingBackTheFirstSkillOfABattleIsSaved() async throws {
+        try await withFolder { folder in
+            let store = NightStore(folder: folder)
+            await store.load()
+            store.begin(level: 1, seed: 3)
+            var chance = SeededRandom(seed: 5)
+            var opening: (model: GameModel, skill: Skill, target: Point)?
+            for seed in 0..<4_000 where opening == nil {
+                guard var run = store.run, !run.isOver else {
+                    store.begin(level: 1, seed: UInt64(seed))
+                    continue
+                }
+                if case .battle(let options) = run.phase {
+                    let board = options.board
+                    if options.encounter == .outnumbered, board.current == .black,
+                       let skill = options.skills.first(where: { board.needsTarget($0) && board.status(of: $0) == .ready }),
+                       let target = board.targets(for: skill).min() {
+                        opening = (GameModel(options: options), skill, target)
+                    } else {
+                        let match = playOutRecord(options, using: &chance)
+                        store.update(battle: match, board: try #require(match.board()))
+                    }
+                } else {
+                    try answer(&run, using: &chance)
+                    store.update(run)
+                }
+            }
+            let (model, skill, target) = try #require(opening)
+            store.update(battle: model.record, board: model.board)
+            #expect(store.battle == nil, "nobody has moved")
+            model.use(skill, at: target)
+            store.update(battle: model.record, board: model.board)
+            #expect(store.battle?.actions.count == 1)
+            model.undo()
+            store.update(battle: model.record, board: model.board)
+            await store.finishWriting()
+
+            let next = NightStore(folder: folder)
+            await next.load()
+            #expect(next.battle == MatchRecord(options: model.options))
         }
     }
 

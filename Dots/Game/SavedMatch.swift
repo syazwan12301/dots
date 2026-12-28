@@ -153,7 +153,7 @@ final class MatchStore {
     }
 
     /// Call after every change to a match. Keeps it until it ends, then adds it to the
-    /// history. A match nobody has played in yet doesn't replace the saved one, and a battle
+    /// history. A match nobody has touched yet doesn't replace the saved one, and a battle
     /// of the Night never does: `NightStore` keeps it.
     func update(_ record: MatchRecord, board: Board) {
         if let match = FinishedMatch(record, board: board) {
@@ -166,12 +166,21 @@ final class MatchStore {
             }
             saved = nil
         } else {
-            guard !record.options.night, !record.actions.isEmpty, record != saved else { return }
+            guard !record.options.night, record != saved else { return }
+            // What was taken back must not return, even if nothing is left to see.
+            guard !record.actions.isEmpty || record.undos > 0 || takesBackSkill(record) else { return }
             saved = record
         }
         hasNewMatch = true
         matchNeedsSaving = true
         write()
+    }
+
+    /// Whether this is the saved match without the skill it was opened with. A new match has no
+    /// moves either, but it must not replace one that is waiting.
+    private func takesBackSkill(_ record: MatchRecord) -> Bool {
+        guard let saved, saved.options == record.options, saved.actions.count == 1 else { return false }
+        return if case .use = saved.actions[0] { true } else { false }
     }
 
     /// Forgets the match under way.
@@ -247,7 +256,7 @@ nonisolated struct NightRecord: Codable, Equatable, Sendable {
 /// Everything about the Night, in one file, so that its parts always fit together.
 nonisolated struct SavedNight: Codable, Equatable, Sendable {
     var record = NightRecord()
-    /// The night under way.
+    /// The night under way, or one whose end the player hasn't left yet.
     var run: NightRun?
     /// Its battle under way, once someone has moved.
     var battle: MatchRecord?
@@ -259,7 +268,6 @@ nonisolated struct SavedNight: Codable, Equatable, Sendable {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         record = (try? values.decode(NightRecord.self, forKey: .record)) ?? NightRecord()
         run = try? values.decode(NightRun.self, forKey: .run)
-        if run?.isOver == true { run = nil }
         // It must be this run's battle, and still play through.
         guard let run, case .battle(let options) = run.phase,
               let battle = try? values.decode(MatchRecord.self, forKey: .battle), battle.options == options,
@@ -297,8 +305,8 @@ final class NightStore {
 
     var record: NightRecord { night.record }
 
-    /// The night under way, or the one that has just ended, until `abandon()` or the next
-    /// launch. After a battle its `phase` says what comes next.
+    /// The night under way, or the one that has ended, until `abandon()` or `begin`. After a
+    /// battle its `phase` says what comes next.
     var run: NightRun? { night.run }
 
     /// The battle to continue, or nil if nobody has moved yet: then `run.phase` has the
@@ -344,7 +352,9 @@ final class NightStore {
         if board.isFinished {
             night.finishBattle(on: board)
         } else {
-            guard battle != night.battle, !battle.actions.isEmpty || battle.undos > 0 else { return }
+            // An empty one counts once a battle is saved: its first skill or move was taken back.
+            guard battle != night.battle, !battle.actions.isEmpty || battle.undos > 0 || night.battle != nil
+            else { return }
             night.battle = battle
         }
         write()
