@@ -22,7 +22,7 @@ nonisolated enum Oath: String, CaseIterable, Codable, Identifiable, Sendable {
     case greatCircle
     /// When the enemy closes a ring, all the player's skills are ready.
     case answeringBell
-    /// Once a battle, when the enemy is one point from winning, the player sends two fighters.
+    /// Once a battle, when the enemy is two points or fewer from winning, the player sends two fighters.
     case lastStand
     /// All the player's skills are ready when a lord's battle begins.
     case lordsEve

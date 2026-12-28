@@ -1093,9 +1093,9 @@ final class BoardStage {
         }
     }
 
-    /// The air around whoever is on stage in the menus.
+    /// The air around whoever is on stage in the menus. The map has nobody that large.
     private func updateScene() {
-        guard showsHero, castNow != .duel, castNow == cast, castPresence.value(at: clock) > 0.5 else {
+        guard showsHero, !showsRoad, castNow != .duel, castNow == cast, castPresence.value(at: clock) > 0.5 else {
             player.stopLoops(at: clock) { $0 != .scene }
             sceneRoar = nil
             (hasRoared, isHeard) = (false, false)
@@ -1908,9 +1908,9 @@ final class BoardStage {
     private var drownedGiant: PlacedUnit? {
         guard laid?.id == .lake, board.colossus.isEmpty else { return nil }
         var instance = UnitInstance()
-        // As large as the lake, and just under the ice.
-        instance.place = SIMD4(0, -0.08, 0.4, 0)
-        instance.pose = SIMD4(drowned.pose(at: clock, clips: clips(of: .giant), isStill: reducesMotion), 6.6)
+        // As large as the lake, just under the ice, with his face in the hole.
+        instance.place = SIMD4(0, -0.08, 0.25, 0)
+        instance.pose = SIMD4(drowned.pose(at: clock, clips: clips(of: .giant), isStill: reducesMotion), 7.6)
         instance.look = SIMD4(5, 0.2, 0, Float(matchPoint.value(at: clock)))
         return PlacedUnit(model: .giant, instance: instance)
     }

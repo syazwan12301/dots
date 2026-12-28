@@ -33,7 +33,7 @@ extension Oath {
         case .ulvenne: "The first fighter captured in a battle can still hold rings."
         case .greatCircle: "A ring that takes three or more scores one extra while it holds."
         case .answeringBell: "When the enemy closes a ring, every skill is ready."
-        case .lastStand: "Once a battle, when the enemy is one point from winning, send two fighters."
+        case .lastStand: "Once a battle, when the enemy is two points or fewer from winning, send two fighters."
         case .lordsEve: "Every skill is ready when a lord's battle begins."
         }
     }

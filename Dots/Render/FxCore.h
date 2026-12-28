@@ -431,6 +431,17 @@ FN float4 fxNoiseAt(float2 at, float2 dx, float2 dy, FX_ARGS) {
 }
 
 // `slopeX` and `slopeY` say how fast point.uv changes from pixel to pixel; only the fragment stage can know.
+// How much ground there is under a place: 1 on the field, 0 over a pit, the abyss or where the ground has fallen.
+FN float fxFooting(float2 at, FX_ARGS) {
+    if (U.place3.z < 0.5) { return 1.0; }
+    int2 cell = int2(floor(at));
+    float2 f = at - floor(at);
+    float4 firm = float4(isVoid(cell, WORLD_PASS) ? 0.0 : 1.0, isVoid(cell + int2(1, 0), WORLD_PASS) ? 0.0 : 1.0,
+                         isVoid(cell + int2(0, 1), WORLD_PASS) ? 0.0 : 1.0, isVoid(cell + int2(1, 1), WORLD_PASS) ? 0.0 : 1.0);
+    // Half way between two middles lies the lip. It is chipped, so the fade is soft.
+    return smoothstep(0.40, 0.58, mix(mix(firm.x, firm.y, f.x), mix(firm.z, firm.w, f.x), f.y));
+}
+
 FN float4 shadeFx(FxPoint point, FxLayer layer, float2 slopeX, float2 slopeY, FX_ARGS) {
     int shape = int(layer.kind.x + 0.5);
     float time = layer.clock.x;
@@ -481,6 +492,15 @@ FN float4 shadeFx(FxPoint point, FxLayer layer, float2 slopeX, float2 slopeY, FX
     // A cloud is thick: its body hides, only its hem lets light through.
     if (isCloud) { mask.x = 1.0 - (1.0 - mask.x) * (1.0 - mask.x); }
     float cover = mask.x * keep * point.color.a;
+    // Marks need ground to lie on, and so does the dust that creeps over it.
+    if (shape == 1) {
+        cover *= fxFooting(point.world.xz, FX_PASS);
+    } else if (shape == 0 && over && point.world.y < 0.6) {
+        cover *= mix(fxFooting(point.world.xz, FX_PASS), 1.0, smoothstep(0.15, 0.6, point.world.y));
+    } else if (shape == 2 && point.world.y < 2.2) {
+        // A pillar with nothing to stand on has no foot.
+        cover *= mix(fxFooting(point.world.xz, FX_PASS), 1.0, smoothstep(0.0, 2.2, point.world.y));
+    }
 
     if (shape == 0) {
         cover *= smoothstep(0.0, max(point.soft, 0.0001), point.world.y);

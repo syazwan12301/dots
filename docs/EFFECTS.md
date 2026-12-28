@@ -36,7 +36,7 @@ An **effect** is one JSON file in `Dots/Effects/`, named after its event, read b
 make or change one. `BoardStage` starts effects; they have no state, so any moment can be drawn from the time alone.
 
 Everything is drawn by one vertex and one fragment function (`Dots/Render/FxCore.h`, included by `WorldCore.h`) from a layer's numbers. Two passes in the field's pass, after the
-sky: `over` layers (smoke, dust, dark), then `add` (light). Colours are premultiplied, so both can share one pipeline: alpha 0 adds.
+sky: `over` layers (smoke, dust, dark), then `add` (light). Over a square without ground, decals and low dust fade out and columns lose their foot. Colours are premultiplied, so both can share one pipeline: alpha 0 adds.
 
 ### File
 

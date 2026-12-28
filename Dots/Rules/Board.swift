@@ -246,7 +246,7 @@ nonisolated struct Board: Equatable, Sendable {
         placedThisTurn = false
         dotsLeft = 1
         current = player.opponent
-        if hasOath(.lastStand, current), score(for: player) == target - 1,
+        if hasOath(.lastStand, current), score(for: player) >= target - 2,
            spentOaths[current, default: []].insert(.lastStand).inserted {
             dotsLeft = 2
         }

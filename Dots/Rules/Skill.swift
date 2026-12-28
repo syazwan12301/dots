@@ -27,7 +27,7 @@ nonisolated enum Skill: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .clone: 9
         case .devour: 13
-        case .ghost: 8
+        case .ghost: 6
         case .double: 7
         case .bomb: 14
         case .wall: 5

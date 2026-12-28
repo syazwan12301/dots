@@ -282,27 +282,27 @@ struct NightRunTests {
     // MARK: - Harder nights
 
     @Test func eachLevelAddsSomething() throws {
-        var trials: [Int: MatchOptions] = [:]
+        var lords: [Int: [MatchOptions]] = [:]
         for level in NightRun.levels {
             var run = try nightAtTheRoads(level: level)
-            #expect(run.banners == (level >= 3 ? 2 : 3) && run.mostBanners == run.banners)
-            run.choose(road: 0)
-            guard case .battle(let first) = run.phase else { Issue.record(); return }
-            #expect(first.first == (level >= 4 ? .red : .black))
-            #expect(first.level != .master)
-            run.finish(board: try board(wonBy: .black))
-            run.skipGift()
-            try win(&run)
-            run.choose(road: 0)
-            guard case .battle(let lord) = run.phase else { Issue.record(); return }
-            trials[level] = lord
-            run.finish(board: try board(wonBy: .black))
-            run.skipGift()
-            run.choose(road: 0)
-            guard case .battle(let second) = run.phase else { Issue.record(); return }
-            #expect((second.level == .master) == (level == 5))
+            #expect(run.banners == (level >= 3 ? 2 : 3) && run.mostBanners == 3)
+            for step in 0..<9 {
+                run.choose(road: 0)
+                guard case .battle(let options) = run.phase else { Issue.record(); return }
+                if options.encounter == .lord {
+                    lords[level, default: []].append(options)
+                } else {
+                    #expect((options.first == .red) == (level >= 4))
+                    #expect((options.level == .master) == (level == 5 && step >= 6))
+                }
+                run.finish(board: try board(wonBy: .black))
+                run.skipGift()
+            }
         }
-        #expect(trials[2]?.redSkills?.count == (trials[1]?.redSkills?.count ?? 0) + 1)
+        let skills = lords.mapValues { $0.map { $0.redSkills?.count ?? 0 } }
+        let first = try #require(skills[1])
+        try #require(first.count == 3)
+        for level in 2...5 { #expect(skills[level] == [first[0] + 1, first[1] + 1, first[2] + 2]) }
         #expect(NightRun(seed: 1, level: 99).level == 5 && NightRun(seed: 1, level: 0).level == 1)
     }
 

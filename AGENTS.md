@@ -46,7 +46,7 @@ fighter, ring, square and edge, never dot, loop, stone (for a fighter) or crossi
   own skill starts ready.
   - Clone (9): summons dots on the four corners around the player's last dot.
   - Devour (13): turns one free enemy dot into the player's.
-  - Ghost (8): the player's captured dots in one area can form loops again but still count as
+  - Ghost (6): the player's captured dots in one area can form loops again but still count as
     captured.
   - Double (7): places two dots this turn.
   - Bomb (14): clears a 3×3 box of all dots and walls.

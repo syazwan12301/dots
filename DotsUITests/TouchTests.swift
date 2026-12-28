@@ -100,16 +100,18 @@ final class TouchTests: XCTestCase {
         let app = launch()
         beginDuel(against: "The computer", first: "You", in: app)
 
-        // Skills are half ready when a match begins: Clone after two moves.
-        for (row, column) in [(6, 4), (3, 4)] {
-            // Unless the computer stands there by now.
-            let place = square(row, column, holding: "empty", in: app).exists ? (row, column) : (row, column + 1)
-            middle(of: square(place.0, place.1, in: app)).tap()
-            XCTAssert(square(place.0, place.1, holding: "fighter", in: app).waitForExistence(timeout: 10), "A tap sent nobody")
-            XCTAssert(side("You", in: app).waitForExistence(timeout: 20), "The computer didn't answer")
-        }
+        // Skills are half ready when a match begins, so Clone takes a few turns.
         let clone = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Clone'")).firstMatch
         XCTAssert(clone.waitForExistence(timeout: 5), "There is no seal for Clone")
+        var places = [(6, 4), (3, 4), (8, 3), (4, 6), (9, 5), (2, 2), (7, 1), (5, 2)]
+        while clone.value as? String != "Ready", !places.isEmpty {
+            let (row, column) = places.removeFirst()
+            // The computer may stand there by now.
+            guard square(row, column, holding: "empty", in: app).exists else { continue }
+            middle(of: square(row, column, in: app)).tap()
+            XCTAssert(square(row, column, holding: "fighter", in: app).waitForExistence(timeout: 10), "A tap sent nobody")
+            XCTAssert(side("You", in: app).waitForExistence(timeout: 20), "The computer didn't answer")
+        }
         clone.tap()
         let next = app.staticTexts["Now send your fighter"]
         XCTAssert(next.waitForExistence(timeout: 10), "The seal didn't use Clone")

@@ -87,9 +87,19 @@ nonisolated struct RoadScene: Equatable, Sendable {
     private func ground(of island: RoadIsland, catalog: UnitCatalog) -> [PlacedUnit] {
         guard catalog.slabs > 0 else { return [] }
         let middle = Self.spot(of: island)
+        // Each place has stone of its own, and light lies where the player stands or can go.
+        let stone = Float((Field.Place.allCases.firstIndex(of: island.field) ?? 0) + 1)
+        let light: Float = switch island.state {
+        case .here: 1
+        case .open: 0.75
+        default: 0
+        }
         return Field.named(island.field).squares.sorted().map { point in
             let spot = middle + point.spot * Self.scale
-            return PlacedUnit.slab(at: spot, height: 0, scale: Self.scale, square: point, kinds: catalog.slabs)
+            var slab = PlacedUnit.slab(at: spot, height: 0, scale: Self.scale, square: point, kinds: catalog.slabs)
+            slab.instance.look.z = stone
+            slab.instance.look.w = light
+            return slab
         }
     }
 

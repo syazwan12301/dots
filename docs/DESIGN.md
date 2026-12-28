@@ -177,6 +177,7 @@ Some use the fields their own way, and none of these is in the shadow pass:
 
 - A slab of the field that falls: `look.x` 4, `state.xz` the square it came from (its pattern and signs), `place.y` how far it has
   fallen, `pose.xy` its tumble. `placeSlab` and `shadeSlab` draw it, with the ground's textures.
+  On the map `look.z` is the island's place, 1 to 7 in the order of `Field`, for its colour and surface, and `look.w` its pool of light 0…1.
 - The giant under the ice: `look.x` 5, `look.w` the light of his eyes. Outside the field the black water covers him.
 - A prop mirrored in still water: `pose.w` below 0, drawn with the other winding.
 
@@ -242,7 +243,7 @@ and 16, 32, 64, 128 for Ember. These come from `CaptureOutline`.
 | `pool` | xy middle of the box around all fighters, zw half its size: the battle's light lies there and falls off over the next six squares |
 | `place` | xyz the abyss' fog colour, w how far below the field it lies |
 | `place2` | x surface (0 stone, 1 ice, 2 wet stone), y abyss (0 fog, 1 still water, 2 storm cloud, 3 coals, 4 sea), z light from below, w thickness of the slab |
-| `place3` | x the turn's light on the near lip, y on the far lip, z 1 if the field has an edge, up to 2 while the camera falls through a cloud, w match point 0…1 |
+| `place3` | x the turn's light on the near lip, y on the far lip, z 1 if the field has an edge, up to 2 while the camera falls through a dark cloud, w match point 0…1: the giant's fire comes up through the ice |
 | `place4` | xyz colour of the light from below, w lightning 0…1 |
 | `place5` | xyz smoke colour, w air: 0 ash, 1 snow, 2 rain |
 | `place6` | xy middle of the field, zw half its size |

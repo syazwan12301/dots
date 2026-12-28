@@ -63,5 +63,5 @@ A place of the Trials (`states/span.json`, `states/lake.json`):
 - `rim`: `[near, far]` light of the turn on the lips. `matchPoint`, `lightning`: 0 to 1.
 - `cells` also take `crack` (above 0 a fighter would be captured here, below 0 the ground is about to fall), `notch` and `refused`.
 - `wishes`: `[[column, row, "e" | "s" | "se" | "sw", 1 to 2, below 0 for the Brood]]`: links the aimed fighter would make.
-- `slabs`: `[{of: [column, row], at, fall, turn, tumble, scale, presence}]`: pieces of the ground on their way down, and the map's islands.
+- `slabs`: `[{of: [column, row], at, fall, turn, tumble, scale, presence, place, light}]`: pieces of the ground on their way down, and the map's islands.
 - `props` with `mirror` are drawn again upside down for still water. A giant that `lies` is under the ice.

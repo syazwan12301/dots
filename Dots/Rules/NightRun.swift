@@ -133,7 +133,7 @@ nonisolated struct NightRun: Equatable, Sendable {
         self.level = min(max(level, Self.levels.lowerBound), Self.levels.upperBound)
         self.fallenLords = fallenLords
         self.knownOaths = knownOaths.union(Self.openOaths).union(fallenLords.compactMap(Self.oath(of:)))
-        banners = Self.mostBanners(at: self.level)
+        banners = self.level >= 3 ? 2 : Self.mostBanners
 
         // Someone new each night, until all have been met.
         var chance = SeededRandom(seed: seed)
@@ -164,8 +164,8 @@ nonisolated struct NightRun: Equatable, Sendable {
     /// The lord at the end of this watch.
     var lord: Trial? { Trial.all.first { $0.id == lords[watch] } }
 
-    /// Banners at dusk, and the most that can stand.
-    var mostBanners: Int { Self.mostBanners(at: level) }
+    /// The most banners that can stand.
+    var mostBanners: Int { Self.mostBanners }
 
     /// Fallen soldiers brought home this night.
     var broughtHome: Int { history.reduce(0) { $0 + $1.broughtHome } }
@@ -288,7 +288,7 @@ nonisolated extension NightRun {
         Trial.all.first { $0.id == trial }?.oath
     }
 
-    private static func mostBanners(at level: Int) -> Int { level >= 3 ? 2 : 3 }
+    private static let mostBanners = 3
 
     /// Chance for one question. It depends only on the seed, the step and the question, so
     /// what the player answered before never changes it.
@@ -337,7 +337,7 @@ nonisolated extension NightRun {
         var skills = trial.keeperSkills
         if level >= 2 {
             var chance = chance(3)
-            skills += Skill.allCases.filter { !skills.contains($0) }.shuffled(using: &chance).prefix(1)
+            skills += Skill.allCases.filter { !skills.contains($0) }.shuffled(using: &chance).prefix(watch == 2 ? 2 : 1)
         }
         return Road(
             field: trial.field, encounter: .lord, trial: trial.id,
@@ -449,7 +449,7 @@ nonisolated extension NightRun: Codable {
         step = try values.decode(Int.self, forKey: .step)
         try check((0...Self.giantStep).contains(step), .step)
         banners = try values.decode(Int.self, forKey: .banners)
-        try check((0...Self.mostBanners(at: level)).contains(banners), .banners)
+        try check((0...Self.mostBanners).contains(banners), .banners)
         skills = try values.decode([String].self, forKey: .skills).map(skill)
         try check(Set(skills).count == skills.count && skills.count <= Loadout.slotCount, .skills)
         oaths = try values.decode([Oath].self, forKey: .oaths)

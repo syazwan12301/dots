@@ -303,6 +303,28 @@ struct FieldTests {
 
     // MARK: - Hints
 
+    /// Black's ghost holds a ring that closes again, so red's capture comes to nothing.
+    @Test func hintsLeaveOutACaptureThatIsUndoneAtOnce() throws {
+        var board = Board(target: 1_000, field: .named(.nave), oaths: [.black: [.ulvenne]])
+        let moves: [(Int, Int)?] = [nil, (1, 4), nil, (2, 3), nil, (3, 4), nil, (3, 2), (3, 3), nil]
+        #expect(moves.count == 10)
+        for move in moves {
+            if let move { board.place(at: Point(column: move.0, row: move.1)) } else { board.pass() }
+        }
+        let point = Point(column: 2, row: 4)
+        for player in [Player.black, .red] {
+            var turn = board
+            if turn.current != player { turn.pass() }
+            let preview = try #require(turn.preview(at: point))
+            var after = turn
+            after.place(at: point)
+            let gained = after.land(of: player).subtracting(turn.land(of: player))
+            #expect(preview.captured.isSubset(of: gained))
+            #expect(preview.captured.isEmpty == (preview.points == 0))
+            #expect(turn.closing(at: point, by: player)?.captured ?? [] == preview.captured)
+        }
+    }
+
     @Test func hintsKnowTheEdge() {
         var board = makeBoard("R....", ".....", ".....", ".....", ".....", first: .red)
         board.place(at: board.at(4, 4))
@@ -440,6 +462,14 @@ struct OathTests {
         #expect(board.cooldown(of: .clone, for: .red) > 0)
         board.place(at: board.at(0, 1))
         #expect(board.cooldown(of: .clone, for: .red) == 0)
+    }
+
+    @Test(arguments: [(2, 2), (3, 2), (4, 1)])
+    func lastStandWaitsForTheEnemyToBeTwoPointsShort(target: Int, dots: Int) {
+        var board = makeBoard("RB....", "......", "......", "......", "......", target: target, redOaths: [.lastStand])
+        board.place(at: board.at(0, 1))
+        #expect(board.score(for: .black) == 1)
+        #expect(board.current == .red && board.dotsLeft == dots)
     }
 
     @Test func lastStandSendsTwoOnce() {

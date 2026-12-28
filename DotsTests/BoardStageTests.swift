@@ -1141,6 +1141,15 @@ struct BoardStageTests {
         #expect(!stage.isBusy, "a map at rest costs nothing")
     }
 
+    /// Stone of every place, light on the way ahead, and none of the giant's fire from the title.
+    @Test func theMapShowsWhereThePlayerCanGo() {
+        let stage = roadStage()
+        let looks = Set(stage.units().filter { $0.instance.look.x == 4 }.map { SIMD2($0.instance.look.z, $0.instance.look.w) })
+        // Span and lake, here, open and ahead, and the stepping stones between them.
+        #expect(looks.isSuperset(of: [SIMD2(2, 1), SIMD2(1, 0.75), SIMD2(2, 0.75), SIMD2(2, 0), .zero]))
+        #expect(stage.effects(quality: 2).draws.isEmpty)
+    }
+
     /// The last picture of the way down is the first one of the match.
     @Test func theDiveEndsInTheMatch() {
         let stage = roadStage()

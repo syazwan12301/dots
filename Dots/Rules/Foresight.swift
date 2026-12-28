@@ -31,7 +31,7 @@ nonisolated extension Board {
     func preview(at point: Point) -> MovePreview? {
         var after = self
         guard after.place(at: point) else { return nil }
-        let ground = ground(closedAt: point, by: current)
+        let ground = ground(closedAt: point, by: current, in: after)
         return MovePreview(
             links: point.ring.filter { isActive($0, for: current) },
             captured: prey(in: ground, of: current), ground: ground,
@@ -42,8 +42,8 @@ nonisolated extension Board {
     /// The player's free dots that the enemy could capture with one more dot, without a skill.
     func threatened(for player: Player) -> Set<Point> {
         possibleMoves(by: player.opponent).reduce(into: []) { threatened, point in
-            threatened.formUnion(ground(closedAt: point, by: player.opponent)
-                .filter { dots[$0] == player && !isCaptured($0) })
+            let captured = closing(at: point, by: player.opponent)?.captured ?? []
+            threatened.formUnion(captured.filter { dots[$0] == player })
         }
     }
 
@@ -55,13 +55,20 @@ nonisolated extension Board {
     }
 
     func closing(at point: Point, by captor: Player) -> Closing? {
-        let captured = prey(in: ground(closedAt: point, by: captor), of: captor)
-        guard !captured.isEmpty else { return nil }
+        guard !ground(closedAt: point, by: captor).isEmpty else { return nil }
         var after = self
         after.place(at: point, by: captor)
+        let captured = prey(in: ground(closedAt: point, by: captor, in: after), of: captor)
+        guard !captured.isEmpty else { return nil }
         return Closing(
             captor: captor, point: point, captured: captured,
             points: after.score(for: captor) - score(for: captor))
+    }
+
+    /// What the player closes with a dot here and still holds in `after`, the board once it is
+    /// placed. A ghost's loop can close again in the same move and undo a capture.
+    private func ground(closedAt point: Point, by player: Player, in after: Board) -> Set<Point> {
+        ground(closedAt: point, by: player).intersection(after.land(of: player))
     }
 
     /// Squares where a dot could close one of the player's loops: next to their dots, or
