@@ -1239,6 +1239,40 @@ struct BoardStageTests {
         #expect(!stage.isBusy, "a map at rest costs nothing")
     }
 
+    /// Whoever leaves a match for the map or another scene leaves all of it behind, however soon.
+    @Test(arguments: [0, 0.3, 1, 2, 4, 12], [true, false])
+    func nothingOfTheMatchFollowsThePlayer(wait: Double, toTheMap: Bool) {
+        let fresh = toTheMap ? roadStage() : makeStage()
+        let stage = BoardStage()
+        stage.size = Device.phone.size
+        stage.insets = Device.phone.insets
+        stage.catalog.slabs = 3
+        var board = Board(target: 1, field: .named(.span))
+        stage.show(board, acceptsMoves: true)
+        play(Array(capture), on: &board, stage: stage)
+        #expect(board.isFinished)
+        run(stage, for: wait)
+        stage.isHero = true
+        stage.road = fresh.road
+        while stage.darkness < 1 { stage.advance(by: 1 / 60.0) }
+        // Nor does anything begin there that the match still had before it.
+        stage.onMoment = { Issue.record("\($0) after the match") }
+        for _ in 0..<40 {
+            #expect(stage.maps.hasEdge == toTheMap)
+            #expect(stage.maps.cellA == fresh.maps.cellA, "no square of the last field")
+            #expect(stage.maps.cellB == fresh.maps.cellB)
+            #expect(stage.maps.ground == fresh.maps.ground)
+            #expect(stage.maps.links == fresh.maps.links)
+            #expect(stage.maps.marks == fresh.maps.marks)
+            if toTheMap { #expect(stage.effects(quality: 2).draws.isEmpty) }
+            stage.advance(by: 0.1)
+        }
+        // The board is there again for whoever comes back to it.
+        stage.isHero = false
+        stage.finishMovements()
+        #expect(stage.maps.ground != fresh.maps.ground)
+    }
+
     /// Stone of every place, light on the way ahead, and none of the giant's fire from the title.
     @Test func theMapShowsWhereThePlayerCanGo() {
         let stage = roadStage()

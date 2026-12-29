@@ -766,7 +766,7 @@ final class BoardStage {
         gone = now
         for point in new {
             for near in point.box { draw(near) }
-            guard !falling.isStill, clock < falling.end else { continue }
+            guard !showsHero, !falling.isStill, clock < falling.end else { continue }
             if point.chance(32) < 0.5 {
                 player.start(EffectPlayer.Cue(.shatter, at: clock, on: point.spot, side: board.winner ?? .black))
             }
@@ -1231,7 +1231,7 @@ final class BoardStage {
     private func set(_ area: Ground, at point: Point) {
         ground[point] = area
         movingGround.insert(point)
-        maps.set(ground: area.texel(at: clock), at: point)
+        drawGround(at: point)
     }
 
     // MARK: - Links
@@ -1278,6 +1278,8 @@ final class BoardStage {
     }
 
     private func draw(_ point: Point) {
+        // The map lies over the abyss alone. A square of the last match would be ground there.
+        guard !showsRoad else { return }
         mark(point)
         guard !isMissing(point) else {
             let isPit = laid?.pits.contains(point) == true || gone.contains(point)
@@ -1333,6 +1335,7 @@ final class BoardStage {
 
     /// The links there are, and those that the fighter under the finger would form.
     private func drawLinks(at point: Point) {
+        guard !showsHero else { return }
         var texel = links[point]?.texel(at: clock) ?? .zero
         if let foresight, let press, press.point == foresight.point {
             let sign: Float = board.current == .black ? 1 : -1
@@ -1345,11 +1348,16 @@ final class BoardStage {
         maps.set(links: texel, at: point)
     }
 
+    private func drawGround(at point: Point) {
+        guard !showsHero else { return }
+        maps.set(ground: ground[point]?.texel(at: clock) ?? .zero, at: point)
+    }
+
+    /// Only a match shows its captures and links, though they move on behind the menus.
     private func redrawMaps() {
         maps.clear()
         for point in laid?.ground ?? Set(pieces.keys).union(targets) { draw(point) }
-        guard !showsHero else { return }
-        for (point, area) in ground { maps.set(ground: area.texel(at: clock), at: point) }
+        for point in ground.keys { drawGround(at: point) }
         for point in links.keys { drawLinks(at: point) }
     }
 
@@ -1449,11 +1457,9 @@ final class BoardStage {
                 movingGround.remove(point)
                 if area.isLeaving {
                     ground[point] = nil
-                    maps.set(ground: .zero, at: point)
-                    continue
                 }
             }
-            maps.set(ground: area.texel(at: clock), at: point)
+            drawGround(at: point)
         }
         for point in movingLinks {
             guard let all = links[point] else {
@@ -1530,7 +1536,11 @@ final class BoardStage {
         showsRoad = wantsRoad
         opening = nil
         dive = nil
-        if isShown { finishCast() }
+        if isShown {
+            finishCast()
+            // Whatever the match still had before it happens without a sound.
+            moments = []
+        }
         layGround()
         // The last match would show on the ground.
         redrawMaps()

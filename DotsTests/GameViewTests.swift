@@ -144,8 +144,23 @@ struct GameViewTests {
         flow.store.update(run)
     }
 
-    private func showNight(_ flow: NightFlow, named name: String) async throws {
+    /// The road after a lost battle, on the stage where it was fought. Nothing of it may lie there.
+    @Test func theRoadAfterABattleAppears() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let flow = try await nightAfterDusk(in: folder)
+        try #require(flow.battle() != nil)
+        try finishBattle(of: flow, wonBy: .red)
+        try #require(flow.scene == .road)
         let stage = BoardStage()
+        var board = Board(field: .named(.span))
+        for point in Field.named(.span).squares.sorted().prefix(40) { board.place(at: point) }
+        stage.show(board, acceptsMoves: false)
+        stage.finishMovements()
+        try await showNight(flow, on: stage, named: "2 night road after a battle")
+    }
+
+    private func showNight(_ flow: NightFlow, on stage: BoardStage = BoardStage(), named name: String) async throws {
         stage.isHero = true
         // As ContentView sets it.
         switch flow.scene {
