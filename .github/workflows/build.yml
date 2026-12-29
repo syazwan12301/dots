@@ -11,72 +11,65 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build:
+  # Every device has a Mac of its own, as two simulators are too much for one.
+  # "[ipa only]" in the commit message leaves out the tests and keeps the touches: nobody should get an app that
+  # can't be touched.
+  play:
+    name: ${{ matrix.part }} on ${{ matrix.device }}
     runs-on: xcode-27
-    timeout-minutes: 50
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [touches, tests]
+        # A regular iPhone, an iPhone Duo and an iPad, whichever models are installed.
+        device: ['iPhone [0-9]+( Pro)?', 'iPhone.*Duo', 'iPad Pro 11.*']
+        exclude:
+          - part: touches
+            device: 'iPhone.*Duo'
+          - part: ${{ contains(github.event.head_commit.message, '[ipa only]') && 'tests' || 'nothing' }}
+    env:
+      DEVICE: ${{ matrix.device }}
+      ONLY: ${{ matrix.part == 'touches' && '-only-testing:DotsUITests' || '-skip-testing:DotsUITests' }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Show versions
+      - name: Start the simulator
+        timeout-minutes: 8
         run: |
           xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-version
-          xcrun simctl list devices available
-
-      # Shader errors show up here in seconds instead of deep in the build log.
-      - name: Compile the shaders
-        run: |
-          # Xcode installs the Metal compiler separately.
-          xcrun --sdk iphoneos metal --version || xcodebuild -downloadComponent MetalToolchain
-          for target in air64-apple-ios18.0 air64-apple-ios18.0-simulator; do
-            xcrun --sdk iphoneos metal -target "$target" -Wall -Wno-unused-function \
-              -c Dots/Render/Shaders.metal -o "$RUNNER_TEMP/$target.air"
-          done
-
-      # A regular iPhone, an iPhone Duo and an iPad, whichever models are installed.
-      - name: Choose simulators
-        run: |
           mkdir -p "$RUNNER_TEMP/shots"
-          xcrun simctl list devices available -j \
-            | jq '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[]]' > "$RUNNER_TEMP/devices.json"
-          pick() { jq -r --arg name "$1" '[.[] | select(.name | test($name))] | last | .udid' "$RUNNER_TEMP/devices.json"; }
-          {
-            echo "REGULAR=$(pick '^iPhone [0-9]+( Pro)?$')"
-            echo "DUO=$(pick '^iPhone.*Duo')"
-            echo "IPAD=$(pick '^iPad Pro 11')"
-          } >> "$GITHUB_ENV"
+          simulator=$(xcrun simctl list devices available -j | jq -r --arg name "^$DEVICE\$" \
+            '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | test($name))] | last | .udid')
+          echo "SIMULATOR=$simulator" >> "$GITHUB_ENV"
+          xcrun --sdk iphoneos metal --version || xcodebuild -downloadComponent MetalToolchain
+          xcrun simctl bootstatus "$simulator" -b
 
-      # Always, even for an IPA alone: nobody should get an app that can't be touched.
-      - name: Play with real touches
-        timeout-minutes: 20
+      - name: Build
+        timeout-minutes: 15
+        run: |
+          xcodebuild build-for-testing -project Dots.xcodeproj -scheme Dots "$ONLY" \
+            -destination "id=$SIMULATOR" -derivedDataPath build CODE_SIGN_IDENTITY=-
+
+      - name: Play
+        timeout-minutes: 25
         run: |
           set -o pipefail
-          TEST_RUNNER_SNAPSHOT_DIR="$RUNNER_TEMP/shots" xcodebuild test \
-            -project Dots.xcodeproj -scheme Dots -only-testing:DotsUITests \
-            -destination "id=$REGULAR" -destination "id=$IPAD" \
-            -derivedDataPath build -resultBundlePath "$RUNNER_TEMP/touches.xcresult" CODE_SIGN_IDENTITY=-
+          TEST_RUNNER_SNAPSHOT_DIR="$RUNNER_TEMP/shots" xcodebuild test-without-building \
+            -project Dots.xcodeproj -scheme Dots "$ONLY" -destination "id=$SIMULATOR" \
+            -derivedDataPath build -resultBundlePath "$RUNNER_TEMP/play.xcresult" CODE_SIGN_IDENTITY=-
 
-      # "[ipa only]" in the commit message skips these: a few minutes instead of 15.
-      - name: Test
-        if: "!cancelled() && !contains(github.event.head_commit.message, '[ipa only]')"
-        run: |
-          set -o pipefail
-          TEST_RUNNER_SNAPSHOT_DIR="$RUNNER_TEMP/shots" xcodebuild test \
-            -project Dots.xcodeproj -scheme Dots -skip-testing:DotsUITests \
-            -destination "id=$REGULAR" -destination "id=$DUO" -destination "id=$IPAD" \
-            -derivedDataPath build -resultBundlePath "$RUNNER_TEMP/tests.xcresult" CODE_SIGN_IDENTITY=-
-
+      # A result that was cut off can keep this waiting for ever.
       - name: Explain failed tests
         if: failure()
+        timeout-minutes: 3
         run: |
-          for result in touches tests; do
-            [ -e "$RUNNER_TEMP/$result.xcresult" ] || continue
-            xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/$result.xcresult" \
-              | jq -r '.testFailures[]? | [.testName, .failureText] | @tsv' | sort | uniq -c | cut -c1-600
-          done
+          [ -e "$RUNNER_TEMP/play.xcresult" ] || exit 0
+          xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/play.xcresult" \
+            | jq -r '.testFailures[]? | [.testName, .failureText] | @tsv' | sort | uniq -c | cut -c1-900
 
       # Small copies in the log, so they can be seen even when artifact storage is full.
       # Decode one with: base64 -d
@@ -91,8 +84,19 @@ jobs:
             echo "PICTURE $name $(base64 -i "$RUNNER_TEMP/small/$name.jpg" | tr -d '\n')"
           done
 
+  app:
+    name: Build the app
+    needs: play
+    runs-on: xcode-27
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
       - name: Build for iPhone (unsigned)
         run: |
+          xcrun --sdk iphoneos metal --version || xcodebuild -downloadComponent MetalToolchain
           xcodebuild build -project Dots.xcodeproj -scheme Dots -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO
           mkdir -p dist/Payload
@@ -100,10 +104,13 @@ jobs:
           plutil -p dist/Payload/Dots.app/Info.plist | grep -E 'MinimumOSVersion|DTSDKName|ShortVersion'
           (cd dist && zip -qry Dots-unsigned.ipa Payload)
 
-      # Only releases carry it. The tests have built the app.
-      - name: Pack the simulator app
+      # Only releases carry it.
+      - name: Build for the simulator
         if: startsWith(github.ref, 'refs/tags/v')
-        run: ditto -c -k --keepParent build/Build/Products/Debug-iphonesimulator/Dots.app dist/Dots-simulator.zip
+        run: |
+          xcodebuild build -project Dots.xcodeproj -scheme Dots -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO
+          ditto -c -k --keepParent build/Build/Products/Debug-iphonesimulator/Dots.app dist/Dots-simulator.zip
 
       # Storage for these is limited, so a full one shouldn't fail the build.
       - uses: actions/upload-artifact@v4
